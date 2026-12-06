@@ -375,15 +375,22 @@ def _handler_body(source_root, entry):
     return ""
 
 
-def _candidate_score(name, object_keywords, require_create=True):
+def _candidate_score(name, object_keywords, require_create=True,
+                     methods=None):
     """Score how likely a route/action name creates the wanted object.
 
     0 = not a candidate. +2 for a create keyword, +2 for an object
     keyword. REST/AJAX candidates need a create keyword; CPT slugs
-    only need an object keyword.
+    only need an object keyword. A REST route that accepts POST is
+    create-capable by method, not just by name -- otherwise the real
+    create endpoint (e.g. POST /redirection/v1/redirect, whose name
+    carries no create keyword) scores 0 and is never tried while
+    unrelated import routes are.
     """
     text = _normalize(name)
     has_create = any(_contains_word(text, kw) for kw in CREATE_KEYWORDS)
+    if "POST" in (methods or []):
+        has_create = True
     has_object = any(_contains_word(text, kw) for kw in object_keywords)
     if require_create and not has_create:
         return 0
@@ -405,7 +412,8 @@ def _ranked_entries(entry_points, obj_spec, wanted_types):
         if entry.get("type") not in wanted_types:
             continue
         name = entry.get("name") or ""
-        score = _candidate_score(name, keywords, require_create=True)
+        score = _candidate_score(name, keywords, require_create=True,
+                                 methods=entry.get("methods"))
         if score > 0:
             ranked.append((score, entry))
     ranked.sort(key=lambda item: -item[0])
@@ -857,6 +865,30 @@ TYPE_SPECS = {
                 "label": "redirect rule /wp-audit-redirect-test -> / (301)",
                 "keywords": ("redirect", "rule"),
                 "cpt_candidates": [],
+                # Exact create call for Redirection (the redirect-type
+                # plugin): POST /redirection/v1/redirect. Payload fields
+                # verified against Red_Item::create / Red_Item_Sanitize
+                # in redirection 5.10.1 -- url + action_data.url +
+                # action_code 301 (+ action_type/match_type 'url') and
+                # group_id 1 (the default group created on install).
+                # The handler returns the whole redirect list, so the
+                # created id comes from the list (see
+                # _extract_created_id).
+                "rest_candidates": [
+                    {
+                        "route": "/wp-json/redirection/v1/redirect",
+                        "payload": {
+                            "url": "/wp-audit-redirect-test",
+                            "title": "wp-audit test redirect "
+                                     "WP-AUDIT-FACTORY-RULE",
+                            "action_data": {"url": "/"},
+                            "action_code": 301,
+                            "action_type": "url",
+                            "match_type": "url",
+                            "group_id": 1,
+                        },
+                    },
+                ],
                 "admin_screen": "Tools > Redirection > Add new redirect",
                 "manual_fields": [
                     "Source URL: /wp-audit-redirect-test "
@@ -2065,6 +2097,15 @@ def ensure_theme_fixtures(lab_url, admin_cookies, theme_type, slug,
 
 def _extract_created_id(item):
     """Pull a created object id out of a REST/AJAX answer, or None."""
+    if isinstance(item, list):
+        # Some create handlers return the whole collection instead of
+        # the new object (e.g. Redirection's route_create returns the
+        # redirect list). The just-created object is the newest one:
+        # take the highest id.
+        ids = [entry.get("id") for entry in item
+               if isinstance(entry, dict)
+               and isinstance(entry.get("id"), int)]
+        return max(ids) if ids else None
     if isinstance(item, dict):
         if isinstance(item.get("id"), int):
             return item["id"]
@@ -2080,10 +2121,28 @@ def _extract_created_id(item):
     return None
 
 
+def _normalize_rest_route(route):
+    """Make a REST route callable: clean regex groups, add /wp-json/.
+
+    Discovered entry names arrive bare (``redirection/v1/redirect``)
+    and may still carry WP regex groups (``(?P<id>[\\d]+)``) -- both
+    used to go into the URL verbatim, so every factory REST attempt
+    404d even with a correct namespace. Full ``/wp-json/...`` paths
+    pass through unchanged. Mirrors binder._clean_rest_route plus
+    the prefix guard.
+    """
+    text = str(route or "").strip()
+    text = re.sub(r"\(\?P<[^>]+>[^)]+\)", "1", text)
+    text = re.sub(r"\([^)]*\)", "1", text)
+    text = text.lstrip("/")
+    if not text.startswith("wp-json/"):
+        text = "wp-json/" + text
+    return "/" + text
+
+
 def _try_rest_create(lab_url, jar_path, route, payload):
     """POST a payload to one REST route. Return (id_or_None, note)."""
-    if not route.startswith("/"):
-        route = "/" + route
+    route = _normalize_rest_route(route)
     status, item = _rest(lab_url, jar_path, "POST", route, payload)
     created_id = _extract_created_id(item)
     if status in (200, 201) and created_id is not None:
@@ -2290,7 +2349,28 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
         except Exception as exc:
             _fail("REST media upload failed: %s" % exc)
 
-    # --- 1. plugin REST routes discovered from static entry points ----
+    # --- 1. known plugin REST routes from the type spec --------------
+    # Curated routes with exact payloads -- tried FIRST, so a
+    # discovered-route attempt with a generic payload cannot
+    # "succeed" with a wrong object and hide the exact candidate.
+    for candidate in obj_spec.get("rest_candidates") or []:
+        route = candidate.get("route") or ""
+        payload = dict(candidate.get("payload") or {})
+        payload.setdefault("title", obj_spec.get("title")
+                           or "wp-audit test %s %s" % (key, canary))
+        try:
+            created_id, note = _try_rest_create(lab_url, jar_path, route,
+                                                payload)
+        except Exception as exc:
+            created_id, note = None, "REST %s failed: %s" % (route, exc)
+        _fail(note)
+        if created_id is not None:
+            record.update({"id": created_id, "created": True,
+                           "method": "rest-plugin", "route": route,
+                           "detail": note})
+            return record, None
+
+    # --- 2. plugin REST routes discovered from static entry points ----
     for entry in _ranked_entries(entry_points, obj_spec, ("rest",)):
         route = entry.get("name") or ""
         body = _handler_body(static_root, entry)
@@ -2306,24 +2386,6 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
         try:
             created_id, note = _try_rest_create(lab_url, jar_path, route,
                                                 fields)
-        except Exception as exc:
-            created_id, note = None, "REST %s failed: %s" % (route, exc)
-        _fail(note)
-        if created_id is not None:
-            record.update({"id": created_id, "created": True,
-                           "method": "rest-plugin", "route": route,
-                           "detail": note})
-            return record, None
-
-    # --- 1b. known plugin REST routes from the type spec --------------
-    for candidate in obj_spec.get("rest_candidates") or []:
-        route = candidate.get("route") or ""
-        payload = dict(candidate.get("payload") or {})
-        payload.setdefault("title", obj_spec.get("title")
-                           or "wp-audit test %s %s" % (key, canary))
-        try:
-            created_id, note = _try_rest_create(lab_url, jar_path, route,
-                                                payload)
         except Exception as exc:
             created_id, note = None, "REST %s failed: %s" % (route, exc)
         _fail(note)
