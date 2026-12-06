@@ -21,7 +21,7 @@ from datetime import date, timedelta
 try:  # used as a package (wp-audit/wpaudit/...)
     from . import __version__ as _TOOL_VERSION
 except ImportError:  # used as a standalone module
-    _TOOL_VERSION = "1.1.0"
+    _TOOL_VERSION = "1.2.0"
 
 __all__ = ["render_vendor_email", "cmd_disclose"]
 

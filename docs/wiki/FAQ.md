@@ -28,7 +28,7 @@ The CVE-corpus refresh command. `wp-audit update-db` reports data-file ages + co
 
 They are computed from the data files at startup and verified by `wp-audit doctor`:
 
-| Knowledge | Count (v1.1.0) |
+| Knowledge | Count (v1.2.0) |
 |---|---|
 | External tools (Stage 3) | 36 |
 | Dynamic probes (one curl each) | 8,798 |

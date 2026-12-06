@@ -1,6 +1,6 @@
 # wp-audit
 
-[![Version](https://img.shields.io/badge/version-1.1.0-blue)](https://github.com/21xthSerenade/wp-audit/releases)
+[![Version](https://img.shields.io/badge/version-1.2.0-blue)](https://github.com/21xthSerenade/wp-audit/releases)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform: Linux](https://img.shields.io/badge/platform-Linux-lightgrey)](https://github.com/21xthSerenade/wp-audit)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-yellow)](https://www.python.org/)

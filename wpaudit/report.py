@@ -38,7 +38,7 @@ except ImportError:  # used as a standalone module (python3 report.py)
         from verdict import bug_type_for as _bug_type_for
     except ImportError:
         _bug_type_for = None
-    _TOOL_VERSION = "1.1.0"
+    _TOOL_VERSION = "1.2.0"
 
 __all__ = ["render_report", "render_ledger_entry",
            "render_patchstack_draft", "render_finding_folders",

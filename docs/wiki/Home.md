@@ -4,7 +4,7 @@
 
 `wp-audit <slug>` runs the full flow — **fetch → static → dynamic (lab) → verdict → report** — with every piece of audit knowledge embedded as code + local data files. A finding only becomes a submission candidate when it is **lab-confirmed, substantive, and passes a strict gate**. The tool never submits anything on its own, never contacts vendors, and never touches a live site.
 
-## Live counts (v1.1.0)
+## Live counts (v1.2.0)
 
 All counts are computed from the data files at startup, never hardcoded. Verify them any time with `wp-audit doctor`.
 

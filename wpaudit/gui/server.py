@@ -38,7 +38,7 @@ from urllib.parse import parse_qs, urlparse
 try:  # used as a package
     from .. import __version__ as _TOOL_VERSION
 except Exception:  # used as a standalone module
-    _TOOL_VERSION = "1.1.0"
+    _TOOL_VERSION = "1.2.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE_DIR = os.path.dirname(HERE)

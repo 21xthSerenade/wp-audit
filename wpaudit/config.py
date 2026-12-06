@@ -59,7 +59,7 @@ HTTP_TIMEOUT = 20
 # Default timeout (seconds) for one curl call to the lab.
 CURL_TIMEOUT = 30
 
-USER_AGENT = "wp-audit/1.1.0 (21xthSerenade; lab-only WordPress security audit)"
+USER_AGENT = "wp-audit/1.2.0 (21xthSerenade; lab-only WordPress security audit)"
 
 # --- Hunt rules -------------------------------------------------------
 # Fallback lower installs bound, used only when the `hunt.min_installs`

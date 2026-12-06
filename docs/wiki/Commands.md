@@ -1,6 +1,6 @@
 # Commands
 
-The full command reference for wp-audit v1.1.0. Run `wp-audit --help` for the same list on your machine. Every command listed here is real — there are no stubs left: `wp-audit sync` is file-based export/import (see below), `wp-audit update-db` refreshes the corpus, and `wp-audit watch` checks watched slugs for new versions and disclosures.
+The full command reference for wp-audit v1.2.0. Run `wp-audit --help` for the same list on your machine. Every command listed here is real — there are no stubs left: `wp-audit sync` is file-based export/import (see below), `wp-audit update-db` refreshes the corpus, and `wp-audit watch` checks watched slugs for new versions and disclosures.
 
 ## Audits
 
