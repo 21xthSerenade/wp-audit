@@ -25,14 +25,15 @@ from wpaudit.cli import COMMANDS, _COMMAND_HANDLERS
 class TestLoadChecks(unittest.TestCase):
     def test_loads_from_data_file(self):
         checks = multisite.load_checks()
-        self.assertEqual(len(checks), 21)
+        self.assertEqual(len(checks), 24)
 
-    def test_all_three_categories_present(self):
+    def test_all_four_categories_present(self):
         checks = multisite.load_checks()
         counts = multisite.count_by_category(checks)
         self.assertEqual(counts["network-admin"], 7)
         self.assertEqual(counts["subsite-isolation"], 7)
         self.assertEqual(counts["cross-subsite"], 7)
+        self.assertEqual(counts["tenant-isolation"], 3)
 
     def test_every_check_has_required_fields(self):
         for check in multisite.load_checks():
@@ -87,7 +88,7 @@ class TestBuildProbe(unittest.TestCase):
         self.assertTrue(all(p["category"] == "cross-subsite"
                             for p in plan))
         full = multisite.build_plan(checks)
-        self.assertEqual(len(full), 21)
+        self.assertEqual(len(full), 24)
 
     def test_default_context_site2(self):
         ctx = multisite.default_context("http://127.0.0.1:8080")
@@ -106,8 +107,8 @@ class TestDryRun(unittest.TestCase):
         result = multisite.run_multisite(
             "http://127.0.0.1:8080", slug="dummy-slug", dry_run=True)
         self.assertEqual(result["status"], "dry-run")
-        self.assertEqual(len(result["plan"]), 21)
-        self.assertEqual(result["summary"]["total"], 21)
+        self.assertEqual(len(result["plan"]), 24)
+        self.assertEqual(result["summary"]["total"], 24)
         for item in result["plan"]:
             self.assertIn(item["category"], multisite.CATEGORIES)
             self.assertTrue(item["url"].startswith("http://127.0.0.1:8080"))
@@ -164,7 +165,7 @@ class TestCliWiring(unittest.TestCase):
             code = multisite.cmd_multisite(args)
         self.assertEqual(code, 0)
         self.assertIn("dry-run", buf.getvalue())
-        self.assertIn("21 checks planned", buf.getvalue())
+        self.assertIn("24 checks planned", buf.getvalue())
 
     def test_cmd_multisite_unknown_category(self):
         parser = multisite.build_multisite_parser()

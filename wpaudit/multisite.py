@@ -1,6 +1,6 @@
 """multisite.py — multisite audit coverage for wp-audit (lab-only).
 
-Covers three failure classes on a local multisite lab:
+Covers four failure classes on a local multisite lab:
 
   network-admin     network-admin-only endpoints reachable from a
                     subsite context (subsite admin / subscriber
@@ -13,6 +13,14 @@ Covers three failure classes on a local multisite lab:
                     uploads paths, and switch_to_blog mistakes that
                     expose one subsite's content through another
                     subsite's endpoints.
+  tenant-isolation  (v1.2, matrix vector multisite-tenant-isolation)
+                    tenant boundaries: network-option writes via the
+                    network settings screen, signup claiming an
+                    existing subsite name, and main-site data readable
+                    from a subsite account. These checks only mean
+                    something when the lab was converted to multisite
+                    with the `multisite` lab profile; in a single-site
+                    lab they 404/redirect and prove nothing.
 
 Transport: every check is ONE curl sent through the existing lab
 transport — wpaudit.probes.run_probe (same session/cookie handling,
@@ -75,7 +83,8 @@ def _t(key, default):
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CHECKS_PATH = os.path.join(REPO_ROOT, "data", "multisite_checks.json")
 
-CATEGORIES = ("network-admin", "subsite-isolation", "cross-subsite")
+CATEGORIES = ("network-admin", "subsite-isolation", "cross-subsite",
+              "tenant-isolation")
 
 # Attacker roles and the cookie-jar key probes.run_probe expects.
 # 'subsite_admin' is the lab dummy user created by _prepare_cookies().

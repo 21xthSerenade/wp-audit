@@ -1307,8 +1307,8 @@ STRINGS = {
         "en": "CLI self-test: %s (%d/%d checks passed)",
     },
     "comma_separated_categories_to_run_networ": {
-        "id": "kategori dipisah koma untuk dijalankan: network-admin,subsite-isolation,cross-subsite (default: semua)",
-        "en": "comma-separated categories to run: network-admin,subsite-isolation,cross-subsite (default: all)",
+        "id": "kategori dipisah koma untuk dijalankan: network-admin,subsite-isolation,cross-subsite,tenant-isolation (default: semua)",
+        "en": "comma-separated categories to run: network-admin,subsite-isolation,cross-subsite,tenant-isolation (default: all)",
     },
     "compare_module_compare_not_available": {
         "id": "compare: modul compare belum tersedia.",
@@ -2585,6 +2585,70 @@ STRINGS = {
         "en": "No finding does not mean 100% safe: only the surface tested in this audit is covered; see the report for full coverage.",
     },
     # --- v1.2 vectors-watch keys below ---
+    "watch_not_in_watchlist": {
+        "id": "watch: %s tidak ada di watchlist — tambahkan dulu dengan `watch add %s`.",
+        "en": "watch: %s is not in the watchlist — add it first with `watch add %s`.",
+    },
+    "watch_message_header": {
+        "id": "wp-audit watch: %d target berubah",
+        "en": "wp-audit watch: %d target(s) changed",
+    },
+    "watch_message_new_version": {
+        "id": "- %s: versi baru %s (sebelumnya %s)",
+        "en": "- %s: new version %s (was %s)",
+    },
+    "watch_message_new_disclosures": {
+        "id": "- %s: %d disclosure baru",
+        "en": "- %s: %d new disclosure(s)",
+    },
+    "watch_disclosure_line": {
+        "id": "  - [%s] %s (%s)",
+        "en": "  - [%s] %s (%s)",
+    },
+    "watch_message_more_disclosures": {
+        "id": "  - ... dan %d lagi",
+        "en": "  - ... and %d more",
+    },
+    "watch_message_footer": {
+        "id": "Audit ulang target ini / periksa temuan yang diparkir.",
+        "en": "Re-audit these targets / check parked findings.",
+    },
+    "watch_check_error": {
+        "id": "watch: pemeriksaan %s gagal: %s",
+        "en": "watch: %s check failed: %s",
+    },
+    "watch_check_new_version": {
+        "id": "watch: %s ada versi baru: %s (sebelumnya %s)",
+        "en": "watch: %s has a new version: %s (was %s)",
+    },
+    "watch_check_new_disclosures": {
+        "id": "watch: %s ada %d disclosure baru",
+        "en": "watch: %s has %d new disclosure(s)",
+    },
+    "watch_check_no_change": {
+        "id": "watch: %s — tidak ada perubahan (v%s, diperiksa %s)",
+        "en": "watch: %s — no change (v%s, checked %s)",
+    },
+    "watch_check_empty": {
+        "id": "watch check: watchlist kosong — tidak ada yang diperiksa.",
+        "en": "watch check: watchlist is empty — nothing to check.",
+    },
+    "watch_check_summary": {
+        "id": "watch check: %d target, %d berubah, %d gagal",
+        "en": "watch check: %d target(s), %d changed, %d failed",
+    },
+    "watch_notify_sent_telegram": {
+        "id": "watch: notifikasi terkirim via Telegram.",
+        "en": "watch: notification sent via Telegram.",
+    },
+    "watch_notify_sent_termux": {
+        "id": "watch: Telegram tidak terkonfigurasi — notifikasi terkirim via system notification.",
+        "en": "watch: Telegram not configured — notification sent via system notification.",
+    },
+    "watch_notify_not_sent": {
+        "id": "watch: notifikasi tidak terkirim (Telegram tidak terkonfigurasi, tidak ada system notification).",
+        "en": "watch: notification not sent (Telegram not configured, no system notification available).",
+    },
     # --- v1.2 sync keys below ---
     "sync_file_not_found": {
         "id": "sync: file tidak ditemukan: %s",

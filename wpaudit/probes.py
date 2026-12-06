@@ -318,7 +318,7 @@ _DEFAULT_POSITIVE_CONTROL = {
 # "js-open-redirect" for ANY plugin type, so those findings need
 # type-independent probes. These two live here instead of in the
 # generated library so `update-db` (which regenerates the library
-# from its templates, 4393 probes) never drops them and the
+# from its templates, 4401 probes) never drops them and the
 # integrity manifest for the shipped snapshot stays valid. A library
 # entry with the same id always wins over the built-in below.
 #
@@ -1424,6 +1424,19 @@ _VECTOR_TO_PROBES = {
                       "cve-2026-14281-wawp-signup",
                       "cve-2026-97637-jsonapi-auth-cookie",
                       "cve-2026-110018-ablocks-registration"],
+    # v1.2 vectors (workstream C): the three P2 vectors made real.
+    # The ids below are the matrix probe_ids for each vector, so
+    # build_plan() selects them when the vector is prioritized.
+    "abilities-mcp": ["abilities-enum", "abilities-enum-v1",
+                      "abilities-enum-subscriber",
+                      "abilities-run-subscriber"],
+    "multisite-tenant-isolation": ["tenant-netoption-rest",
+                                   "tenant-settings-context-edit"],
+    "business-logic-workflow": ["workflow-approve-other",
+                                "workflow-refund-no-step",
+                                "business-logic-form-ajax-nopriv",
+                                "business-logic-membership-ajax-nopriv",
+                                "business-logic-lms-ajax-nopriv"],
 }
 
 

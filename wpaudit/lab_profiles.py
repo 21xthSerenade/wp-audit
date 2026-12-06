@@ -430,8 +430,8 @@ PROFILES = {
         "description": (
             "Multisite network: converts the single-site lab into a "
             "network (subdirectory mode), so network-admin, "
-            "subsite-isolation, and cross-subsite checks have a real "
-            "network to run against."),
+            "subsite-isolation, cross-subsite, and tenant-isolation "
+            "checks have a real network to run against."),
         "plugins": [],
         "wp_cli_steps": [
             {

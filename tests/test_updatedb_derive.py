@@ -112,7 +112,9 @@ class TestCountDerivedRealData(unittest.TestCase):
         self.assertTrue(report["ok"], report.get("error"))
         self.assertEqual(report["mode"], "offline")
         self.assertEqual(report["counts"]["total"], 23612)
-        self.assertEqual(report["derived"]["probes"], 4393)
+        # v1.2 (workstream C): +8 vector probes (abilities-mcp x4,
+        # business-logic-workflow x2, multisite-tenant-isolation x2).
+        self.assertEqual(report["derived"]["probes"], 4401)
         self.assertEqual(report["derived"]["vectors"], 77)
 
 

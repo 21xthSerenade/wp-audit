@@ -33962,6 +33962,24 @@
      "dir": "plain-value"
     }
    }
+  },
+  "abilities-enum": {
+   "positive_control": true
+  },
+  "abilities-enum-v1": {
+   "positive_control": true
+  },
+  "abilities-enum-subscriber": {
+   "positive_control": true
+  },
+  "abilities-run-subscriber": {
+   "positive_control": true
+  },
+  "tenant-netoption-rest": {
+   "positive_control": true
+  },
+  "tenant-settings-context-edit": {
+   "positive_control": true
   }
  }
 }

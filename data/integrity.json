@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generated_at": "2026-12-06T07:56:22.633218+00:00",
+  "generated_at": "2026-12-06T10:57:10.470073+00:00",
   "generated_by": "wp-audit doctor --update-manifest",
   "note": "Regenerate after any probe-library or CVE-corpus update: wp-audit doctor --update-manifest",
   "files": {
     "probe_library.json.gz.b64": {
-      "sha256": "5a41c2d733cbc4579eda29e2ef3971aaf16123c016a42727c2cc7a2290c3aacc",
-      "bytes": 261556
+      "sha256": "92c68bde2d308cbdbf1f637704e6eb33bf1735bffc3330dcd1209f1803080efc",
+      "bytes": 264616
     },
     "cve_corpus.sqlite3.gz.b64.part00": {
       "sha256": "b76d9d7dc3ca1483b8c490c67ec5dbdb2f3e04d3c9c59baa486f2e79755e8852",
@@ -26,7 +26,7 @@
     }
   },
   "counts": {
-    "probes": 4393,
+    "probes": 4401,
     "cve_records": 23612,
     "cve_ids": 23287,
     "tiers": {
