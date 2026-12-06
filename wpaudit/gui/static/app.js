@@ -615,6 +615,14 @@
     pollTimer = setInterval(pollJob, 1000);
     pollJob();
   }
+  /* Terminal logs follow new output only while the user is already
+     at the bottom; when they scrolled up to read earlier lines the
+     poll must not yank them back down to the bottom. */
+  function setTerminalLog(el, lines) {
+    var atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    el.textContent = (lines || []).join("\n");
+    if (atBottom) el.scrollTop = el.scrollHeight;
+  }
   function pollJob() {
     if (!currentJobId) return;
     api("/api/jobs/" + currentJobId + "?tail=200").then(function (job) {
@@ -625,8 +633,7 @@
       renderStageChips(job);
       var planned = job.probes_planned || 0, run = job.probes_run || 0;
       $("auditProgressFill").style.width = planned ? Math.min(100, Math.round(run / planned * 100)) + "%" : (job.status === "done" ? "100%" : "0%");
-      $("auditTerminal").textContent = (job.log || []).join("\n");
-      $("auditTerminal").scrollTop = $("auditTerminal").scrollHeight;
+      setTerminalLog($("auditTerminal"), job.log);
       if (job.status === "done" || job.status === "failed" || job.status === "cancelled") {
         clearInterval(pollTimer); pollTimer = null;
         $("cancelAuditBtn").disabled = true;
@@ -677,8 +684,7 @@
       $("jobStatus").textContent = job.status;
       renderProbesEta(job);
       renderStageChips(job);
-      $("auditTerminal").textContent = (job.log || []).join("\n");
-      $("auditTerminal").scrollTop = $("auditTerminal").scrollHeight;
+      setTerminalLog($("auditTerminal"), job.log);
       if (job.status === "done" || job.status === "failed" || job.status === "stopped" || job.status === "cancelled") {
         exitQueueLiveMode();
         $("jobStatus").textContent = job.status;
@@ -931,8 +937,7 @@
   }
   function pollShortlistJob(jobId) {
     api("/api/jobs/" + jobId + "?tail=200").then(function (job) {
-      $("shortlistTerm").textContent = (job.log || []).join("\n") || "[shortlist] running\u2026";
-      $("shortlistTerm").scrollTop = $("shortlistTerm").scrollHeight;
+      setTerminalLog($("shortlistTerm"), (job.log || []).length ? job.log : ["[shortlist] running\u2026"]);
       if (job.status === "done") {
         if (shortlistPollTimer) { clearInterval(shortlistPollTimer); shortlistPollTimer = null; }
         $("buildShortlistBtn").disabled = false;
