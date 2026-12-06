@@ -459,9 +459,14 @@ def install_plugin(lab_url, admin_cookies, zip_path):
         print(manual)
         return False
     try:
-        # 1. nonce upload from page update.php?action=upload-plugin
+        # 1. nonce upload from the upload FORM page. NOTE: do NOT fetch
+        # update.php?action=upload-plugin here — that is the POST-only
+        # submission endpoint; WordPress checks the nonce before it
+        # renders anything, so a GET there can never carry a nonce (it
+        # answers "Are you sure..." instead). The nonce lives on the
+        # form page plugin-install.php?tab=upload.
         nonce = _admin_nonce_from_page(
-            lab_url, jar_path, "/wp-admin/update.php?action=upload-plugin",
+            lab_url, jar_path, "/wp-admin/plugin-install.php?tab=upload",
             "upload-plugin")
         if not nonce:
             print(_t("install_plugin_failed_nonce_upload_missing", 'install_plugin failed: nonce upload not found.'))
@@ -476,7 +481,12 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             opener,
             base + "/wp-admin/update.php?action=upload-plugin&_wpnonce=" + nonce,
             data=body, headers={"Content-Type": content_type}, timeout=60)
-        if status != 200 or "successfully installed" not in resp_body.lower():
+        # Core prints either "Plugin installed successfully."
+        # (process_success) or "Successfully installed the plugin ..."
+        # (process_success_specific) — accept both wordings.
+        _lower = resp_body.lower()
+        if status != 200 or ("successfully installed" not in _lower
+                             and "installed successfully" not in _lower):
             print(_t("install_plugin_failed_upload_http", 'install_plugin failed in step upload (HTTP %s).') % status)
             print(manual)
             return False
