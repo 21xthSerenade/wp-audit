@@ -368,5 +368,43 @@ class TestEmptyResultsPath(unittest.TestCase):
                          ["fake-one"])
 
 
+class TestQueuePreset(GuiFixFixture):
+    """Queue preset: Run! sends one preset to every target."""
+
+    def _run_queue(self, payload):
+        captured = []
+
+        def runner(app, job):
+            captured.append(gui_mod._audit_argv(app, job))
+            _make_audit(app.audits_dir, job.slug, "1.0", "PARK")
+            return 0
+
+        self.app.job_runner = runner
+        self.app.queue_update("add", slugs=["fake-one"])
+        job = gui_mod.start_queue_run_job(self.app, payload)
+        job.thread.join(timeout=10)
+        self.assertFalse(job.thread.is_alive())
+        return job, captured
+
+    def test_queue_run_uses_preset(self):
+        job, captured = self._run_queue({"preset": "deep"})
+        self.assertEqual(job.preset, "deep")
+        self.assertEqual(len(captured), 1)
+        self.assertIn("--preset", captured[0])
+        self.assertIn("deep", captured[0])
+        self.assertEqual(job.status, "done")
+
+    def test_queue_run_defaults_to_full(self):
+        job, captured = self._run_queue({})
+        self.assertEqual(job.preset, "full")
+        self.assertIn("--preset", captured[0])
+        self.assertIn("full", captured[0])
+
+    def test_queue_run_rejects_unknown_preset(self):
+        self.app.queue_update("add", slugs=["fake-one"])
+        with self.assertRaises(ValueError):
+            gui_mod.start_queue_run_job(self.app, {"preset": "nope"})
+
+
 if __name__ == "__main__":
     unittest.main()

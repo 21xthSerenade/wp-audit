@@ -1197,6 +1197,11 @@ def run_main_menu():
             queue_args = [queue_action]
             if slugs:
                 queue_args.append(slugs)
+            if queue_action == "run":
+                preset = _prompt_preset()
+                if preset is None:
+                    continue
+                queue_args += ["--preset", preset]
             return {"command": "queue", "args": queue_args}
         if command == "hunt":
             category = _prompt("Category (low/medium/high/critical) "

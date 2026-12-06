@@ -148,6 +148,7 @@
   var currentJobId = null;
   var pollTimer = null;
   var preset = "full";
+  var queuePreset = "full";
   var auditKind = "plugin";
   var sourceMode = "slug";
   var fileSlugEdited = false;
@@ -546,6 +547,12 @@
     btn.addEventListener("click", function () {
       preset = btn.getAttribute("data-preset");
       document.querySelectorAll(".preset-btn").forEach(function (b) { b.classList.toggle("active", b === btn); });
+    });
+  });
+  document.querySelectorAll(".queue-preset-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      queuePreset = btn.getAttribute("data-preset");
+      document.querySelectorAll(".queue-preset-btn").forEach(function (b) { b.classList.toggle("active", b === btn); });
     });
   });
   $("lookupBtn").addEventListener("click", function () {
@@ -1053,8 +1060,9 @@
   $("runQueueBtn").addEventListener("click", function () {
     $("runQueueBtn").disabled = true;
     /* The queue run reads the same Audit-form toggle as Start Audit:
-       one flag, one place to set it. Default off. */
-    post("/api/queue/run", { allow_destructive: $("destructiveChk").checked }).then(function (job) {
+       one flag, one place to set it. Default off. The queue preset
+       comes from the Execution Order card's own selector. */
+    post("/api/queue/run", { allow_destructive: $("destructiveChk").checked, preset: queuePreset }).then(function (job) {
       showToast(currentLang === "id" ? "Antrean berjalan" : "Queue running");
       loadQueue();
     }).catch(function (e) {

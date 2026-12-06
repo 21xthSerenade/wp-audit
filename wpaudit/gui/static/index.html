@@ -351,7 +351,15 @@
                 <span class="card-title" data-i18n="queue_order_title">Execution Order</span>
                 <button class="btn btn-primary btn-sm" id="runQueueBtn" type="button">Run!</button>
               </div>
-              <div class="meta-sub" style="margin-bottom:8px;">Queue runs use the Audit form's "Allow destructive probes" toggle.</div>
+              <div class="field-group" style="margin-bottom:8px;">
+                <label class="field-label" data-i18n="preset_label">Scan Preset</label>
+                <div class="segmented">
+                  <button class="seg-btn queue-preset-btn" type="button" data-preset="quick">Quick</button>
+                  <button class="seg-btn queue-preset-btn active" type="button" data-preset="full">Full</button>
+                  <button class="seg-btn queue-preset-btn" type="button" data-preset="deep">Deep</button>
+                </div>
+              </div>
+              <div class="meta-sub" style="margin-bottom:8px;">Queue runs use the preset above and the Audit form's "Allow destructive probes" toggle.</div>
               <div class="audit-list" id="huntQueueList"></div>
             </div>
           </div>

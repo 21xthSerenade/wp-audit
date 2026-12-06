@@ -3064,6 +3064,10 @@ def _cmd_queue(rest, cfg):
                         choices=["plan", "run"])
     parser.add_argument("slugs", nargs="?", default="")
     parser.add_argument("--file", default=None)
+    parser.add_argument("--preset", default=None, metavar="NAME",
+                        help=_t("audit_preset_quick_10_000_tactics_core_v", "audit preset: quick (10,000 tactics, core "
+                               "vectors), full (50,000 tactics, default vectors), deep (132,125 tactics, all "
+                               "vectors); overrides --tactics for the budget"))
     parser.add_argument("--static-only", action="store_true")
     parser.add_argument("--lab-url",
                         default=(cfg.get("lab_url") or config.LAB_URL))

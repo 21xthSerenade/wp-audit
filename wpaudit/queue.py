@@ -239,7 +239,7 @@ def _read_audit_result(slug, audits_dir):
 
 def run_queue(slugs, static_only=False, lab_url=None, audits_dir="audits",
               force=False, quiet=False, profiles_by_slug=None,
-              profile_fn=None):
+              profile_fn=None, preset=None):
     """Run the audit queue one by one (P1, real).
 
     Each target runs as a separate `wp-audit <slug>` subprocess
@@ -253,8 +253,18 @@ def run_queue(slugs, static_only=False, lab_url=None, audits_dir="audits",
     the lab is set up once per group instead of once per target;
     within a group the queue order is unchanged. A group header
     ("Applying <profile> profile…") is printed before each group.
+    ``preset`` (quick/full/deep) is passed to every target as
+    ``--preset``; None means the audit default (full behaviour:
+    50,000 tactics, default vectors). Unknown preset -> ValueError
+    before any target runs.
     Return the per-target result list (render_queue_summary format).
     """
+    if preset is not None:
+        from . import presets as _presets_mod
+        if _presets_mod.get_preset(preset) is None:
+            raise ValueError(
+                "unknown preset: %s (quick/full/deep)" % preset)
+        preset = _presets_mod.normalize_preset_choice(preset)
     plan = plan_queue(slugs)
     state = {} if force else load_queue_state(audits_dir)
     done = state.get("done", {}) if isinstance(state, dict) else {}
@@ -283,6 +293,8 @@ def run_queue(slugs, static_only=False, lab_url=None, audits_dir="audits",
                       "(use --force to re-run)" % slug)
             continue
         cmd = [sys.executable, _wp_audit_script(), slug]
+        if preset:
+            cmd += ["--preset", preset]
         if static_only:
             cmd.append("--static-only")
         if lab_url:
@@ -381,7 +393,8 @@ def cmd_queue(args):
             audits_dir=getattr(args, "audits_dir", None) or "audits",
             force=bool(getattr(args, "force", False)),
             quiet=bool(getattr(args, "quiet", False)),
-            profiles_by_slug=profiles_by_slug)
+            profiles_by_slug=profiles_by_slug,
+            preset=getattr(args, "preset", None))
         print("")
         print(render_queue_summary(results))
         failed = sum(1 for r in results if r.get("status") == "failed")

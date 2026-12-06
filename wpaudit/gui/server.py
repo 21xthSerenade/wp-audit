@@ -1379,9 +1379,10 @@ def start_queue_run_job(app, payload=None):
     already "done" are skipped). Raises ValueError when the queue
     is empty; the HTTP layer rejects a second run while one is
     active with 409 before calling this. ``payload`` carries the
-    run options (currently ``allow_destructive``); the queue job
-    itself is the job the audit subprocesses run under, so its
-    flags reach every target through _audit_argv.
+    run options (``allow_destructive`` and ``preset``); the queue
+    job itself is the job the audit subprocesses run under, so its
+    flags reach every target through _audit_argv. ``preset``
+    defaults to "full" (same as the single-audit form).
     """
     state = app.queue_state()
     if not state.get("slugs"):
@@ -1389,8 +1390,11 @@ def start_queue_run_job(app, payload=None):
     if app._active_queue_job() is not None:
         raise ValueError("a queue run is already active")
     allow_destructive = bool((payload or {}).get("allow_destructive"))
+    preset = str((payload or {}).get("preset") or "full").strip().lower()
+    if preset not in PRESET_NAMES:
+        raise ValueError("preset must be quick, full or deep")
     job = Job(uuid.uuid4().hex[:12], "queue",
-              allow_destructive=allow_destructive)
+              preset=preset, allow_destructive=allow_destructive)
     with app._jobs_lock:
         app._jobs[job.id] = job
         app._queue_job_id = job.id
