@@ -111,9 +111,23 @@ DEFAULT_MIN_INSTALLS = 0
 DEFAULT_GATE_MIN_CVSS = 2.0
 DEFAULT_GATE_MIN_AC = "any"
 
+# Lab auto-profiles (v1.2): the lab shapes itself to the target.
+# auto_profiles True = detection + selective auto-apply run before
+# dynamic probes (default ON). allow_multisite_auto False = a
+# multisite conversion asks first (default OFF); True = detect +
+# convert automatically with no prompt. Neutral defaults; each user
+# sets their own values in their personal config.
+DEFAULT_AUTO_PROFILES = True
+DEFAULT_ALLOW_MULTISITE_AUTO = False
+
 # Tool language (spec #9): "en" default; "id" only changes the verbose
 # log + menu + manual-test.md, the rest stays English.
 DEFAULT_LANGUAGE = "en"
+
+# Web GUI defaults (v1.2): local-only server port + theme. The port
+# is only a default — `wp-audit gui --port N` overrides it per run.
+DEFAULT_GUI_PORT = 8765
+DEFAULT_GUI_THEME = "dark"
 
 # Severity order for "medium+" comparisons (and so on).
 _SEVERITY_ORDER = ["low", "medium", "high", "critical", "zero-day"]
@@ -229,6 +243,49 @@ def load_language(config=None):
     value = config.get("language", config.get("lang", DEFAULT_LANGUAGE))
     text = str(value or "").strip().lower()
     return "id" if text.startswith("id") else "en"
+
+
+def load_gui_port(config=None):
+    """Web GUI port (default 8765). Config key: `gui.port`.
+
+    The GUI binds 127.0.0.1 only; the port is the only network
+    choice the GUI makes. Invalid value -> default.
+    """
+    if config is None:
+        try:
+            from .toolconfig import load_tool_config
+            config = load_tool_config()
+        except Exception:
+            return DEFAULT_GUI_PORT
+    gui = config.get("gui")
+    raw = None
+    if isinstance(gui, dict):
+        raw = gui.get("port")
+    if raw is None:
+        raw = config.get("gui_port", DEFAULT_GUI_PORT)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_GUI_PORT
+    return value if 1 <= value <= 65535 else DEFAULT_GUI_PORT
+
+
+def load_gui_theme(config=None):
+    """Web GUI theme: "dark" (default) or "light". Config key: `gui.theme`."""
+    if config is None:
+        try:
+            from .toolconfig import load_tool_config
+            config = load_tool_config()
+        except Exception:
+            return DEFAULT_GUI_THEME
+    gui = config.get("gui")
+    raw = None
+    if isinstance(gui, dict):
+        raw = gui.get("theme")
+    if raw is None:
+        raw = config.get("gui_theme", DEFAULT_GUI_THEME)
+    text = str(raw or "").strip().lower()
+    return "light" if text == "light" else DEFAULT_GUI_THEME
 
 
 def load_tactics_budget(config=None):
@@ -354,6 +411,48 @@ def load_gate_min_ac(config=None):
         raw = config.get("gate_min_ac", DEFAULT_GATE_MIN_AC)
     value = str(raw or "").strip().upper()
     return value if value in ("L", "H", "ANY") else DEFAULT_GATE_MIN_AC
+
+
+def _load_lab_bool(config, key, top_key, default):
+    """Read one boolean from the `lab` section (fallback: top level)."""
+    if config is None:
+        try:
+            from .toolconfig import load_tool_config
+            config = load_tool_config()
+        except Exception:
+            return default
+    lab = config.get("lab")
+    raw = None
+    if isinstance(lab, dict):
+        raw = lab.get(key)
+    if raw is None:
+        raw = config.get(top_key, default)
+    return bool(raw) if isinstance(raw, bool) else default
+
+
+def load_auto_profiles(config=None):
+    """Auto lab profiles on/off (default True = ON).
+
+    Config key: `lab.auto_profiles`. When False, no detection /
+    auto-apply happens — the compat pre-check still runs and still
+    catches undeclared dependencies in the coverage statement.
+    Per-run override: `--skip-profile-auto`.
+    """
+    return _load_lab_bool(config, "auto_profiles", "auto_profiles",
+                          DEFAULT_AUTO_PROFILES)
+
+
+def load_allow_multisite_auto(config=None):
+    """Allow automatic multisite conversion (default False = OFF).
+
+    Config key: `lab.allow_multisite_auto`. When True, a detected
+    multisite need converts the lab automatically with no prompt;
+    when False, the prompt asks first (once per lab conversion).
+    Per-run override: `--allow-multisite-auto`.
+    """
+    return _load_lab_bool(config, "allow_multisite_auto",
+                          "allow_multisite_auto",
+                          DEFAULT_ALLOW_MULTISITE_AUTO)
 
 
 def parse_tactics_flag(spec, default=None):
@@ -527,6 +626,13 @@ def _show():
     pairs.append(("Gate min AC", "%s (L / H / any — 'any' means no "
                   "Attack Complexity requirement)"
                   % load_gate_min_ac(config)))
+    pairs.append(("Lab auto profiles", "%s (detect + apply the lab "
+                  "profile a target needs before dynamic probes)"
+                  % ("ON" if load_auto_profiles(config) else "OFF")))
+    pairs.append(("Lab allow multisite auto", "%s (ON = a detected "
+                  "multisite need converts the lab with no prompt; "
+                  "OFF = prompt asks first, once per conversion)"
+                  % ("ON" if load_allow_multisite_auto(config) else "OFF")))
     pairs.append(("Lab URL", str(config.get("lab_url"))))
     pairs.append(("WPScan token", "set" if config.get("wpscan_token")
                   else "not set"))
@@ -553,6 +659,8 @@ def _reset():
                       "quiet_days": DEFAULT_QUIET_DAYS}
     config["gate"] = {"min_cvss": DEFAULT_GATE_MIN_CVSS,
                       "min_ac": DEFAULT_GATE_MIN_AC}
+    config["lab"] = {"auto_profiles": DEFAULT_AUTO_PROFILES,
+                     "allow_multisite_auto": DEFAULT_ALLOW_MULTISITE_AUTO}
     _write_config_file(CONFIG_PATH, config)
     print(_t("settings_reset_to_repo_defaults_language", "settings reset to repo defaults: %s; language %s; "
           "rate limit %s; autodelete %ds; tactics budget %d")
@@ -711,10 +819,43 @@ def _set_one(key, value):
         _write_config_file(CONFIG_PATH, config)
         print(_t("settings_gate_min_ac", "settings: gate.min_ac -> %s") % value)
         return 0
+    if key in ("lab.auto_profiles", "auto_profiles",
+               "lab_auto_profiles"):
+        enabled = _parse_on_off(value)
+        if enabled is None:
+            print(_t("settings_set_value_must_be_on_off", "settings set: value must be on/off."))
+            return 2
+        config = load_tool_config()
+        lab = config.get("lab")
+        if not isinstance(lab, dict):
+            lab = {}
+        lab["auto_profiles"] = enabled
+        config["lab"] = lab
+        _write_config_file(CONFIG_PATH, config)
+        print(_t("settings_lab_auto_profiles", "settings: lab.auto_profiles -> %s")
+              % ("ON" if enabled else "OFF"))
+        return 0
+    if key in ("lab.allow_multisite_auto", "allow_multisite_auto",
+               "lab_allow_multisite_auto"):
+        enabled = _parse_on_off(value)
+        if enabled is None:
+            print(_t("settings_set_value_must_be_on_off", "settings set: value must be on/off."))
+            return 2
+        config = load_tool_config()
+        lab = config.get("lab")
+        if not isinstance(lab, dict):
+            lab = {}
+        lab["allow_multisite_auto"] = enabled
+        config["lab"] = lab
+        _write_config_file(CONFIG_PATH, config)
+        print(_t("settings_lab_allow_multisite_auto", "settings: lab.allow_multisite_auto -> %s")
+              % ("ON" if enabled else "OFF"))
+        return 0
     if key not in SEVERITIES:
         print(_t("settings_set_unknown_key_severity_or_rat", "settings set: unknown key: %s (severity: %s; or "
               "rate_limit, language, autodelete, min_installs, max_patched, "
-              "quiet_days, gate.min_cvss, gate.min_ac)")
+              "quiet_days, gate.min_cvss, gate.min_ac, lab.auto_profiles, "
+              "lab.allow_multisite_auto)")
               % (key, ", ".join(SEVERITIES)))
         return 2
     enabled = _parse_on_off(value)
@@ -761,6 +902,8 @@ def _interactive_menu():
     quiet_days = load_quiet_days(config)
     gate_min_cvss = load_gate_min_cvss(config)
     gate_min_ac = load_gate_min_ac(config)
+    auto_profiles = load_auto_profiles(config)
+    allow_multisite_auto = load_allow_multisite_auto(config)
     while True:
         print("")
         print(_t("wp_audit_settings_severity_focus", "wp-audit settings — severity focus"))
@@ -780,6 +923,12 @@ def _interactive_menu():
               "quiet days %d]") % (min_installs, max_patched, quiet_days))
         print(_t("10_gate_thresholds", " 10. Gate thresholds [min CVSS %.1f, min AC %s]")
               % (gate_min_cvss, gate_min_ac))
+        print(_t("11_lab_auto_profiles", " 11. Lab auto profiles [%s] (detect + apply the profile a target "
+              "needs before dynamic probes)")
+              % ("ON" if auto_profiles else "OFF"))
+        print(_t("12_lab_allow_multisite_auto", " 12. Lab allow multisite auto [%s] (ON = a detected multisite "
+              "need converts the lab with no prompt; OFF = prompt asks first)")
+              % ("ON" if allow_multisite_auto else "OFF"))
         print(_t("0_save_exit", "  0. Save & exit"))
         answer = input(_t("toggle_number_0_to_finish", "Toggle number (0 to finish): ")).strip()
         if answer in ("0", "q", "quit", "exit", ""):
@@ -860,6 +1009,16 @@ def _interactive_menu():
             print(_t("gate_thresholds", "Gate thresholds -> min CVSS %.1f, min AC %s")
                   % (gate_min_cvss, gate_min_ac))
             continue
+        if answer == "11":
+            auto_profiles = not auto_profiles
+            print(_t("lab_auto_profiles", "Lab auto profiles -> %s")
+                  % ("ON" if auto_profiles else "OFF"))
+            continue
+        if answer == "12":
+            allow_multisite_auto = not allow_multisite_auto
+            print(_t("lab_allow_multisite_auto", "Lab allow multisite auto -> %s")
+                  % ("ON" if allow_multisite_auto else "OFF"))
+            continue
         try:
             idx = int(answer)
             if 1 <= idx <= len(SEVERITIES):
@@ -870,7 +1029,7 @@ def _interactive_menu():
                 continue
         except ValueError:
             pass
-        print(_t("unknown_choice_type_1_10_or_0", "Unknown choice — type 1-10 or 0."))
+        print(_t("unknown_choice_type_1_12_or_0", "Unknown choice — type 1-12 or 0."))
     config["severity_focus"] = focus
     config["language"] = language
     # Positive polarity in the menu, inverted storage (cli.py reads
@@ -891,6 +1050,12 @@ def _interactive_menu():
     gate["min_cvss"] = gate_min_cvss
     gate["min_ac"] = gate_min_ac
     config["gate"] = gate
+    lab = config.get("lab")
+    if not isinstance(lab, dict):
+        lab = {}
+    lab["auto_profiles"] = auto_profiles
+    lab["allow_multisite_auto"] = allow_multisite_auto
+    config["lab"] = lab
     _write_config_file(CONFIG_PATH, config)
     print(_t("saved_to_focus_language_rate_limit_autod", "Saved to %s — focus: %s; language %s; rate limit %s; "
           "autodelete %ds")

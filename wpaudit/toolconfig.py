@@ -35,6 +35,10 @@ CONFIG_PATH = os.path.expanduser("~/.config/wp-audit/config.yaml")
 # thresholds (Patchstack's published bar). All of these are neutral
 # defaults; each user sets their own values in their personal config
 # — the repo never imposes a hunting rule.
+# `lab.auto_profiles` (True) / `lab.allow_multisite_auto` (False):
+# auto lab profiles (v1.2) — detect + apply the profile a target
+# needs before dynamic probes; multisite conversion asks first
+# unless allow_multisite_auto is True.
 DEFAULT_CONFIG = {
     "lab_url": "http://127.0.0.1:8080",
     "default_roles": ["unauthenticated", "subscriber", "customer"],
@@ -49,6 +53,8 @@ DEFAULT_CONFIG = {
     "queue": {"static_only": False},
     "hunt": {"min_installs": 0, "max_patched": 15, "quiet_days": 30},
     "gate": {"min_cvss": 2.0, "min_ac": "any"},
+    "lab": {"auto_profiles": True, "allow_multisite_auto": False},
+    "gui": {"port": 8765, "theme": "dark"},
 }
 
 # Special key in parse_simple_yaml results: the parse-warning list.

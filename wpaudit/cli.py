@@ -92,7 +92,7 @@ COMMANDS = ("lab", "theme", "diff", "cvss", "retest", "cve-retest",
             "results", "hotspots", "diff-audit", "vault", "h1-ready",
             "bounty", "changelog", "dna", "session", "note", "todo",
             "sync", "skillgap", "pdf", "fuzz", "threatmodel", "multisite",
-            "draft-check", "round-report", "submissions")
+            "draft-check", "round-report", "submissions", "gui")
 
 
 # ---------------------------------------------------------------------------
@@ -1001,6 +1001,160 @@ def _cleanup_source_temp(source):
         source["temp_dir"] = None
 
 
+def _auto_lab_profiles(slug, meta, static_data, out_dir, lab_url, opts,
+                       static_only, compat_data, log_path, quiet):
+    """Stage 1 profile confirmation + selective auto-apply (v1.2, P0).
+
+    Called from ``run_full_audit`` after Stage 1 and the compat
+    pre-check, before any dynamic probe. Steps:
+
+    1. Detect from the fetch metadata (hunt-time detection, repeated
+       here so a direct ``wp-audit <slug>`` run gets it too).
+    2. Confirm from the target's actual ``Requires Plugins:`` header
+       (readme, via ``compat.parse_requirements``) and record the
+       confirmed profile in ``static.json`` (``lab_profiles`` key).
+    3. Unless auto profiles are off (setting ``lab.auto_profiles``
+       or ``--skip-profile-auto``) or the run is ``--static-only``,
+       apply only the confirmed profile(s) via
+       ``lab_profiles.apply_auto_profiles`` — which enforces the
+       two-LMS conflict rule, the multisite prompt-once gating
+       (setting ``lab.allow_multisite_auto`` / CLI
+       ``--allow-multisite-auto``), and a pre-conversion snapshot.
+       The apply record is written to ``profiles.json`` in the audit
+       dir and attached to ``compat_data`` (coverage statement).
+
+    Never raises for a profile problem: a failure is logged and the
+    audit continues with the lab as-is (the compat pre-check still
+    catches undeclared dependencies). Returns the apply record dict.
+    """
+    import sys
+    from . import profiles as profiles_mod
+    from . import settings as settings_mod
+    record = {"detected": [], "confirmed": [], "applied": [],
+              "skipped": [], "failed": [], "network": False,
+              "snapshot_dir": None, "multisite_prompted": False,
+              "auto_profiles": True}
+    static_root = os.path.join(
+        out_dir, (static_data or {}).get("root_dir") or "source")
+    detected = profiles_mod.detect_profiles(slug, meta or {})
+    header_slugs = []
+    try:
+        from . import compat as compat_mod
+        header_slugs = (compat_mod.parse_requirements(
+            meta or {}, static_root).get("requires_plugins") or [])
+    except Exception:
+        header_slugs = []
+    confirmed = profiles_mod.confirm_profiles(detected, header_slugs)
+    record["detected"] = confirmed["detected"]
+    record["confirmed"] = confirmed["confirmed"]
+    record["requires_plugins"] = confirmed["requires_plugins"]
+    auto = (not bool(getattr(opts, "skip_profile_auto", False))
+            and settings_mod.load_auto_profiles())
+    record["auto_profiles"] = auto
+    # Record the confirmed profile in static.json (coverage).
+    if isinstance(static_data, dict):
+        static_data["lab_profiles"] = {
+            "detected": confirmed["detected"],
+            "from_header": confirmed["from_header"],
+            "confirmed": confirmed["confirmed"],
+            "requires_plugins": confirmed["requires_plugins"],
+            "auto_profiles": auto}
+        try:
+            _write_json(os.path.join(out_dir, "static.json"), static_data)
+        except Exception:
+            pass
+    if confirmed["confirmed"]:
+        _log(log_path, _t("lab_profile_detected",
+                          "Lab profile detected: %s")
+             % ", ".join(confirmed["confirmed"]), quiet)
+    else:
+        _log(log_path, "Lab profile detected: none (bare lab is enough).",
+             quiet)
+    if not auto:
+        _log(log_path, _t("lab_profile_auto_off",
+                          "Lab auto profiles OFF — detection skipped; compat pre-check "
+                          "still runs."), quiet)
+        return record
+    if static_only:
+        _log(log_path, "Lab auto profiles skipped: --static-only "
+             "(no dynamic phase, no lab).", quiet)
+        return record
+    if not confirmed["confirmed"]:
+        return record
+    from . import lab_profiles as lab_profiles_mod
+    allow_multisite_auto = (
+        bool(getattr(opts, "allow_multisite_auto", False))
+        or settings_mod.load_allow_multisite_auto())
+    interactive = bool(sys.stdin.isatty()
+                       and not getattr(opts, "yes", False))
+
+    def _snapshot(lab_url_arg, wp_dir_arg):
+        from . import snapshot as snapshot_mod
+        snap_dir = os.path.join(out_dir, "lab-snapshot-pre-multisite")
+        return snapshot_mod.snapshot(lab_url_arg, wp_dir_arg, snap_dir)
+
+    apply_record = lab_profiles_mod.apply_auto_profiles(
+        confirmed["confirmed"], lab_url,
+        wp_dir=getattr(opts, "wp_dir", None),
+        allow_multisite_auto=allow_multisite_auto,
+        interactive=interactive, snapshot_fn=_snapshot,
+        target_slug=slug, metadata=meta or {},
+        requires_plugins=header_slugs)
+    record.update({key: apply_record.get(key)
+                   for key in ("applied", "skipped", "failed", "network",
+                               "snapshot_dir", "multisite_prompted")})
+    record["detected"] = confirmed["detected"]
+    record["confirmed"] = confirmed["confirmed"]
+    record["requires_plugins"] = confirmed["requires_plugins"]
+    try:
+        _write_json(os.path.join(out_dir, "profiles.json"), record)
+    except Exception:
+        pass
+    if isinstance(static_data, dict):
+        static_data["lab_profiles"]["applied"] = record["applied"]
+        static_data["lab_profiles"]["network"] = record["network"]
+        try:
+            _write_json(os.path.join(out_dir, "static.json"), static_data)
+        except Exception:
+            pass
+    if isinstance(compat_data, dict):
+        compat_data["lab_profiles"] = record
+        # Skipped / failed profiles are untested areas: record them
+        # in the coverage statement like any other compat gap.
+        coverage = compat_data.get("coverage")
+        if not isinstance(coverage, list):
+            coverage = []
+            compat_data["coverage"] = coverage
+        for item in record["skipped"]:
+            coverage.append(
+                {"item": "lab profile %s" % item.get("profile"),
+                 "reason": item.get("reason")})
+        for item in record["failed"]:
+            coverage.append(
+                {"item": "lab profile %s" % item.get("profile"),
+                 "reason": item.get("detail")})
+        try:
+            _write_json(os.path.join(out_dir, "compat.json"), compat_data)
+        except Exception:
+            pass
+    for profile in record["applied"]:
+        _log(log_path, _t("lab_profile_applied",
+                          "Lab profile applied: %s") % profile, quiet)
+    for item in record["skipped"]:
+        _log(log_path, _t("lab_profile_skipped",
+                          "Lab profile skipped: %s (%s)")
+             % (item.get("profile"), item.get("reason")), quiet)
+    for item in record["failed"]:
+        _log(log_path, _t("lab_profile_failed",
+                          "Lab profile failed: %s (%s)")
+             % (item.get("profile"), item.get("detail")), quiet)
+    if record["network"]:
+        _log(log_path, _t("lab_profile_network_results",
+                          "Lab is a multisite network — results are read as network "
+                          "results, not single-site results."), quiet)
+    return record
+
+
 def run_full_audit(slug, kind, opts, resume_from=None):
     """Run audit full 4 stage for one plugin/themes.
 
@@ -1595,6 +1749,22 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             _log(log_path,
                  _t("compat_pre_check_failed_to_run_requireme", "Compat pre-check failed to run (%s) — requirements "
                  "were not verified; audit continues.") % exc, quiet)
+
+    # ---- Auto lab profiles (v1.2, P0): Stage 1 confirmation +
+    # selective auto-apply before dynamic probes. Detection ran at
+    # hunt time; here the Requires Plugins header confirms it, and
+    # only the confirmed profile(s) are applied to the lab — never
+    # all of them. The compat pre-check above still runs (and still
+    # catches undeclared dependencies in the coverage statement)
+    # even when auto profiles are off.
+    try:
+        _profiles_record = _auto_lab_profiles(
+            slug, meta, static_data, out_dir, lab_url, opts,
+            static_only, compat_data, log_path, quiet)
+    except Exception as _exc:
+        _log(log_path,
+             "Auto lab profiles failed (%s) — audit continues with "
+             "the lab as-is." % _exc, quiet)
 
     # (dry-run old here already moved to start run_full_audit —
     # _dry_run_plan() — so that dry-run actually execution-free.)
@@ -2407,6 +2577,15 @@ def build_parser(cfg=None):
                         help=_t("skip_the_lab_compatibility_pre_check_req", "skip the lab compatibility pre-check "
                              "(requirements vs lab, with auto-install of "
                              "missing dependencies)"))
+    parser.add_argument("--skip-profile-auto", action="store_true",
+                        help=_t("skip_auto_lab_profiles_help", "skip auto lab profiles (no detection / "
+                             "auto-apply of the lab profile a target needs; "
+                             "the compat pre-check still runs)"))
+    parser.add_argument("--allow-multisite-auto", action="store_true",
+                        help=_t("allow_multisite_auto_help", "allow automatic multisite conversion when a "
+                             "target needs the multisite profile (no prompt; "
+                             "default: prompt asks first, once per lab "
+                             "conversion)"))
     parser.add_argument("--wp-dir", default=None, metavar="PATH",
                         help=_t("lab_wordpress_directory_for_the_pre_audi", "lab WordPress directory for the pre-audit "
                              "core integrity check (default: ~/wordpress)"))
@@ -3484,6 +3663,17 @@ def _cmd_doctor(rest, cfg):
     return doctor_mod.cmd_doctor(rest)
 
 
+def _cmd_gui(rest, cfg):
+    try:
+        from .gui import server as gui_mod
+    except ImportError:
+        print(_t("gui_module_not_available", 'gui: module gui not yet available.'))
+        return 2
+    parser = gui_mod.build_gui_parser()
+    args = parser.parse_args(rest)
+    return gui_mod.cmd_gui(args, cfg)
+
+
 _COMMAND_HANDLERS = {
     "lab": _cmd_lab,
     "theme": _cmd_theme,
@@ -3547,6 +3737,7 @@ _COMMAND_HANDLERS = {
     "threatmodel": _cmd_threatmodel,
     "multisite": _cmd_multisite,
     "doctor": _cmd_doctor,
+    "gui": _cmd_gui,
 }
 
 

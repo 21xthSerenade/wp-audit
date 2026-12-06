@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wp-audit — Local Web GUI</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<div class="app-shell">
+  <header class="mobile-header">
+    <div class="brand-block">
+      <div class="brand-logo">wp</div>
+      <div>
+        <div class="brand-title">wp-audit</div>
+        <div class="brand-sub" id="brandSub">local web GUI</div>
+      </div>
+    </div>
+    <div class="header-controls">
+      <span class="pill-btn" id="labChip">lab: …</span>
+      <button class="pill-btn" id="themeBtn" type="button">dark</button>
+    </div>
+  </header>
+
+  <div class="workspace-body">
+    <nav class="desktop-sidebar" id="desktopNav" aria-label="Sections"></nav>
+    <main class="main-scroll" id="mainScroll">
+      <div class="content-container">
+
+        <section class="view active" id="view-dashboard">
+          <h2>Dashboard</h2>
+          <p class="sub">Scoreboard, recent audits, lab health — live data from the same files the CLI uses.</p>
+          <div class="grid cols-4" id="scoreCards"></div>
+          <div class="grid cols-2" style="margin-top:12px">
+            <div class="card">
+              <h3>Recent audits</h3>
+              <div id="recentAudits"></div>
+              <div class="row" style="margin-top:10px">
+                <button class="btn" type="button" data-nav="audit">New audit</button>
+                <button class="btn secondary" type="button" data-nav="hunt">Resume queue</button>
+                <button class="btn secondary" type="button" data-nav="ledger">Open ledger</button>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Findings by severity</h3>
+              <div id="severityBreakdown"></div>
+              <p class="muted" id="scoreMeta" style="margin-top:8px"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="view-audit">
+          <h2>Audit runner</h2>
+          <p class="sub">Run an audit from the browser. The CLI stays the brain — the job runs the same <span class="mono">wp-audit &lt;slug&gt;</span> command.</p>
+          <div class="card">
+            <label for="auditSlug">Plugin / theme slug</label>
+            <div class="row">
+              <input id="auditSlug" class="mono" placeholder="e.g. akismet" autocomplete="off" />
+              <button class="btn secondary" id="lookupBtn" type="button">Look up version</button>
+            </div>
+            <p class="muted" id="lookupInfo"></p>
+            <label for="auditKind">Type</label>
+            <select id="auditKind"><option value="plugin">plugin</option><option value="theme">theme</option></select>
+            <label>Preset</label>
+            <div class="row" id="presetRow">
+              <button class="pill-btn preset-btn" data-preset="quick" type="button">quick</button>
+              <button class="pill-btn preset-btn" data-preset="full" type="button">full</button>
+              <button class="pill-btn preset-btn" data-preset="deep" type="button">deep</button>
+            </div>
+            <label for="labUrlInput">Lab URL (localhost only — the safety lock refuses anything else)</label>
+            <input id="labUrlInput" class="mono" value="http://127.0.0.1:8080" />
+            <div class="row" style="margin-top:10px">
+              <label style="margin:0"><input type="checkbox" id="dryRunChk" style="width:auto" /> dry-run (plan only, no probes)</label>
+              <label style="margin:0"><input type="checkbox" id="staticOnlyChk" style="width:auto" /> static-only (no lab)</label>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <button class="btn" id="startAuditBtn" type="button">Start audit</button>
+              <button class="btn danger" id="cancelAuditBtn" type="button" disabled>Cancel</button>
+            </div>
+            <p class="error-text" id="auditError"></p>
+          </div>
+          <div class="card" style="margin-top:12px">
+            <h3>Live run</h3>
+            <div class="stages">
+              <div class="stage" id="stg-1">1 · static</div>
+              <div class="stage" id="stg-2">2 · dynamic</div>
+              <div class="stage" id="stg-3">3 · ext. tools</div>
+              <div class="stage" id="stg-4">4 · retest</div>
+            </div>
+            <div class="row"><span class="mono" id="probeCounter">probes: —</span><span class="mono" id="etaCounter">ETA: —</span><span class="mono" id="jobStatus">idle</span></div>
+            <div class="progress" style="margin:8px 0"><div id="auditProgressFill"></div></div>
+            <div class="terminal" id="auditTerminal">(no run yet — start an audit to watch the live verbose log here)</div>
+            <div id="auditVerdictCard" style="margin-top:10px"></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-results">
+          <h2>Results browser</h2>
+          <p class="sub">Per-target history, findings grouped by severity — mirroring the <span class="mono">results-&lt;slug&gt;/</span> folders.</p>
+          <div class="card">
+            <label for="resultsFilter">Filter targets</label>
+            <input id="resultsFilter" class="mono" placeholder="filter by slug…" />
+            <div id="resultsTargetList"></div>
+          </div>
+          <div class="card" style="margin-top:12px" id="resultsDetailCard" hidden>
+            <h3 id="resultsDetailTitle">Target</h3>
+            <div id="resultsDetail"></div>
+          </div>
+          <div class="card" style="margin-top:12px" id="findingDetailCard" hidden>
+            <h3 id="findingDetailTitle">Finding</h3>
+            <div id="findingMeta"></div>
+            <div class="tabs" id="findingTabs"></div>
+            <div class="doc" id="findingDoc">(select a document tab)</div>
+          </div>
+        </section>
+
+        <section class="view" id="view-ledger">
+          <h2>Ledger</h2>
+          <p class="sub">Parked findings. The ledger is a parking lot, not a retest queue — there is no automatic ledger retest.</p>
+          <div class="card">
+            <p class="muted" id="ledgerPath"></p>
+            <div id="ledgerTable"></div>
+            <div class="doc" id="ledgerEntry" hidden style="margin-top:10px"></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-hunt">
+          <h2>Hunt queue</h2>
+          <p class="sub">Build a shortlist with the same hunt engine as the CLI, then run the queue one by one.</p>
+          <div class="card">
+            <h3>Shortlist builder</h3>
+            <label>Install category (total active installs — not severity)</label>
+            <div class="row" id="categoryRow"></div>
+            <div class="grid cols-2">
+              <div>
+                <label for="shortlistCount">Count</label>
+                <select id="shortlistCount"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
+              </div>
+              <div>
+                <label for="shortlistKind">Type</label>
+                <select id="shortlistKind"><option value="plugin">plugin</option><option value="theme">theme</option></select>
+              </div>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <label style="margin:0"><input type="checkbox" id="coldOnlyChk" style="width:auto" /> cold only</label>
+            </div>
+            <label>Severity focus (targets whose CVE history is only below the enabled severity rank lower)</label>
+            <div class="row" id="focusRow"></div>
+            <div class="row" style="margin-top:12px">
+              <button class="btn" id="buildShortlistBtn" type="button">Generate shortlist</button>
+            </div>
+            <p class="error-text" id="shortlistError"></p>
+            <div id="shortlistTable" style="margin-top:10px"></div>
+            <div class="row" style="margin-top:10px">
+              <button class="btn secondary" id="addToQueueBtn" type="button" disabled>Add selected to queue (grouped by profile)</button>
+            </div>
+            <p class="muted" id="shortlistMeta"></p>
+          </div>
+          <div class="card" style="margin-top:12px">
+            <h3>Queue</h3>
+            <div id="queueList"></div>
+            <div class="row" style="margin-top:10px">
+              <input id="queueAddInput" class="mono" placeholder="add slugs, comma separated" />
+              <button class="btn secondary" id="queueAddBtn" type="button">Add</button>
+              <button class="btn secondary" id="roundReportBtn" type="button">Round report</button>
+            </div>
+            <div class="doc" id="roundReportOut" hidden style="margin-top:10px"></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-lab">
+          <h2>Lab environment</h2>
+          <p class="sub">Lab status, profiles, compat pre-check, doctor output.</p>
+          <div class="grid cols-2">
+            <div class="card"><h3>Status</h3><div id="labStatus"></div></div>
+            <div class="card"><h3>Detected profile (auto)</h3><div id="labProfile"></div></div>
+          </div>
+          <div class="card" style="margin-top:12px"><h3>Profiles</h3><div id="labProfiles"></div></div>
+          <div class="card" style="margin-top:12px"><h3>Lab info (compat)</h3><div id="labInfo"></div></div>
+          <div class="card" style="margin-top:12px">
+            <h3>Doctor</h3>
+            <button class="btn secondary" id="doctorBtn" type="button">Run doctor</button>
+            <div id="doctorOut" style="margin-top:10px"></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-corpus">
+          <h2>Corpus &amp; update-db</h2>
+          <p class="sub">CVE corpus stats and derived artifacts; refresh from NVD + WPVuln on demand.</p>
+          <div class="grid cols-2">
+            <div class="card"><h3>Corpus</h3><div id="corpusStats"></div></div>
+            <div class="card"><h3>Freshness</h3><div id="corpusFresh"></div></div>
+          </div>
+          <div class="card" style="margin-top:12px">
+            <h3>Update-db</h3>
+            <button class="btn" id="updateDbBtn" type="button">Run update-db</button>
+            <p class="muted" id="updateDbOut" style="margin-top:8px"></p>
+          </div>
+        </section>
+
+        <section class="view" id="view-settings">
+          <h2>Settings</h2>
+          <p class="sub">Same config file the CLI uses (<span class="mono">~/.config/wp-audit/config.yaml</span>). Secrets are never shown here.</p>
+          <div class="card">
+            <label>Severity focus</label>
+            <div class="row" id="settingsFocusRow"></div>
+            <div class="grid cols-2">
+              <div>
+                <label for="settingsLang">Language</label>
+                <select id="settingsLang"><option value="en">English</option><option value="id">Indonesian (id)</option></select>
+              </div>
+              <div>
+                <label for="settingsTactics">Tactics budget (1–132125)</label>
+                <input id="settingsTactics" type="number" min="1" max="132125" />
+              </div>
+              <div>
+                <label for="settingsGuiPort">GUI port</label>
+                <input id="settingsGuiPort" type="number" min="1" max="65535" />
+              </div>
+              <div>
+                <label for="settingsGuiTheme">GUI theme</label>
+                <select id="settingsGuiTheme"><option value="dark">dark</option><option value="light">light</option></select>
+              </div>
+              <div>
+                <label for="settingsAutodelete">Telegram autodelete (seconds, 0 = keep)</label>
+                <input id="settingsAutodelete" type="number" min="0" />
+              </div>
+              <div>
+                <label for="settingsLabUrl">Lab URL</label>
+                <input id="settingsLabUrl" class="mono" />
+              </div>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <label style="margin:0"><input type="checkbox" id="settingsRateLimit" style="width:auto" /> rate limit ON (throttling)</label>
+              <label style="margin:0"><input type="checkbox" id="settingsMultisiteAuto" style="width:auto" /> allow multisite auto</label>
+            </div>
+            <p class="muted" id="settingsTelegram" style="margin-top:8px"></p>
+            <div class="row" style="margin-top:12px">
+              <button class="btn" id="saveSettingsBtn" type="button">Save settings</button>
+            </div>
+            <p class="error-text" id="settingsError"></p>
+            <p class="muted">HackerOne scope gate: in this tool, HackerOne is WordPress plugins runnable in the local lab only (e.g. Automattic); anything else is rejected.</p>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <nav class="mobile-bottom-nav" id="mobileNav" aria-label="Sections"></nav>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

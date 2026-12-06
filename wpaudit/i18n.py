@@ -2434,6 +2434,202 @@ STRINGS = {
         "id": "GAGAL",
         "en": "FAIL",
     },
+    # v1.2 workstream anchors — each workstream appends its keys after its
+    # own anchor only, so parallel work does not collide in this file.
+    # --- v1.2 auto-lab-profiles keys below ---
+    "11_lab_auto_profiles": {
+        "id": " 11. Profil lab otomatis [%s] (deteksi + terapkan profil "
+              "yang dibutuhkan target sebelum probe dinamis)",
+        "en": " 11. Lab auto profiles [%s] (detect + apply the profile a target "
+              "needs before dynamic probes)",
+    },
+    "12_lab_allow_multisite_auto": {
+        "id": " 12. Izinkan multisite otomatis [%s] (ON = kebutuhan multisite "
+              "yang terdeteksi mengubah lab tanpa prompt; OFF = prompt "
+              "bertanya dulu)",
+        "en": " 12. Lab allow multisite auto [%s] (ON = a detected multisite "
+              "need converts the lab with no prompt; OFF = prompt asks first)",
+    },
+    "lab_auto_profiles": {
+        "id": "Profil lab otomatis -> %s",
+        "en": "Lab auto profiles -> %s",
+    },
+    "lab_allow_multisite_auto": {
+        "id": "Izinkan multisite otomatis -> %s",
+        "en": "Lab allow multisite auto -> %s",
+    },
+    "settings_lab_auto_profiles": {
+        "id": "settings: lab.auto_profiles -> %s",
+        "en": "settings: lab.auto_profiles -> %s",
+    },
+    "settings_lab_allow_multisite_auto": {
+        "id": "settings: lab.allow_multisite_auto -> %s",
+        "en": "settings: lab.allow_multisite_auto -> %s",
+    },
+    "unknown_choice_type_1_12_or_0": {
+        "id": "Pilihan tidak dikenal — ketik 1-12 atau 0.",
+        "en": "Unknown choice — type 1-12 or 0.",
+    },
+    "multisite_convert_prompt": {
+        "id": "Target ini butuh profil multisite: mengubah lab menjadi "
+              "network bersifat semi-permanen (kembali butuh restore "
+              "snapshot) dan mengubah penanganan role/user serta scope "
+              "aktivasi. Snapshot diambil sebelum konversi.",
+        "en": "This target needs the multisite profile: converting the "
+              "lab into a network is semi-permanent (going back needs "
+              "a snapshot restore) and changes role/user handling and "
+              "activation scope. A snapshot is taken before converting.",
+    },
+    "convert_lab_to_multisite_y_n": {
+        "id": "Ubah lab menjadi network multisite? [y/N]: ",
+        "en": "Convert the lab to a multisite network? [y/N]: ",
+    },
+    "lab_profile_detected": {
+        "id": "Profil lab terdeteksi: %s",
+        "en": "Lab profile detected: %s",
+    },
+    "lab_profile_applied": {
+        "id": "Profil lab diterapkan: %s",
+        "en": "Lab profile applied: %s",
+    },
+    "lab_profile_skipped": {
+        "id": "Profil lab dilewati: %s (%s)",
+        "en": "Lab profile skipped: %s (%s)",
+    },
+    "lab_profile_failed": {
+        "id": "Profil lab gagal: %s (%s)",
+        "en": "Lab profile failed: %s (%s)",
+    },
+    "lab_profile_auto_off": {
+        "id": "Profil lab otomatis OFF — deteksi dilewati; compat pre-check "
+              "tetap berjalan.",
+        "en": "Lab auto profiles OFF — detection skipped; compat pre-check "
+              "still runs.",
+    },
+    "lab_profile_network_results": {
+        "id": "Lab adalah network multisite — hasil dibaca sebagai hasil "
+              "network, bukan single-site.",
+        "en": "Lab is a multisite network — results are read as network "
+              "results, not single-site results.",
+    },
+    "skip_auto_lab_profiles_help": {
+        "id": "lewati profil lab otomatis (tanpa deteksi / penerapan "
+              "otomatis profil lab yang dibutuhkan target; compat "
+              "pre-check tetap berjalan)",
+        "en": "skip auto lab profiles (no detection / auto-apply of the "
+              "lab profile a target needs; the compat pre-check still runs)",
+    },
+    "allow_multisite_auto_help": {
+        "id": "izinkan konversi multisite otomatis saat target butuh "
+              "profil multisite (tanpa prompt; default: prompt bertanya "
+              "dulu, sekali per konversi lab)",
+        "en": "allow automatic multisite conversion when a target needs "
+              "the multisite profile (no prompt; default: prompt asks "
+              "first, once per lab conversion)",
+    },
+    # --- v1.2 web-gui keys below ---
+    "gui_title": {
+        "id": "wp-audit — GUI web lokal",
+        "en": "wp-audit — local web GUI",
+    },
+    "gui_dashboard": {
+        "id": "Dasbor",
+        "en": "Dashboard",
+    },
+    "gui_audit_runner": {
+        "id": "Jalankan audit",
+        "en": "Audit runner",
+    },
+    "gui_results": {
+        "id": "Hasil",
+        "en": "Results",
+    },
+    "gui_ledger": {
+        "id": "Ledger",
+        "en": "Ledger",
+    },
+    "gui_hunt_queue": {
+        "id": "Antrean hunt",
+        "en": "Hunt queue",
+    },
+    "gui_lab": {
+        "id": "Lab",
+        "en": "Lab",
+    },
+    "gui_corpus": {
+        "id": "Korpus",
+        "en": "Corpus",
+    },
+    "gui_settings": {
+        "id": "Pengaturan",
+        "en": "Settings",
+    },
+    "gui_server_started": {
+        "id": "GUI berjalan di %s (hanya localhost)",
+        "en": "GUI running at %s (localhost only)",
+    },
+    "gui_host_refused": {
+        "id": "host %r ditolak: GUI hanya mengikat localhost. Gunakan --allow-remote-host untuk menimpa (tidak aman di jaringan bersama).",
+        "en": "host %r refused: the GUI binds localhost only. Pass --allow-remote-host to override (unsafe on shared networks).",
+    },
+    "gui_lab_url_rejected": {
+        "id": "lab-url ditolak: audit GUI hanya boleh ke lab localhost.",
+        "en": "lab-url rejected: GUI audits may only target the localhost lab.",
+    },
+    "gui_module_not_available": {
+        "id": "gui: modul gui belum tersedia.",
+        "en": "gui: module gui not yet available.",
+    },
+    "gui_no_finding_coverage": {
+        "id": "Tidak ada temuan bukan berarti 100%% aman: hanya permukaan yang diuji pada audit ini yang tercakup; lihat laporan untuk cakupan lengkap.",
+        "en": "No finding does not mean 100% safe: only the surface tested in this audit is covered; see the report for full coverage.",
+    },
+    # --- v1.2 vectors-watch keys below ---
+    # --- v1.2 sync keys below ---
+    "sync_file_not_found": {
+        "id": "sync: file tidak ditemukan: %s",
+        "en": "sync: file not found: %s",
+    },
+    "sync_status_file_based": {
+        "id": "sync: hanya export/import berbasis file — tanpa server, tanpa jaringan.",
+        "en": "sync: file-based export/import only — no server, no network.",
+    },
+    "sync_export_failed": {
+        "id": "sync export gagal: %s",
+        "en": "sync export failed: %s",
+    },
+    "sync_export_created": {
+        "id": "sync export: dibuat %s (%d file).",
+        "en": "sync export: created %s (%d files).",
+    },
+    "sync_export_secrets_excluded": {
+        "id": "Rahasia dikecualikan dari export: %s (tidak pernah diekspor).",
+        "en": "Secrets excluded from the export: %s (never exported).",
+    },
+    "sync_export_no_secrets": {
+        "id": "Tidak ada rahasia di config — tidak ada yang dihapus.",
+        "en": "No secrets found in the config — nothing stripped.",
+    },
+    "sync_usage_import_needs_file": {
+        "id": "sync import: file bundle wajib diisi (wp-audit sync import <file>).",
+        "en": "sync import: a bundle file is required (wp-audit sync import <file>).",
+    },
+    "sync_invalid_bundle": {
+        "id": "sync import: bundle tidak valid: %s",
+        "en": "sync import: invalid bundle: %s",
+    },
+    "sync_import_failed": {
+        "id": "sync import gagal: %s",
+        "en": "sync import failed: %s",
+    },
+    "sync_import_summary": {
+        "id": "sync import: %d disalin, %d digabung, %d dipertahankan, %d tidak berubah, %d dilewati, %d konflik.",
+        "en": "sync import: %d copied, %d merged, %d kept, %d unchanged, %d skipped, %d conflicts.",
+    },
+    "sync_import_conflicts_need_manual": {
+        "id": "sync import: %d konflik perlu penyelesaian manual — salinan impor disimpan sebagai *.imported-*.",
+        "en": "sync import: %d conflict(s) need manual resolution — imported copies are saved as *.imported-*.",
+    },
 }
 
 
