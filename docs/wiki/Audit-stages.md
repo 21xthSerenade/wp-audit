@@ -62,7 +62,7 @@ A finding becomes a `SUBMIT-CANDIDATE` only when **all** of these are true:
 - **Substantive** impact
 - **CVSS ≥ 6.5 with AC:L** (or Zero Day)
 - Role **Unauthenticated / Subscriber / Customer** (Contributor only when mVDP)
-- Plugin on the **latest version, ≥100 installs** (Patchstack minimum; the 100K+ preference is info only, not a block)
+- Plugin on the **latest version, ≥100 installs** (Patchstack minimum)
 - **Same-day duplicate check passed** (the actual Patchstack DB entry list + CVE feed re-queried on the finalization date, matches cross-checked against the local CVE corpus; `possible-duplicate` drops the decision to PARK — see `verdict.json`, which records the matched entries with links)
 - **Not a never-submit pattern**
 - **Clean freshness**

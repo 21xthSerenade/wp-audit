@@ -275,9 +275,10 @@ def _check_role(finding, ps, gate):
 
 def _check_eligibility(meta, gate):
     threshold = gate.get("thresholds", {})
-    # Spec #8 (relaxed rules): minimum installs for gate submission
-    # is 100 (Patchstack minimum), NOT the user's 100K/50K preference.
-    # Below 100K only note info in message PASS — not FAIL.
+    # Spec #8 (relaxed rules): minimum installs for the submission
+    # gate is the gate threshold (default 100 = Patchstack minimum).
+    # Being below the user's configured hunt minimum only adds an
+    # info note to a PASS — never a FAIL.
     min_installs = threshold.get("min_installs", 100)
     problems = []
     installs = _parse_int((meta or {}).get("active_installs"))
@@ -307,11 +308,16 @@ def _check_eligibility(meta, gate):
     if problems:
         return "FAIL", _t("verdict_fail_eligibility_failed", 'Eligibility failed: ') + "; ".join(problems) + "."
     note = ""
-    if installs is not None and installs < 100000:
-        # Info just (spec #8): below preference 100K The user, but
-        # still passed gate — focus severity that determines.
-        note = (" (below preference 100K The user — info just, still "
-                "passed gate)")
+    try:
+        from .settings import load_min_installs
+        _min_installs = load_min_installs()
+    except Exception:
+        _min_installs = 100
+    if installs is not None and installs < _min_installs:
+        # Info only (spec #8): below the user's configured minimum,
+        # but still passed the gate — severity focus decides.
+        note = (" (below your minimum %d installs — info only, still "
+                "passed gate)" % _min_installs)
     return ("PASS", _t("verdict_pass_latest_version_installs", 'Latest version, %s installs, updated %s.%s')
             % (installs, updated, note))
 

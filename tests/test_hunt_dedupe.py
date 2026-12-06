@@ -27,7 +27,7 @@ def _pick(slug, version="1.0", kind="plugin", source="primary"):
                        "max_cve_cvss": None, "last_disclosure": None,
                        "vdp": "not confirmed",
                        "classification": "cold", "pool": "primary",
-                       "filter_reason": None, "below_100k": False},
+                       "filter_reason": None, "below_min_installs": False},
             "source": source}
 
 

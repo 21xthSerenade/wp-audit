@@ -61,11 +61,12 @@ CURL_TIMEOUT = 30
 
 USER_AGENT = "wp-audit/1.1.0 (21xthSerenade; lab-only WordPress security audit)"
 
-# --- Hunt rules (strict mode) ----------------------------------------
-# Lower installs bound of the hunt rules (stricter than Patchstack, which
-# only requires >= 100). Below this number = warning, not a hard
-# stop — the final decision stays with the user.
-MIN_ACTIVE_INSTALLS = 50000
+# --- Hunt rules -------------------------------------------------------
+# Fallback lower installs bound, used only when the `hunt.min_installs`
+# user setting cannot be read. 100 is the Patchstack scope floor.
+# Below the threshold = warning, never a hard stop — the final
+# decision stays with the user.
+MIN_ACTIVE_INSTALLS = 100
 # A plugin is considered stale if not updated for longer than this.
 MAX_LAST_UPDATED_DAYS = 3 * 365
 # Keywords in the latest release changelog that signal a security release

@@ -12,16 +12,16 @@ Two mode:
    fallback), tracking persistent in `hunt/<category>/` + `hunt/state.json`.
 
 Category (active installs):
-  low      1K–10K        (below rule audit 100K+ — marked clearly)
-  medium   10K–50K       (below rule audit 100K+ — marked clearly)
+  low      1K–10K
+  medium   10K–50K
   high     50K–500K
   critical 500K to above
 
-Audit rules of the user (100K+ installs, round 4+) do NOT change: categories
-hunt only organize candidate. Target below 100K installs
-marked with note that visible in shortlist, so that choosing it
-is decision aware, not change rule silently. Strict
-submission gate also not changes.
+Categories only organize candidates. Targets below the configured
+minimum installs (hunt.min_installs setting, default 100 = Patchstack
+floor) are marked with a visible note in the shortlist, so choosing
+one is a deliberate decision, not a silent rule change. The strict
+submission gate is unchanged.
 
 Pool:
   primary  — passed filter (COLD): without disclosure for 30+ days,
@@ -93,14 +93,27 @@ __all__ = ["DEFAULT_SEEDS", "EXCLUDED_SLUGS", "CATEGORIES",
            "build_category_shortlist", "read_audit_history",
            "apply_hunt_dedupe"]
 
-# COLD rules (see shortlist-6.md "How COLD was measured").
-MIN_INSTALLS = 100000
+# COLD rules.
+# MIN_INSTALLS / MIN_AUDIT_INSTALLS are the neutral defaults (100 =
+# the Patchstack scope floor: Patchstack only processes plugins with
+# 100+ installs). The effective threshold is the `hunt.min_installs`
+# user setting (see settings.load_min_installs) — each user sets
+# their own; the repo never imposes one. Targets below the
+# threshold are only flagged, never silently dropped.
+MIN_INSTALLS = 100
 MAX_PATCHED = 15
 QUIET_DAYS = 30
 
-# Audit rules of the user (round 4+): audit only for 100K+ installs.
-# Hunt does NOT change these rules — targets below are only marked.
-MIN_AUDIT_INSTALLS = 100000
+MIN_AUDIT_INSTALLS = 100
+
+
+def _min_installs():
+    """Effective minimum-installs threshold: the user's setting, else 100."""
+    try:
+        from .settings import load_min_installs
+        return load_min_installs()
+    except Exception:
+        return MIN_INSTALLS
 
 # Category hunt based on active installs.
 CATEGORIES = {
@@ -461,14 +474,15 @@ def apply_hunt_dedupe(picks, history, version_fetch_fn=None,
 def _evaluate_seed(slug, data, category=None, kind="plugin"):
     """Apply the COLD filter to one candidate; return the result dict.
 
-    ``category`` None = legacy rule (installs >= 100K). If the category
-    given, installs must falls in the band category that; rule 100K+
-    becomes a FLAG (below_100k), not a filter.
+    ``category`` None = legacy rule (installs >= the configured
+    minimum). If the category given, installs must fall in the band
+    of that category; being below the minimum becomes a FLAG
+    (below_min_installs), not a filter.
 
     Key result: slug, kind, category, name, version, installs,
     patched, total_bugs, cve_count, last_disclosure, vdp, passed
     (passed to primary), classification (cold/fresh/hot), pool
-    (primary/fallback), filter_reason, below_100k, reasons, warnings.
+    (primary/fallback), filter_reason, below_min_installs, reasons, warnings.
 
     Classification:
       hot   — disclosure cluster in the last 30 days OR a security-fix
@@ -491,7 +505,8 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     patched = ps.get("patched")
     present = ps.get("present")
     vdp = ps.get("vdp_status") or "not confirmed"
-    below_100k = installs is not None and installs < MIN_AUDIT_INSTALLS
+    min_installs = _min_installs()
+    below_min_installs = installs is not None and installs < min_installs
 
     # History CVE: count + disclosure last + CVSS highest
     # (for ranking focus severity spec #8: target that its history
@@ -550,7 +565,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                 "max_cve_cvss": max_cve_cvss,
                 "last_disclosure": last_disclosure, "vdp": vdp,
                 "passed": False, "classification": "hot",
-                "pool": "fallback", "below_100k": below_100k,
+                "pool": "fallback", "below_min_installs": below_min_installs,
                 "filter_reason": "metadata wordpress.org failed: %s"
                                  % meta["error"],
                 "reasons": ["metadata wordpress.org failed: %s"
@@ -564,14 +579,14 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                 "max_cve_cvss": max_cve_cvss,
                 "last_disclosure": last_disclosure, "vdp": vdp,
                 "passed": False, "classification": classification,
-                "pool": "fallback", "below_100k": below_100k,
+                "pool": "fallback", "below_min_installs": below_min_installs,
                 "filter_reason": "already audited / reported / "
                                  "in-rule-out (exclusion list)",
                 "reasons": ["already audited / reported / in-rule-out "
                             "(exclusion list)"],
                 "warnings": []}
 
-    # 1) Installs: band category, or >= 100K (legacy).
+    # 1) Installs: band category, or >= the configured minimum (legacy).
     if installs is None:
         passed = False
         reasons.append(_t("active_installs_unknown", 'active_installs unknown'))
@@ -583,13 +598,14 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
         else:
             reasons.append("installs %d falls in the band %s"
                            % (installs, CATEGORIES[category]["label"]))
-    elif installs < MIN_INSTALLS:
+    elif installs < min_installs:
         passed = False
-        reasons.append("installs %d < %d" % (installs, MIN_INSTALLS))
+        reasons.append("installs %d < %d" % (installs, min_installs))
     else:
-        reasons.append("installs %d >= %d" % (installs, MIN_INSTALLS))
-    if below_100k:
-        warnings.append(_t("installs_below_100k", 'installs %d BELOW 100K — 100K+ audit rule; choose target this is decision aware, not change rule') % installs)
+        reasons.append("installs %d >= %d" % (installs, min_installs))
+    if below_min_installs:
+        warnings.append(_t("installs_below_minimum", 'installs %d below your minimum %d — info only, not a block')
+                        % (installs, min_installs))
 
     # 2) Patched < 15.
     if patched is None:
@@ -647,7 +663,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
             "cve_count": cve_count, "max_cve_cvss": max_cve_cvss,
             "last_disclosure": last_disclosure, "vdp": vdp,
             "passed": passed, "classification": classification,
-            "pool": pool, "below_100k": below_100k,
+            "pool": pool, "below_min_installs": below_min_installs,
             "filter_reason": filter_reason, "reasons": reasons,
             "warnings": warnings}
 
@@ -716,7 +732,8 @@ def _record_from_evaluation(ev):
         "classification": ev.get("classification"),
         "pool": ev.get("pool"),
         "filter_reason": ev.get("filter_reason"),
-        "below_100k": bool(ev.get("below_100k")),
+        "below_min_installs": bool(ev.get("below_min_installs",
+                                          ev.get("below_100k"))),
         "first_seen": _today_str(),
         "last_evaluated": _today_str(),
         "last_shortlist": None,
@@ -763,7 +780,8 @@ def _evaluation_from_record(slug, record):
         "passed": record.get("pool") == "primary",
         "classification": record.get("classification") or "cold",
         "pool": record.get("pool") or "fallback",
-        "below_100k": bool(record.get("below_100k")),
+        "below_min_installs": bool(record.get("below_min_installs",
+                                             record.get("below_100k"))),
         "filter_reason": record.get("filter_reason"),
         "reasons": ([record["filter_reason"]]
                     if record.get("filter_reason") else ["COLD"]),
@@ -1012,7 +1030,7 @@ def _next_shortlist_name(hunt_dir, category):
 
 def _render_category_shortlist(category, picks, flags, date_str,
                                pages_scanned, evaluated_count, skipped=None):
-    """Render markdown shortlist category (with pool + flag <100K)."""
+    """Render markdown shortlist category (with pool + below-minimum flag)."""
     band = CATEGORIES[category]
     lines = [
         "# Hunt — Shortlist %s (%s)" % (category, band["label"]),
@@ -1020,15 +1038,14 @@ def _render_category_shortlist(category, picks, flags, date_str,
         "Built: %s. Research only — no downloads, no audits, no "
         "submissions, no vendor contact." % date_str,
         "",
-        "Rules: **100,000+ active installs only for audit** (round 4+), "
-        "severity Medium/High/Critical/Zero Day (Low only if CVSS >8.5 "
-        "or Zero Day), lab only, Unauthenticated / Subscriber / Customer "
-        "roles only. Strict mode applies.",
+        "Rules: **%d+ active installs minimum** (your hunt.min_installs "
+        "setting), severity Medium/High/Critical/Zero Day (Low only if "
+        "CVSS >8.5 or Zero Day), lab only, Unauthenticated / Subscriber / "
+        "Customer roles only. Strict mode applies." % _min_installs(),
         "",
-        "**Category hunt only organize candidate — not change "
-        "rule.** Target below 100K installs marked "
-        "⚠ BELOW 100K below; choosing it is decision "
-        "aware.",
+        "**Category hunt only organizes candidates — it never changes "
+        "the rules.** Targets below the configured minimum are marked "
+        "⚠ BELOW MINIMUM below; choosing one is a deliberate decision.",
         "",
         "**Theme: COLD (quiet).** COLD = without disclosure for 30+ days, "
         "without a security-fix release for 30 days, patched < 15. HOT (cluster "
@@ -1059,8 +1076,8 @@ def _render_category_shortlist(category, picks, flags, date_str,
     for i, pick in enumerate(picks, 1):
         r = pick["record"]
         note_parts = []
-        if r.get("below_100k"):
-            note_parts.append(_t("below_100k_rule_audit_100k", '⚠ BELOW 100K — rule audit 100K+; choose deliberately'))
+        if r.get("below_min_installs", r.get("below_100k")):
+            note_parts.append(_t("below_min_installs_choose_deliberately", '⚠ Below your minimum installs — choose deliberately'))
         if pick["source"] == "fallback":
             note_parts.append("FALLBACK: %s"
                               % (r.get("filter_reason") or "filter"))
@@ -1370,8 +1387,8 @@ def _prompt_category():
     print(_t("choose_category_prompt", 'Choose a category (based on active installs):'))
     for i, key in enumerate(CATEGORY_ORDER, 1):
         band = CATEGORIES[key]
-        below = ("  ⚠ below 100K — choose deliberately"
-                 if band["max"] is not None and band["max"] <= 100000
+        below = ("  ⚠ below your minimum — choose deliberately"
+                 if band["max"] is not None and band["max"] <= _min_installs()
                  else "")
         print("  %d. %-9s %s%s" % (i, key, band["label"], below))
     while True:
@@ -1516,8 +1533,8 @@ def cmd_hunt(args):
     for i, pick in enumerate(result["picks"], 1):
         r = pick["record"]
         flag = ""
-        if r.get("below_100k"):
-            flag += " ⚠ BELOW 100K"
+        if r.get("below_min_installs", r.get("below_100k")):
+            flag += " ⚠ BELOW MINIMUM"
         if pick["source"] != "primary":
             flag += " [%s]" % pick["source"].upper()
         print("%d. %s (`%s`) — %s installs, %s patched, %s, %s%s"
@@ -1610,10 +1627,10 @@ def _render_shortlist(results, ranked, date_str, skipped=None):
         "",
         _t("built_research_only_no_downloads_no_audi", "Built: %s. Research only — no downloads, no audits, no "
         "submissions, no vendor contact.") % date_str,
-        _t("rules_100_000_active_installs_only_sever", "Rules: **100,000+ active installs only**, severity "
-        "Medium/High/Critical/Zero Day (Low only if CVSS >8.5 or Zero "
-        "Day), lab only, Unauthenticated / Subscriber / Customer roles "
-        "only. Strict mode applies."),
+        _t("rules_min_installs_severity", "Rules: **%d+ active installs minimum** (your hunt.min_installs "
+        "setting), severity Medium/High/Critical/Zero Day (Low only if "
+        "CVSS >8.5 or Zero Day), lab only, Unauthenticated / Subscriber / "
+        "Customer roles only. Strict mode applies.") % _min_installs(),
         "",
         _t("theme_cold_quiet_target_with_history_pat", "**Theme: COLD (quiet).** Target with history Patchstack "
         "thin (patched < 15), without security-fix release and without "

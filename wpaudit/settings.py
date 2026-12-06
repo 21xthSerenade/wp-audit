@@ -34,6 +34,11 @@ Other settings here (spec #9):
   ONLY the verbose log + menu + manual-test.md become Indonesian,
   the rest (report, documentation, PoC, technique, finding messages) stay
   English.
+- `hunt.min_installs` (default 100 = the Patchstack scope floor):
+  minimum active installs for a target to enter a hunt shortlist.
+  Below it a target is only flagged, never silently dropped from
+  the user's view. Each user sets their own threshold in their
+  personal config; the repo default is neutral for everyone.
 """
 
 import copy
@@ -82,6 +87,11 @@ TACTICS_BUDGET_MAX = 132125
 
 # Non-finding Telegram notifications auto-delete after N seconds (spec #9).
 DEFAULT_AUTODELETE_SECONDS = 60
+
+# Minimum active installs for hunt shortlists (default 100 = the
+# Patchstack scope floor). Each user sets their own threshold in
+# their personal config; the repo default is neutral for everyone.
+DEFAULT_MIN_INSTALLS = 100
 
 # Tool language (spec #9): "en" default; "id" only changes the verbose
 # log + menu + manual-test.md, the rest stays English.
@@ -222,6 +232,31 @@ def load_tactics_budget(config=None):
     if value <= 0:
         return TACTICS_BUDGET_MAX
     return min(value, TACTICS_BUDGET_MAX)
+
+
+def load_min_installs(config=None):
+    """Minimum active installs for hunt shortlists.
+
+    Config key: `hunt.min_installs` (default 100 = the Patchstack
+    scope floor). 0 = no minimum. Invalid value -> default.
+    """
+    if config is None:
+        try:
+            from .toolconfig import load_tool_config
+            config = load_tool_config()
+        except Exception:
+            return DEFAULT_MIN_INSTALLS
+    hunt = config.get("hunt")
+    raw = None
+    if isinstance(hunt, dict):
+        raw = hunt.get("min_installs")
+    if raw is None:
+        raw = config.get("min_installs", DEFAULT_MIN_INSTALLS)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_MIN_INSTALLS
+    return max(0, value)
 
 
 def parse_tactics_flag(spec, default=None):
@@ -382,6 +417,9 @@ def _show():
                   % load_autodelete_seconds(config)))
     pairs.append(("Tactics budget", "%d (range 10,000–132,125; streaming, "
                   "deduplicated)" % load_tactics_budget(config)))
+    pairs.append(("Min installs (hunt)", "%d (targets below this are only "
+                  "flagged, never silently dropped; 100 = Patchstack floor)"
+                  % load_min_installs(config)))
     pairs.append(("Lab URL", str(config.get("lab_url"))))
     pairs.append(("WPScan token", "set" if config.get("wpscan_token")
                   else "not set"))
@@ -403,6 +441,7 @@ def _reset():
     config.pop("rate_limit", None)
     config["telegram_autodelete_seconds"] = DEFAULT_AUTODELETE_SECONDS
     config["tactics_budget"] = DEFAULT_TACTICS_BUDGET
+    config["hunt"] = {"min_installs": DEFAULT_MIN_INSTALLS}
     _write_config_file(CONFIG_PATH, config)
     print(_t("settings_reset_to_repo_defaults_language", "settings reset to repo defaults: %s; language %s; "
           "rate limit %s; autodelete %ds; tactics budget %d")
@@ -478,9 +517,27 @@ def _set_one(key, value):
         _write_config_file(CONFIG_PATH, config)
         print(_t("settings_tactics_budget", "settings: tactics_budget -> %d") % budget)
         return 0
+    if key in ("min_installs", "hunt.min_installs", "hunt_min_installs"):
+        try:
+            minimum = int(str(value or "").strip())
+            if minimum < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            print(_t("settings_set_min_installs_needs_number", "settings set: min_installs needs a number >= 0 "
+                  "(0 = no minimum)."))
+            return 2
+        config = load_tool_config()
+        hunt = config.get("hunt")
+        if not isinstance(hunt, dict):
+            hunt = {}
+        hunt["min_installs"] = minimum
+        config["hunt"] = hunt
+        _write_config_file(CONFIG_PATH, config)
+        print(_t("settings_hunt_min_installs", "settings: hunt.min_installs -> %d") % minimum)
+        return 0
     if key not in SEVERITIES:
         print(_t("settings_set_unknown_key_severity_or_rat", "settings set: unknown key: %s (severity: %s; or "
-              "rate_limit, language, autodelete)")
+              "rate_limit, language, autodelete, min_installs)")
               % (key, ", ".join(SEVERITIES)))
         return 2
     enabled = _parse_on_off(value)
@@ -522,6 +579,7 @@ def _interactive_menu():
     language = load_language(config)
     rate_limit = load_rate_limit(config)
     autodelete = load_autodelete_seconds(config)
+    min_installs = load_min_installs(config)
     while True:
         print("")
         print(_t("wp_audit_settings_severity_focus", "wp-audit settings — severity focus"))
@@ -537,6 +595,8 @@ def _interactive_menu():
               % ("ON" if rate_limit else "OFF"))
         print(_t("8_telegram_auto_delete_non_finding_secon", "  8. Telegram auto-delete (non-finding) [%d seconds; "
               "0 = never]") % autodelete)
+        print(_t("9_min_installs_hunt_patchstack_floor", "  9. Min installs (hunt) [%d] (0 = no minimum; "
+              "100 = Patchstack floor)") % min_installs)
         print(_t("0_save_exit", "  0. Save & exit"))
         answer = input(_t("toggle_number_0_to_finish", "Toggle number (0 to finish): ")).strip()
         if answer in ("0", "q", "quit", "exit", ""):
@@ -561,6 +621,17 @@ def _interactive_menu():
             except ValueError:
                 print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
             continue
+        if answer == "9":
+            raw = input(_t("min_installs_0_no_minimum", "Min installs (0 = no minimum): ")).strip()
+            try:
+                minimum = int(raw)
+                if minimum < 0:
+                    raise ValueError
+                min_installs = minimum
+                print(_t("min_installs", "Min installs -> %d") % min_installs)
+            except ValueError:
+                print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
+            continue
         try:
             idx = int(answer)
             if 1 <= idx <= len(SEVERITIES):
@@ -571,7 +642,7 @@ def _interactive_menu():
                 continue
         except ValueError:
             pass
-        print(_t("unknown_choice_type_1_8_or_0", "Unknown choice — type 1-8 or 0."))
+        print(_t("unknown_choice_type_1_8_or_0", "Unknown choice — type 1-9 or 0."))
     config["severity_focus"] = focus
     config["language"] = language
     # Positive polarity in the menu, inverted storage (cli.py reads
@@ -579,6 +650,11 @@ def _interactive_menu():
     config["no_rate_limit"] = not rate_limit
     config.pop("rate_limit", None)
     config["telegram_autodelete_seconds"] = autodelete
+    hunt = config.get("hunt")
+    if not isinstance(hunt, dict):
+        hunt = {}
+    hunt["min_installs"] = min_installs
+    config["hunt"] = hunt
     _write_config_file(CONFIG_PATH, config)
     print(_t("saved_to_focus_language_rate_limit_autod", "Saved to %s — focus: %s; language %s; rate limit %s; "
           "autodelete %ds")

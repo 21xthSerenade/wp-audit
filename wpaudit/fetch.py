@@ -592,13 +592,18 @@ def freshness_gate(meta, ps, exclude_slugs=None):
         warnings.append("latest release changelog contains security words "
                         "(%s) — possibly a security release; check first whether "
                         "the fix is complete before auditing" % ", ".join(hit))
-    # Hunt rule: < 50,000 installs = warning (not a hard stop;
-    # Patchstack itself accepts >= 100, but the hunt targets > 50K).
+    # Below the user's configured minimum installs = warning (not a
+    # hard stop; Patchstack itself accepts >= 100).
+    try:
+        from .settings import load_min_installs
+        _min_installs = load_min_installs()
+    except Exception:
+        _min_installs = config.MIN_ACTIVE_INSTALLS
     installs = meta.get("active_installs")
-    if isinstance(installs, int) and installs < config.MIN_ACTIVE_INSTALLS:
-        warnings.append("active_installs %d < %d (hunt rule) — "
-                        "still auditable, but below the hunt target"
-                        % (installs, config.MIN_ACTIVE_INSTALLS))
+    if isinstance(installs, int) and installs < _min_installs:
+        warnings.append("active_installs %d < %d (below your hunt "
+                        "minimum) — still auditable"
+                        % (installs, _min_installs))
     # Patchstack VDP status.
     if isinstance(ps, dict):
         if ps.get("error"):

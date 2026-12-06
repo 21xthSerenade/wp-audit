@@ -126,9 +126,9 @@ STRINGS = {
         "id": "Ketik YA untuk lanjut: ",
         "en": "Type YES to continue: ",
     },
-    "below_100k": {
-        "id": "DI BAWAH 100K",
-        "en": "BELOW 100K",
+    "below_min_installs": {
+        "id": "DI BAWAH MINIMUM",
+        "en": "BELOW MINIMUM",
     },
     "without_control_pair": {
         "id": "tanpa control pair",
@@ -202,9 +202,9 @@ STRINGS = {
         "id": "backup: modul maintenance belum tersedia.",
         "en": "backup: module maintenance not yet available.",
     },
-    "below_100k_rule_audit_100k": {
-        "id": "⚠ DI BAWAH 100K — aturan audit 100K+; pilih dengan sengaja",
-        "en": "⚠ BELOW 100K — rule audit 100K+; choose deliberately",
+    "below_min_installs_choose_deliberately": {
+        "id": "⚠ DI BAWAH MINIMUM INSTALLS — pilih dengan sengaja",
+        "en": "⚠ Below your minimum installs — choose deliberately",
     },
     "cancelled_by_user": {
         "id": "\nDibatalkan oleh pengguna.",
@@ -498,9 +498,9 @@ STRINGS = {
         "id": "install_plugin: upload OK tapi file utama %s tidak ditemukan di plugins.php — aktivasi manual.",
         "en": "install_plugin: upload OK but the main file %s was not found in plugins.php — manual activation.",
     },
-    "installs_below_100k": {
-        "id": "installs %d DI BAWAH 100K — aturan audit 100K+; pilih target ini dengan sadar, bukan mengubah aturan",
-        "en": "installs %d BELOW 100K — 100K+ audit rule; choose target this is decision aware, not change rule",
+    "installs_below_minimum": {
+        "id": "installs %d di bawah minimum kamu %d — info saja, bukan blokir",
+        "en": "installs %d below your minimum %d — info only, not a block",
     },
     "installs_outside_band": {
         "id": "installs %d di luar band %s",
@@ -1918,9 +1918,9 @@ STRINGS = {
         "id": "Round report ditulis ke %s",
         "en": "Round report written to %s",
     },
-    "rules_100_000_active_installs_only_sever": {
-        "id": "Aturan: **hanya 100.000+ active installs**, severity Medium/High/Critical/Zero Day (Low hanya bila CVSS >8.5 atau Zero Day), lab saja, role Unauthenticated / Subscriber / Customer saja. Strict mode berlaku.",
-        "en": "Rules: **100,000+ active installs only**, severity Medium/High/Critical/Zero Day (Low only if CVSS >8.5 or Zero Day), lab only, Unauthenticated / Subscriber / Customer roles only. Strict mode applies.",
+    "rules_min_installs_severity": {
+        "id": "Aturan: **minimum %d+ active installs** (setting hunt.min_installs kamu), severity Medium/High/Critical/Zero Day (Low hanya bila CVSS >8.5 atau Zero Day), lab saja, role Unauthenticated / Subscriber / Customer saja. Strict mode berlaku.",
+        "en": "Rules: **%d+ active installs minimum** (your hunt.min_installs setting), severity Medium/High/Critical/Zero Day (Low only if CVSS >8.5 or Zero Day), lab only, Unauthenticated / Subscriber / Customer roles only. Strict mode applies.",
     },
     "run_wp_audit_doctor_again_to_verify_the": {
         "id": "Jalankan `wp-audit doctor` lagi untuk memverifikasi manifest baru.",
@@ -1977,6 +1977,26 @@ STRINGS = {
     "settings_tactics_budget": {
         "id": "settings: tactics_budget -> %d",
         "en": "settings: tactics_budget -> %d",
+    },
+    "settings_hunt_min_installs": {
+        "id": "settings: hunt.min_installs -> %d",
+        "en": "settings: hunt.min_installs -> %d",
+    },
+    "settings_set_min_installs_needs_number": {
+        "id": "settings set: min_installs butuh angka >= 0 (0 = tanpa minimum).",
+        "en": "settings set: min_installs needs a number >= 0 (0 = no minimum).",
+    },
+    "9_min_installs_hunt_patchstack_floor": {
+        "id": "  9. Min installs (hunt) [%d] (0 = tanpa minimum; 100 = floor Patchstack)",
+        "en": "  9. Min installs (hunt) [%d] (0 = no minimum; 100 = Patchstack floor)",
+    },
+    "min_installs": {
+        "id": "Min installs -> %d",
+        "en": "Min installs -> %d",
+    },
+    "min_installs_0_no_minimum": {
+        "id": "Min installs (0 = tanpa minimum): ",
+        "en": "Min installs (0 = no minimum): ",
     },
     "settings_telegram_autodelete_seconds": {
         "id": "settings: telegram_autodelete_seconds -> %d",
