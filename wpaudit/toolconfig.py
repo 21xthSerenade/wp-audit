@@ -26,11 +26,15 @@ CONFIG_PATH = os.path.expanduser("~/.config/wp-audit/config.yaml")
 # still read as an alias. `no_rate_limit` true = rate limit OFF (local
 # lab); `telegram_autodelete_seconds` 60 = non-finding notifications
 # auto-delete after 60 seconds.
-# `hunt.min_installs` (default 100) is the minimum active installs a
-# target needs to enter a hunt shortlist. 100 is the Patchstack scope
-# floor (Patchstack only processes plugins with 100+ installs) — a
-# neutral default for everyone. Each user sets their own threshold
-# in their personal config (e.g. 100000); the repo never imposes one.
+# `hunt.min_installs` (default 0 = no minimum) is the minimum active
+# installs a target needs to enter a hunt shortlist — the install band
+# is chosen by category when building a shortlist, and the Patchstack
+# >=100 floor is enforced by the submission gate, not here.
+# `hunt.max_patched` (15) / `hunt.quiet_days` (30) define COLD.
+# `gate.min_cvss` (2.0) / `gate.min_ac` ("any") are the strict-gate
+# thresholds (Patchstack's published bar). All of these are neutral
+# defaults; each user sets their own values in their personal config
+# — the repo never imposes a hunting rule.
 DEFAULT_CONFIG = {
     "lab_url": "http://127.0.0.1:8080",
     "default_roles": ["unauthenticated", "subscriber", "customer"],
@@ -43,7 +47,8 @@ DEFAULT_CONFIG = {
     "telegram_autodelete_seconds": 60,
     "tactics_budget": 50000,
     "queue": {"static_only": False},
-    "hunt": {"min_installs": 100},
+    "hunt": {"min_installs": 0, "max_patched": 15, "quiet_days": 30},
+    "gate": {"min_cvss": 2.0, "min_ac": "any"},
 }
 
 # Special key in parse_simple_yaml results: the parse-warning list.

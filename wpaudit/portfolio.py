@@ -466,7 +466,7 @@ def cmd_portfolio(args):
 # Credits live in audits/credits.json (personal data, never in repo
 # root): a JSON list of {plugin, version, date, note, type} where
 # type is "vendor-disclosure" (vendor fixed + credited the researcher
-# after a direct report — the Zephyr / URE pattern) or
+# after a direct report) or
 # "changelog-credit" (credited in a public changelog). build_portfolio
 # reads the same file, so `wp-audit credit add` + `wp-audit portfolio`
 # together keep PORTFOLIO.md honest.

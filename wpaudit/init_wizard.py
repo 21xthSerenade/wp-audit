@@ -3,7 +3,7 @@
 One-shot interactive setup (repeatable any time):
   1. lab path / lab URL (default http://127.0.0.1:8080)
   2. Telegram (optional): bot token + chat ID -> telegram.conf (0600)
-  3. severity toggles (recommended setup: Low OFF, Medium+ ON)
+  3. severity toggles (repo default: ALL ON — set your own focus)
   4. WPScan token (optional) -> config.yaml (0600)
   5. install-tools check (show status, give the install command)
 
@@ -80,7 +80,7 @@ def run_wizard():
 
     # 3. Severity toggles.
     print("")
-    print("Severity focus (recommended setup: Low OFF, Medium+ ON).")
+    print("Severity focus (repo default: ALL ON — set your own focus).")
     focus = settings_mod.normalize_focus(config.get("severity_focus"))
     for key in settings_mod.SEVERITIES:
         state = "ON" if focus.get(key) else "OFF"

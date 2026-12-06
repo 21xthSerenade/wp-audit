@@ -93,27 +93,58 @@ __all__ = ["DEFAULT_SEEDS", "EXCLUDED_SLUGS", "CATEGORIES",
            "build_category_shortlist", "read_audit_history",
            "apply_hunt_dedupe"]
 
-# COLD rules.
-# MIN_INSTALLS / MIN_AUDIT_INSTALLS are the neutral defaults (100 =
-# the Patchstack scope floor: Patchstack only processes plugins with
-# 100+ installs). The effective threshold is the `hunt.min_installs`
-# user setting (see settings.load_min_installs) — each user sets
-# their own; the repo never imposes one. Targets below the
-# threshold are only flagged, never silently dropped.
-MIN_INSTALLS = 100
+# COLD defaults (the tool's definition of a quiet target). The
+# effective values are the `hunt.max_patched` / `hunt.quiet_days`
+# user settings (see settings.load_max_patched / load_quiet_days) —
+# each user sets their own; the repo never imposes one.
+MIN_INSTALLS = 0
 MAX_PATCHED = 15
 QUIET_DAYS = 30
 
-MIN_AUDIT_INSTALLS = 100
+# MIN_INSTALLS / MIN_AUDIT_INSTALLS are the neutral defaults (0 = no
+# minimum: the install band is chosen by category when building a
+# shortlist, and the Patchstack >=100 floor is enforced by the
+# submission gate, not here). The effective threshold is the
+# `hunt.min_installs` user setting (see settings.load_min_installs) —
+# each user sets their own; the repo never imposes one. Targets below
+# the threshold are only flagged, never silently dropped.
+MIN_AUDIT_INSTALLS = 0
 
 
 def _min_installs():
-    """Effective minimum-installs threshold: the user's setting, else 100."""
+    """Effective minimum-installs threshold: the user's setting, else 0."""
     try:
         from .settings import load_min_installs
         return load_min_installs()
     except Exception:
         return MIN_INSTALLS
+
+
+def _max_patched():
+    """Effective COLD max-patched threshold: the user's setting, else 15."""
+    try:
+        from .settings import load_max_patched
+        return load_max_patched()
+    except Exception:
+        return MAX_PATCHED
+
+
+def _quiet_days():
+    """Effective COLD quiet window in days: the user's setting, else 30."""
+    try:
+        from .settings import load_quiet_days
+        return load_quiet_days()
+    except Exception:
+        return QUIET_DAYS
+
+
+def _gate_thresholds():
+    """Effective strict-gate thresholds (min_cvss, min_ac) from settings."""
+    try:
+        from .settings import load_gate_min_cvss, load_gate_min_ac
+        return load_gate_min_cvss(), load_gate_min_ac()
+    except Exception:
+        return 2.0, "any"
 
 # Category hunt based on active installs.
 CATEGORIES = {
@@ -158,20 +189,11 @@ DEFAULT_SEEDS = [
 
 # Already audited / reported / in-rule-out (shortlist-6, rounds 1-6).
 # Seed candidates that exist here go directly to exclusion, not ranking.
-EXCLUDED_SLUGS = [
-    "elementor", "wpforms", "seo-by-rank-math", "mailchimp-for-wp",
-    "duplicator", "litespeed-cache", "fluentform", "ninja-forms",
-    "all-in-one-seo-pack", "wordpress-seo", "wp-members",
-    "page-and-post-clone", "ai-engine", "foogallery",
-    "woocommerce-weight-based-shipping", "ultimate-member", "give",
-    "essential-addons-for-elementor", "nextgen-gallery", "tutor",
-    "forminator", "learnpress", "all-in-one-wp-migration",
-    "updraftplus", "profilepress", "user-role-editor",
-    "zephyr-project-manager", "simple-membership", "imagify",
-    "woocommerce", "contact-form-7", "royal-elementor-addons",
-    "w3-total-cache", "lifterlms", "google-site-kit",
-    "duplicate-post", "redirection", "instagram-feed", "tablepress",
-]
+# Slugs excluded from hunt candidates by default. The shipped default
+# is EMPTY: each user's own audited/reported slugs are tracked per
+# user in hunt/state.json — the tool never ships one researcher's
+# personal audit history as a default exclusion.
+EXCLUDED_SLUGS = []
 
 _SECURITY_WORDS = ("security", "vulnerability", "cve", "fix security",
                    "security fix", "security issue", "security improvement")
@@ -537,7 +559,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
             if last_disclosure_dt is None or pub > last_disclosure_dt:
                 last_disclosure_dt = pub
                 last_disclosure = pub.date().isoformat()
-            if (now - pub).days <= QUIET_DAYS:
+            if (now - pub).days <= _quiet_days():
                 recent.append(entry.get("id") or "cve-without-id")
     total_bugs = present if isinstance(present, int) else cve_count
 
@@ -546,7 +568,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     hit = [w for w in _SECURITY_WORDS if w in changelog]
     updated = _parse_date(meta.get("last_updated"))
     updated_recent = (updated is not None
-                      and (now - updated).days <= QUIET_DAYS)
+                      and (now - updated).days <= _quiet_days())
     security_fix_fresh = bool(hit) and updated_recent
 
     # Classification cold/fresh/hot.
@@ -607,17 +629,17 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
         warnings.append(_t("installs_below_minimum", 'installs %d below your minimum %d — info only, not a block')
                         % (installs, min_installs))
 
-    # 2) Patched < 15.
+    # 2) Patched below the configured maximum.
     if patched is None:
         warnings.append(_t("patched_count_patchstack_not_confirmed", 'patched count Patchstack not confirmed (scrape failed) — assume it does not pass the COLD filter until checked manually'))
         passed = False
         reasons.append(_t("patched_not_confirmed", 'patched not confirmed'))
-    elif patched >= MAX_PATCHED:
+    elif patched >= _max_patched():
         passed = False
         reasons.append("patched %d >= %d (too busy)"
-                       % (patched, MAX_PATCHED))
+                       % (patched, _max_patched()))
     else:
-        reasons.append("patched %d < %d" % (patched, MAX_PATCHED))
+        reasons.append("patched %d < %d" % (patched, _max_patched()))
 
     # 3) Changelog trap: security words in the latest release changelog.
     if hit:
@@ -628,13 +650,13 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
         else:
             warnings.append(_t("changelog_mention_security_s_but_release", 'changelog mention security (%s), but release last %s (more than %d days ago)')
                             % (", ".join(hit), meta.get("last_updated"),
-                               QUIET_DAYS))
+                               _quiet_days()))
 
-    # 4) Disclosure cluster last 30 days (from history CVE/NVD).
+    # 4) Disclosure cluster in the quiet window (from history CVE/NVD).
     if recent:
         passed = False
         reasons.append(_t("disclosure_cluster_in_the_last_d_days_s", 'disclosure cluster in the last %d days: %s')
-                       % (QUIET_DAYS, ", ".join(recent[:5])))
+                       % (_quiet_days(), ", ".join(recent[:5])))
     elif cve_error:
         warnings.append(_t("history_cve_incomplete", "history CVE not complete (one source failed) — disclosure cluster last 30 days 'not confirmed', check manual before audit"))
 
@@ -895,7 +917,7 @@ def _rank_key(record, focus=None):
     """COLD ranking: patched fewest first, then largest installs.
 
     Spec #8 (severity focus): a target whose CVE history is ONLY below
-    the enabled severity (e.g. max CVE Low whereas Low OFF)
+    the enabled severity (e.g. max CVE Low while Low is OFF)
     gets penalty and ranked lower (tuple first 1
     vs 0). Without CVE history (max_cve_cvss None) there is no penalty —
     missing data does not mean bad.
@@ -1028,6 +1050,16 @@ def _next_shortlist_name(hunt_dir, category):
     return "shortlist-%s-%02d.md" % (today, n)
 
 
+def _banner_rules_text():
+    """One-line rules summary for shortlist banners (all values dynamic)."""
+    min_cvss, min_ac = _gate_thresholds()
+    ac_part = " AC:%s" % min_ac if min_ac in ("L", "H") else ""
+    return _t("rules_min_installs_gate", "Rules: **%d+ active installs minimum** (your hunt.min_installs "
+        "setting), strict gate: CVSS >= %.1f%s (or Zero Day), lab only, "
+        "Unauthenticated / Subscriber / Customer roles only. Strict mode "
+        "applies.") % (_min_installs(), min_cvss, ac_part)
+
+
 def _render_category_shortlist(category, picks, flags, date_str,
                                pages_scanned, evaluated_count, skipped=None):
     """Render markdown shortlist category (with pool + below-minimum flag)."""
@@ -1038,19 +1070,19 @@ def _render_category_shortlist(category, picks, flags, date_str,
         "Built: %s. Research only — no downloads, no audits, no "
         "submissions, no vendor contact." % date_str,
         "",
-        "Rules: **%d+ active installs minimum** (your hunt.min_installs "
-        "setting), severity Medium/High/Critical/Zero Day (Low only if "
-        "CVSS >8.5 or Zero Day), lab only, Unauthenticated / Subscriber / "
-        "Customer roles only. Strict mode applies." % _min_installs(),
+        _banner_rules_text(),
         "",
         "**Category hunt only organizes candidates — it never changes "
         "the rules.** Targets below the configured minimum are marked "
         "⚠ BELOW MINIMUM below; choosing one is a deliberate decision.",
         "",
-        "**Theme: COLD (quiet).** COLD = without disclosure for 30+ days, "
-        "without a security-fix release for 30 days, patched < 15. HOT (cluster "
+        "**Theme: COLD (quiet).** COLD = without disclosure for %d+ days, "
+        "without a security-fix release for %d days, patched < %d. HOT (cluster "
         "disclosure / security-fix fresh) and FRESH (new updated "
-        "<30 days) comes from the fallback pool.",
+        "<%d days) comes from the fallback pool." % (_quiet_days(),
+                                                     _quiet_days(),
+                                                     _max_patched(),
+                                                     _quiet_days()),
         "",
     ]
     if flags.get("used_fallback"):
@@ -1627,19 +1659,17 @@ def _render_shortlist(results, ranked, date_str, skipped=None):
         "",
         _t("built_research_only_no_downloads_no_audi", "Built: %s. Research only — no downloads, no audits, no "
         "submissions, no vendor contact.") % date_str,
-        _t("rules_min_installs_severity", "Rules: **%d+ active installs minimum** (your hunt.min_installs "
-        "setting), severity Medium/High/Critical/Zero Day (Low only if "
-        "CVSS >8.5 or Zero Day), lab only, Unauthenticated / Subscriber / "
-        "Customer roles only. Strict mode applies.") % _min_installs(),
+        _banner_rules_text(),
         "",
         _t("theme_cold_quiet_target_with_history_pat", "**Theme: COLD (quiet).** Target with history Patchstack "
-        "thin (patched < 15), without security-fix release and without "
+        "thin (patched < %d), without security-fix release and without "
         "disclosure cluster in the last %d days. Re-verify fresh at "
-        "audit time — versions move fast.") % QUIET_DAYS,
+        "audit time — versions move fast.") % (_max_patched(), _quiet_days()),
         "",
         _t("exclusions_audited_reported_or_ruled_out", "## Exclusions (audited, reported, or ruled out)"),
         "",
-        ", ".join(sorted(EXCLUDED_SLUGS)) + ".",
+        (", ".join(sorted(EXCLUDED_SLUGS)) + "." if EXCLUDED_SLUGS
+         else "(none — audited slugs are tracked per user in hunt/state.json)"),
         "",
         _t("ranked_list", "## Ranked list"),
         "",

@@ -6,16 +6,29 @@ Two modes:
     memorize vector abbreviations.
   - Non-interactive (build_from_vector): given a full vector, compute
     the score via wpaudit.cvss.score, then check the Patchstack strict
-    gate (score >= 6.5 AND Attack Complexity = Low, or the zero-day flag).
+    gate (score >= the user's gate.min_cvss, Attack Complexity matching
+    gate.min_ac or any AC when min_ac is "any", or the zero-day flag).
 
 Python 3.8+ stdlib only. English comments so the user can learn from the code.
 """
 
 from .cvss import parse_vector, score, severity
 
-# Strict gate threshold (see data/strict_gate.json: min_cvss 6.5, min_ac L).
-GATE_MIN_SCORE = 6.5
-GATE_MIN_AC = "L"
+# Strict-gate thresholds (neutral defaults = Patchstack's published bar:
+# CVSS 3.1 base score >= 2.0, no Attack Complexity requirement).
+# The effective values come from the user's gate.min_cvss / gate.min_ac
+# settings (see settings.load_gate_min_cvss / load_gate_min_ac).
+GATE_MIN_SCORE = 2.0
+GATE_MIN_AC = "any"
+
+
+def _gate_thresholds():
+    """Effective gate thresholds: (min_cvss, min_ac) from user settings."""
+    try:
+        from .settings import load_gate_min_ac, load_gate_min_cvss
+        return load_gate_min_cvss(), load_gate_min_ac()
+    except Exception:
+        return GATE_MIN_SCORE, GATE_MIN_AC
 
 # Menu per metric: (code, label, [(value, label), ...]).
 # Menu order follows the CVSS 3.1 vector order.
@@ -76,26 +89,29 @@ def check_gate(vector, zero_day=False):
     """Check the strict gate for one vector.
 
     Returns a dict {score, severity, gate_pass, gate_reason}:
-      - PASS when score >= 6.5 AND AC = L, OR the zero_day flag is True.
+      - PASS when score >= gate.min_cvss AND AC matches gate.min_ac
+        ("any" = any AC passes), OR the zero_day flag is True.
       - Otherwise FAIL, with a reason explaining which requirement
         was not met.
     """
     metrics = parse_vector(vector)
     value = score(vector)
     sev = severity(value)
+    min_score, min_ac = _gate_thresholds()
     if zero_day:
         return {"score": value, "severity": sev, "gate_pass": True,
                 "gate_reason": "zero-day: passes gate even with score %.1f "
                                "(AC=%s)" % (value, metrics["AC"])}
-    if value >= GATE_MIN_SCORE and metrics["AC"] == GATE_MIN_AC:
+    ac_ok = min_ac in (None, "", "any") or metrics["AC"] == min_ac
+    if value >= min_score and ac_ok:
         return {"score": value, "severity": sev, "gate_pass": True,
-                "gate_reason": "score %.1f >= %.1f and AC=L"
-                               % (value, GATE_MIN_SCORE)}
+                "gate_reason": "score %.1f >= %.1f and AC=%s"
+                               % (value, min_score, metrics["AC"])}
     reasons = []
-    if value < GATE_MIN_SCORE:
-        reasons.append("score %.1f < %.1f" % (value, GATE_MIN_SCORE))
-    if metrics["AC"] != GATE_MIN_AC:
-        reasons.append("AC=%s (gate requires AC=L)" % metrics["AC"])
+    if value < min_score:
+        reasons.append("score %.1f < %.1f" % (value, min_score))
+    if not ac_ok:
+        reasons.append("AC=%s (gate requires AC=%s)" % (metrics["AC"], min_ac))
     return {"score": value, "severity": sev, "gate_pass": False,
             "gate_reason": "gate failed: " + "; ".join(reasons)}
 

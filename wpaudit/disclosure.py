@@ -1,9 +1,8 @@
-"""wp-audit — vendor disclosure email draft (Zephyr path, P1).
+"""wp-audit — vendor disclosure email draft (direct vendor disclosure, P1).
 
 Used when a finding is lab-CONFIRMED with real impact, but the
 Patchstack path is closed (below threshold / role out of scope / No VDP).
-The vendor is contacted DIRECTLY (like Zephyr Project Manager to Dylan
-Kotze and User Role Editor to Vladimir Garagulia) for a changelog credit.
+The vendor is contacted DIRECTLY for a changelog credit.
 
 This module ONLY renders a draft — it never sends email itself.
 Sending stays manual by the user (or via the email_management skill

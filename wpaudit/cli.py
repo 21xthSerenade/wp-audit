@@ -19,7 +19,7 @@ Command:
     wp-audit hunt                build a COLD shortlist automatically
     wp-audit stats               audit scoreboard (generic)
     wp-audit round-report [dir]  one-round summary markdown (targets, findings, parked, clean)
-    wp-audit disclose ...        vendor disclosure email draft (Zephyr path)
+    wp-audit disclose ...        vendor disclosure email draft (direct vendor disclosure)
     wp-audit hackerone ...       mode HackerOne + trial-report tracker
     wp-audit watch|updatedb      watchlist (real) | updatedb --refresh rebuilds the CVE corpus
     wp-audit wpcore [verify]    check the lab WP version vs the latest;

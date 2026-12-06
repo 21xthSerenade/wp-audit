@@ -13,9 +13,9 @@ One item gate failed = must not submit (strict-mode.md). Decision:
 - DISCLOSE-TO-VENDOR — finding lab-CONFIRMED and with real impact, but path
                        Patchstack closed (below threshold / role in
                        outside scope / match pattern never-submit / No VDP).
-                       Path Zephyr: disclosure directly to vendor for
-                       changelog credit. The user who finally decides
-                       to disclose or just park it.
+                       Direct vendor disclosure: disclosure directly to
+                       vendor for changelog credit. The user who finally
+                       decides to disclose or just park it.
 - SKIP               — discard: a possible duplicate that is already certain,
                        or a chain already proven dead (dead). Match pattern
                        never-submit just NOT enough to SKIP if
@@ -99,19 +99,37 @@ def _gate_path():
 
 
 def load_gate():
-    """Load strict_gate.json; if the file is missing, return the default gate."""
+    """Load strict_gate.json; if the file is missing, return the default gate.
+
+    The shipped file carries the neutral thresholds (min_cvss 2.0,
+    min_ac "any", min_installs 100 = Patchstack's published bar).
+    A user's own gate settings (gate.min_cvss / gate.min_ac in their
+    personal config) override the file's thresholds when they differ
+    from the repo defaults.
+    """
     try:
         with open(_gate_path(), "r", encoding="utf-8") as fh:
-            return json.load(fh)
+            gate = json.load(fh)
     except (OSError, ValueError):
-        return {
-            "thresholds": {"min_cvss": 6.5, "min_ac": "L",
+        gate = {
+            "thresholds": {"min_cvss": 2.0, "min_ac": "any",
                            "min_installs": 100},
             "never_submit": [],
             "roles_in_scope": {"standard": list(_STANDARD_ROLES),
                                "mvdp_extra": ["contributor"]},
             "checks": [],
         }
+    try:
+        from .settings import (DEFAULT_GATE_MIN_AC, DEFAULT_GATE_MIN_CVSS,
+                               load_gate_min_ac, load_gate_min_cvss)
+        thresholds = gate.setdefault("thresholds", {})
+        if load_gate_min_cvss() != DEFAULT_GATE_MIN_CVSS:
+            thresholds["min_cvss"] = load_gate_min_cvss()
+        if load_gate_min_ac() != DEFAULT_GATE_MIN_AC:
+            thresholds["min_ac"] = load_gate_min_ac()
+    except Exception:
+        pass
+    return gate
 
 
 def confidence_for(finding, dynamic_evidence=None, static_signals=1):
@@ -235,8 +253,8 @@ def _check_substantive_impact(finding, evidence):
 
 def _check_cvss(finding, cvss_score, cvss_vector, gate):
     threshold = gate.get("thresholds", {})
-    min_cvss = threshold.get("min_cvss", 6.5)
-    min_ac = threshold.get("min_ac", "L")
+    min_cvss = threshold.get("min_cvss", 2.0)
+    min_ac = threshold.get("min_ac", "any")
     if finding.get("zero_day") is True:
         return ("PASS", "Zero Day (meets guideline 22.4) — "
                         "threshold CVSS not valid.")
@@ -250,7 +268,8 @@ def _check_cvss(finding, cvss_score, cvss_vector, gate):
             return "FAIL", _t("verdict_fail_cvss_vector_not_valid", 'CVSS vector not valid: %s') % exc
     if ac is None:
         return ("FAIL", _t("verdict_fail_attack_complexity_unknown_vector", 'Attack Complexity unknown (vector not included) — cannot passed gate.'))
-    if float(cvss_score) >= float(min_cvss) and ac == min_ac:
+    ac_ok = min_ac in (None, "", "any") or ac == min_ac
+    if float(cvss_score) >= float(min_cvss) and ac_ok:
         return ("PASS", _t("verdict_pass_cvss_above_threshold", 'CVSS %.1f >= %.1f with AC %s.')
                 % (float(cvss_score), float(min_cvss), ac))
     return ("FAIL", _t("verdict_fail_cvss_below_threshold", 'CVSS %.1f / AC %s — need >= %.1f with AC %s.')
@@ -312,7 +331,7 @@ def _check_eligibility(meta, gate):
         from .settings import load_min_installs
         _min_installs = load_min_installs()
     except Exception:
-        _min_installs = 100
+        _min_installs = 0
     if installs is not None and installs < _min_installs:
         # Info only (spec #8): below the user's configured minimum,
         # but still passed the gate — severity focus decides.
@@ -780,7 +799,8 @@ def out_of_scope_warnings(finding, ps, cvss_score=None, cvss_vector=None):
     warnings = []
     gate = load_gate()
     threshold = gate.get("thresholds", {})
-    min_cvss = float(threshold.get("min_cvss", 6.5))
+    min_cvss = float(threshold.get("min_cvss", 2.0))
+    min_ac = threshold.get("min_ac", "any")
     kind = str(finding.get("kind") or "").strip().lower()
     haystack = " ".join([kind, str(finding.get("title") or ""),
                          str(finding.get("description") or ""),
@@ -806,7 +826,7 @@ def out_of_scope_warnings(finding, ps, cvss_score=None, cvss_vector=None):
     if cvss_vector:
         try:
             ac = parse_vector(cvss_vector).get("AC")
-            if ac == "H":
+            if ac == "H" and min_ac == "L":
                 warnings.append(_t("attack_complexity_high_warning", 'Attack Complexity High — gate need AC Low.'))
         except ValueError:
             pass
@@ -1039,7 +1059,7 @@ def evaluate(finding, meta, ps, cvss_score, cvss_vector=None,
         rationale = (_t("lab_confirmed_finding_freshness_warning", 'Lab-CONFIRMED finding with real impact, but there is warning freshness (e.g. disclosure cluster new / release security-fix fresh). Park in ledger and revisit again after window duplicate cold.'))
     elif lab_ok and impact_ok:
         decision = "DISCLOSE-TO-VENDOR"
-        rationale = (_t("lab_confirmed_finding_zephyr_disclosure", "Lab-CONFIRMED finding with real impact, but path Patchstack closed (%s). Path Zephyr: disclosure directly to vendor %s for changelog credit — not submit to Patchstack. The user decides finally disclose or just park it in the ledger.")
+        rationale = (_t("lab_confirmed_finding_vendor_disclosure", "Lab-CONFIRMED finding with real impact, but path Patchstack closed (%s). Direct vendor disclosure to vendor %s for changelog credit — not submit to Patchstack. The user decides finally disclose or just park it in the ledger.")
                      % (", ".join(sorted(technical_failed)), name))
     elif (finding.get("status") or evidence.get("status")) == "dead":
         decision = "SKIP"

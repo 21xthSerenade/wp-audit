@@ -47,7 +47,7 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 | **Brain** | 35 bug-bounty skills codified as data (1,941 checklist items) + 77 hypothesis-first attack vectors | Signature list |
 | **Proof** | One curl per probe, control pairs, lab-confirmed findings only | Scanner output |
 | **Scale** | 132,125 unique tactics from a mutation engine, 134,400 exploits, 1,517 payloads, 4,393 probes, 23,287 CVEs mined | Fixed probe set |
-| **Verdict** | Strict gate (CVSS ≥ 6.5, role check, same-day duplicate check) before anything is a candidate | Raw severity |
+| **Verdict** | Strict gate (CVSS ≥ 2.0, role check, same-day duplicate check) before anything is a candidate | Raw severity |
 | **Honesty** | Scanner leads are **leads, not findings** — every lead must be probe-confirmed | — |
 | **Footprint** | Python 3.8+ stdlib only. No dependencies to install, no API key required | — |
 
@@ -78,7 +78,7 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 - **Context-aware exploits** (`wpaudit/exploits.py`) — exploit template library parameterized by target context (endpoint, param, role, sink). Payloads differ by sink context: HTML attribute, JS string, SQL, shell, and header contexts each get their own payload set.
 - **Second-order canary tracking** — every stored payload gets a unique canary ID, so the tool knows exactly which payload fired and where.
 - **Lab-local OOB detection** — a listener on 127.0.0.1 only, for blind SSRF/XSS/XXE.
-- **Strict gate** — lab CONFIRMED + substantive impact + CVSS ≥ 6.5 with AC:L (or Zero Day) + in-scope role + latest version + same-day duplicate check + not a never-submit pattern + manual approval. One failure = no submission. Decisions: `SUBMIT-CANDIDATE`, `PARK`, `DISCLOSE-TO-VENDOR`, `SKIP`.
+- **Strict gate** — lab CONFIRMED + substantive impact + CVSS ≥ 2.0 (or Zero Day) + in-scope role + latest version + same-day duplicate check + not a never-submit pattern + manual approval. One failure = no submission. The CVSS threshold is the user's `gate.min_cvss` setting (default 2.0 = Patchstack's published floor) and the Attack Complexity requirement is `gate.min_ac` (default "any"). Decisions: `SUBMIT-CANDIDATE`, `PARK`, `DISCLOSE-TO-VENDOR`, `SKIP`.
 - **Patch-diff & variant hunter** — compare two versions to spotlight security changes, then hunt the same pattern across every endpoint.
 - **CVE re-test** — verify historical CVE fixes in code and re-probe them.
 - **Resume & checkpoints** — a checkpoint is written at every stage/step inside the audit folder, so an interrupted audit continues with `wp-audit resume <slug>` instead of restarting.
@@ -711,7 +711,7 @@ wp-audit settings set autodelete 60
 wp-audit settings reset      # back to repo defaults (all severities ON)
 ```
 
-**Severity focus (Low/Medium/High/Critical/Zero Day):** repo default is **ALL ON**. This repo is public — the default must make sense for everyone. Example personal setup: **Low OFF, Medium+ ON** — set it in your own config file (not in the repo). Focus controls hunt ranking, probe order, and in-focus vs parked labels — **not blocking**: findings are still recorded and strict-gate evaluated as usual. Per-run override: `--severity medium+` (or `low,high`, `all`).
+**Severity focus (Low/Medium/High/Critical/Zero Day):** repo default is **ALL ON**. This repo is public — the default must make sense for everyone. Set your own focus in your config file (not in the repo). Focus controls hunt ranking, probe order, and in-focus vs parked labels — **not blocking**: findings are still recorded and strict-gate evaluated as usual. Per-run override: `--severity medium+` (or `low,high`, `all`).
 
 **Rate limit:** default **OFF** = no throttling, because the default lab is localhost. **ON = rate limiting on (throttling active).** **Safety override:** with `--allow-remote-lab`, rate limiting is **forced ON** whatever the settings say, with a printed note. The setting is stored in the config file as `no_rate_limit` (`true` = OFF, `false` = ON); use `settings set rate_limit on|off` or the settings menu — both use the positive form, ON means throttling.
 
@@ -762,13 +762,13 @@ Each candidate is filtered **before** entering the shortlist: CVE history + coun
 
 **Hunt dedupe:** a shortlist never repeats a target for no reason. Before a pick enters the shortlist, `wp-audit hunt` checks the audit history (`audits/<slug>-<version>/audit.json` — the same source as `wp-audit list` / `wp-audit history`) and fetches the latest released version from wordpress.org: already audited at the latest version → skipped, with the reason listed in the shortlist file under "Skipped by hunt dedupe", and the freed slot is backfilled from the pool so the shortlist still fills up; a newer version released since the last audit → included as a re-audit candidate; never audited → included. `--re-audit` forces already-audited slugs back in. If the version fetch fails, the candidate is **included** with a note ("latest version unknown") — a failed fetch never silently hides a target.
 
-**Tracking:** every slug is recorded with category + status (queued / shortlisted / audited / clean / finding + severity) in per-category folders (`hunt/low/`, `hunt/medium/`, `hunt/high/`, `hunt/critical/` — shortlist files + status ledger) and the state file `hunt/state.json` (machine-readable mirror). Targets below the configured minimum installs (`hunt.min_installs`, default 100 = Patchstack floor) are clearly flagged in the shortlist — the threshold is a user setting, never a block in the tool (rules relaxed, see "Strict gate").
+**Tracking:** every slug is recorded with category + status (queued / shortlisted / audited / clean / finding + severity) in per-category folders (`hunt/low/`, `hunt/medium/`, `hunt/high/`, `hunt/critical/` — shortlist files + status ledger) and the state file `hunt/state.json` (machine-readable mirror). Targets below the configured minimum installs (`hunt.min_installs`, default 0 = no minimum) are clearly flagged in the shortlist — the threshold is a user setting, never a block in the tool (rules relaxed, see "Strict gate"). The install band itself is chosen by category when the shortlist is built; the Patchstack ≥100 floor is enforced by the submission gate, not here.
 
 ---
 
 ## Strict gate (summary)
 
-A new finding may become a Patchstack submission candidate only when **all** of these are true: lab **CONFIRMED** (not static-only), **substantive** impact, **CVSS ≥ 6.5 with AC:L** (or Zero Day), role **Unauthenticated / Subscriber / Customer** (Contributor only when the plugin is mVDP), plugin on the **latest version, ≥100 installs** (Patchstack minimum), **same-day duplicate check passed**, **not a never-submit pattern**, **clean freshness**, and **manual approval of the draft**. One failure = no submission. Verdict decisions:
+A new finding may become a Patchstack submission candidate only when **all** of these are true: lab **CONFIRMED** (not static-only), **substantive** impact, **CVSS ≥ 2.0** (or Zero Day), role **Unauthenticated / Subscriber / Customer** (Contributor only when the plugin is mVDP), plugin on the **latest version, ≥100 installs** (Patchstack minimum), **same-day duplicate check passed**, **not a never-submit pattern**, **clean freshness**, and **manual approval of the draft**. One failure = no submission. The CVSS threshold (`gate.min_cvss`, default 2.0 = Patchstack's published floor) and the Attack Complexity requirement (`gate.min_ac`, default "any") are user settings — set stricter values in your own config if you want fewer rejections. Verdict decisions:
 
 - `SUBMIT-CANDIDATE` — all technical gates passed (the draft stays a DRAFT).
 - `PARK` — parked in the ledger, to be discussed again later.
@@ -828,7 +828,7 @@ All audit knowledge lives in `data/` as JSON — add knowledge without changing 
 - **`data/canaries.json`** — payload/canary library: curated payloads per class with lab-safe markers for reliable detection.
 - **`data/probe_chains.json`** — probe chains (exploit-chain builder): two weak findings that chain into one bigger impact.
 - **`data/semgrep-wp.yml`** — custom PHP/WP semgrep ruleset (missing cap check, missing nonce, echo superglobal, unserialize without allowed_classes, etc.) for Stage 3.
-- **`data/strict_gate.json`** — thresholds (CVSS 6.5, AC:L, 50,000 installs), the never-submit list, rejected CVSS patterns, in-scope roles, and the gate item list. Change gate numbers here, not in `verdict.py` code.
+- **`data/strict_gate.json`** — the gate item list, the never-submit list, rejected CVSS patterns, in-scope roles, and the neutral thresholds (CVSS 2.0, AC any, 100 installs). Change the thresholds in `settings` (`gate.min_cvss` / `gate.min_ac`), not in `verdict.py` code; a setting you changed overrides this file.
 - **`data/skills/`** — all 35 bug bounty/hunting skills codified as JSON (1,941 checklist items) + `skills_index.json`. Used by `skills.py` to map bug classes / vectors to the relevant skill.
 
 Rules: data files may use a `"_notes"` field for comments. Never put any secret in the repo — the dummy lab password only exists in `config.py` with a clear LAB-ONLY comment, and is never used against a non-local host.

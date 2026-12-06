@@ -35,11 +35,10 @@ triage first -> no refill.
 the default 3) — recorded in PROGRAMS as "trial_cap_per_program".
 
 Default state file: data/hackerone_trials.json in the repo (JSON, holding
-a report list + summary). hoshilily initial status (user estimate
-2026-12-04): ~2 of 3 remaining — the state file does NOT invent that
-number: when the file does not exist yet, the tracker starts from a full
-3 and the user is asked to verify the real number in the program submission
-page banner (see the note in allowance()).
+a report list + summary). When the file does not exist yet, the tracker
+starts from a full allowance of 3 and the user is asked to verify the
+real number in the program submission page banner (see the note in
+allowance()).
 """
 
 import json
@@ -76,7 +75,7 @@ PROGRAMS = {
             "Patchstack plan — save it for HackerOne, not Patchstack."),
         "cvss_required": True,
         "trial_cap_per_program": 3,
-        "notes": "Program #1 (hoshilily): WordPress skills "
+        "notes": "Program #1 (researcher): WordPress skills "
                  "apply directly; small bounties but the first triage "
                  "here unlocks all other programs.",
     },
@@ -190,8 +189,7 @@ def _load_state(path):
                 "reports": [], "pause_until": None,
                 "note": "New state: starting from a full allowance of 3. "
                         "Verify the real remainder in the HackerOne "
-                        "submission page banner (user 2026-12-04 estimate: "
-                        "~2 remaining for hoshilily)."}
+                        "submission page banner."}
     with open(path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     if not isinstance(data, dict):
@@ -459,7 +457,7 @@ def cmd_hackerone(args):
         return 0
     if action == "allowance":
         info = allowance(state_path=path)
-        print("Trial reports hoshilily: %d of %d remaining (%d spent)"
+        print("Trial reports: %d of %d remaining (%d spent)"
               % (info["remaining"], info["allowance_max"], info["spent"]))
         if info["paused"]:
             print("PAUSE ACTIVE until %s — do not submit."

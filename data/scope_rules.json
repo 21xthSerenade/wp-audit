@@ -100,7 +100,7 @@
       "rule": "Patchstack (scope)",
       "condition": "CVSS v3.1 base score below 5.3",
       "mvdp_exception": false,
-      "note": "The hunt's strict gate raises the threshold to 6.5 AC:L."
+      "note": "The strict gate threshold is the user's gate.min_cvss / gate.min_ac setting (default 2.0 / any)."
     },
     {
       "rule": "Patchstack (scope)",
@@ -286,12 +286,12 @@
     "6.3 subscriber three Low impacts"
   ],
   "eligibility": {
-    "min_installs_hunt": 50000,
+    "min_installs_hunt": 0,
     "min_installs_patchstack": 100,
     "max_plugin_age_years": 3,
     "latest_stable_only": true,
-    "min_cvss_submit": 5.3,
-    "min_cvss_hunt": 6.5,
-    "min_ac": "L"
+    "min_cvss_submit": 2.0,
+    "min_cvss_hunt": 2.0,
+    "min_ac": "any"
   }
 }

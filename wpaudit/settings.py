@@ -13,9 +13,8 @@ Instead, the severity focus setting decides WHAT the tool focuses on:
 
 Repo default (spec #9): ALL severities ON (Low/Medium/High/Critical/
 Zero Day). This repo is public — the default must make sense for everyone.
-The user can turn Low off in their personal config (not in the
-repo): Low OFF, Medium+ ON. The setting lives in the tool config file
-(~/.config/wp-audit/config.yaml, key `severity_focus`) and can be
+Each user sets their own focus in their personal config file
+(~/.config/wp-audit/config.yaml, key `severity_focus`); it can be
 changed via `wp-audit settings` (interactive menu), `wp-audit settings
 show`, `wp-audit settings reset`, or the per-run override
 `--severity medium+`.
@@ -34,11 +33,20 @@ Other settings here (spec #9):
   ONLY the verbose log + menu + manual-test.md become Indonesian,
   the rest (report, documentation, PoC, technique, finding messages) stay
   English.
-- `hunt.min_installs` (default 100 = the Patchstack scope floor):
-  minimum active installs for a target to enter a hunt shortlist.
-  Below it a target is only flagged, never silently dropped from
-  the user's view. Each user sets their own threshold in their
-  personal config; the repo default is neutral for everyone.
+- `hunt.min_installs` (default 0 = no minimum): the install band is
+  chosen by category when building a shortlist, and the Patchstack
+  >=100 floor is enforced by the submission gate, not here. Below
+  the threshold a target is only flagged, never silently dropped.
+  Each user sets their own threshold in their personal config; the
+  repo default imposes nothing.
+- `hunt.max_patched` (default 15) / `hunt.quiet_days` (default 30):
+  the tool's COLD definition (patched < 15, no security-fix release
+  or disclosure cluster in the last 30 days). Changeable per user.
+- `gate.min_cvss` (default 2.0) / `gate.min_ac` (default "any"):
+  the strict-gate thresholds. 2.0 is Patchstack's published floor
+  (Alliance rules: CVSS 3.1 base score >= 2.0); "any" means no
+  Attack Complexity requirement. Each user sets their own stricter
+  values in their personal config.
 """
 
 import copy
@@ -62,8 +70,8 @@ def _t(key, default):
 
 SEVERITIES = ["low", "medium", "high", "critical", "zero-day"]
 
-# Repo default (spec #9): ALL severities ON. Recommended setup: Low OFF,
-# Medium+ ON (in the user's own config, not in the repo).
+# Repo default (spec #9): ALL severities ON. Each user sets their
+# own focus in their personal config (not in the repo).
 DEFAULT_FOCUS = {
     "low": True,
     "medium": True,
@@ -88,10 +96,20 @@ TACTICS_BUDGET_MAX = 132125
 # Non-finding Telegram notifications auto-delete after N seconds (spec #9).
 DEFAULT_AUTODELETE_SECONDS = 60
 
-# Minimum active installs for hunt shortlists (default 100 = the
-# Patchstack scope floor). Each user sets their own threshold in
-# their personal config; the repo default is neutral for everyone.
-DEFAULT_MIN_INSTALLS = 100
+# Minimum active installs for hunt shortlists (default 0 = no minimum:
+# the install band is chosen by category when building a shortlist,
+# and the Patchstack >=100 floor is enforced by the submission gate,
+# not here). Each user sets their own threshold in their personal
+# config; the repo default imposes nothing.
+DEFAULT_MIN_INSTALLS = 0
+
+# Strict-gate defaults (neutral: Patchstack's own published bar).
+# min_cvss 2.0 = Patchstack Alliance rules (CVSS 3.1 base score
+# >= 2.0). min_ac "any" = no Attack Complexity requirement (Patchstack
+# judges impact, not AC). Each user sets their own stricter values
+# in their personal config.
+DEFAULT_GATE_MIN_CVSS = 2.0
+DEFAULT_GATE_MIN_AC = "any"
 
 # Tool language (spec #9): "en" default; "id" only changes the verbose
 # log + menu + manual-test.md, the rest stays English.
@@ -237,8 +255,10 @@ def load_tactics_budget(config=None):
 def load_min_installs(config=None):
     """Minimum active installs for hunt shortlists.
 
-    Config key: `hunt.min_installs` (default 100 = the Patchstack
-    scope floor). 0 = no minimum. Invalid value -> default.
+    Config key: `hunt.min_installs` (default 0 = no minimum; the
+    install band is chosen by category, and the Patchstack >=100
+    floor is enforced by the submission gate). Invalid value ->
+    default.
     """
     if config is None:
         try:
@@ -257,6 +277,83 @@ def load_min_installs(config=None):
     except (TypeError, ValueError):
         return DEFAULT_MIN_INSTALLS
     return max(0, value)
+
+
+# COLD-definition defaults (the tool's definition of a quiet target).
+DEFAULT_MAX_PATCHED = 15
+DEFAULT_QUIET_DAYS = 30
+
+
+def _load_hunt_int(config, key, top_key, default):
+    """Read one integer from the `hunt` section (fallback: top level)."""
+    if config is None:
+        try:
+            from .toolconfig import load_tool_config
+            config = load_tool_config()
+        except Exception:
+            return default
+    hunt = config.get("hunt")
+    raw = None
+    if isinstance(hunt, dict):
+        raw = hunt.get(key)
+    if raw is None:
+        raw = config.get(top_key, default)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return max(0, value)
+
+
+def load_max_patched(config=None):
+    """Maximum patched count for a target to count as COLD (default 15)."""
+    return _load_hunt_int(config, "max_patched", "max_patched",
+                          DEFAULT_MAX_PATCHED)
+
+
+def load_quiet_days(config=None):
+    """Quiet window in days for the COLD definition (default 30)."""
+    return _load_hunt_int(config, "quiet_days", "quiet_days",
+                          DEFAULT_QUIET_DAYS)
+
+
+def load_gate_min_cvss(config=None):
+    """Strict-gate minimum CVSS (default 2.0 = Patchstack's published floor)."""
+    if config is None:
+        try:
+            from .toolconfig import load_tool_config
+            config = load_tool_config()
+        except Exception:
+            return DEFAULT_GATE_MIN_CVSS
+    gate = config.get("gate")
+    raw = None
+    if isinstance(gate, dict):
+        raw = gate.get("min_cvss")
+    if raw is None:
+        raw = config.get("gate_min_cvss", DEFAULT_GATE_MIN_CVSS)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_GATE_MIN_CVSS
+    return max(0.0, value)
+
+
+def load_gate_min_ac(config=None):
+    """Strict-gate Attack Complexity: "L", "H" or "any" (default "any")."""
+    if config is None:
+        try:
+            from .toolconfig import load_tool_config
+            config = load_tool_config()
+        except Exception:
+            return DEFAULT_GATE_MIN_AC
+    gate = config.get("gate")
+    raw = None
+    if isinstance(gate, dict):
+        raw = gate.get("min_ac")
+    if raw is None:
+        raw = config.get("gate_min_ac", DEFAULT_GATE_MIN_AC)
+    value = str(raw or "").strip().upper()
+    return value if value in ("L", "H", "ANY") else DEFAULT_GATE_MIN_AC
 
 
 def parse_tactics_flag(spec, default=None):
@@ -399,8 +496,7 @@ def _show():
     from .toolconfig import _dump_simple_yaml
     config = effective_config()
     focus = normalize_focus(config.get("severity_focus"))
-    print(_t("wp_audit_settings_severity_focus_repo_de", "wp-audit settings — severity focus (repo default: ALL ON; "
-          "Recommended setup: Low OFF, Medium+ ON):"))
+    print(_t("wp_audit_settings_severity_focus_repo_de", "wp-audit settings — severity focus (repo default: ALL ON):"))
     pairs = []
     for key in SEVERITIES:
         pairs.append((key.capitalize(),
@@ -417,9 +513,20 @@ def _show():
                   % load_autodelete_seconds(config)))
     pairs.append(("Tactics budget", "%d (range 10,000–132,125; streaming, "
                   "deduplicated)" % load_tactics_budget(config)))
-    pairs.append(("Min installs (hunt)", "%d (targets below this are only "
-                  "flagged, never silently dropped; 100 = Patchstack floor)"
+    pairs.append(("Min installs (hunt)", "%d (0 = no minimum — the "
+                  "install band is chosen by category; the Patchstack "
+                  ">=100 floor is enforced by the submission gate)"
                   % load_min_installs(config)))
+    pairs.append(("Max patched (hunt)", "%d (COLD: patched below this)"
+                  % load_max_patched(config)))
+    pairs.append(("Quiet days (hunt)", "%d (COLD: no security-fix release "
+                  "or disclosure cluster in the last N days)"
+                  % load_quiet_days(config)))
+    pairs.append(("Gate min CVSS", "%.1f (Patchstack's published floor "
+                  "is 2.0)" % load_gate_min_cvss(config)))
+    pairs.append(("Gate min AC", "%s (L / H / any — 'any' means no "
+                  "Attack Complexity requirement)"
+                  % load_gate_min_ac(config)))
     pairs.append(("Lab URL", str(config.get("lab_url"))))
     pairs.append(("WPScan token", "set" if config.get("wpscan_token")
                   else "not set"))
@@ -441,7 +548,11 @@ def _reset():
     config.pop("rate_limit", None)
     config["telegram_autodelete_seconds"] = DEFAULT_AUTODELETE_SECONDS
     config["tactics_budget"] = DEFAULT_TACTICS_BUDGET
-    config["hunt"] = {"min_installs": DEFAULT_MIN_INSTALLS}
+    config["hunt"] = {"min_installs": DEFAULT_MIN_INSTALLS,
+                      "max_patched": DEFAULT_MAX_PATCHED,
+                      "quiet_days": DEFAULT_QUIET_DAYS}
+    config["gate"] = {"min_cvss": DEFAULT_GATE_MIN_CVSS,
+                      "min_ac": DEFAULT_GATE_MIN_AC}
     _write_config_file(CONFIG_PATH, config)
     print(_t("settings_reset_to_repo_defaults_language", "settings reset to repo defaults: %s; language %s; "
           "rate limit %s; autodelete %ds; tactics budget %d")
@@ -535,9 +646,75 @@ def _set_one(key, value):
         _write_config_file(CONFIG_PATH, config)
         print(_t("settings_hunt_min_installs", "settings: hunt.min_installs -> %d") % minimum)
         return 0
+    if key in ("max_patched", "hunt.max_patched", "hunt_max_patched"):
+        try:
+            value = int(str(value or "").strip())
+            if value < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            print(_t("settings_set_max_patched_needs_number", "settings set: max_patched needs a number >= 0."))
+            return 2
+        config = load_tool_config()
+        hunt = config.get("hunt")
+        if not isinstance(hunt, dict):
+            hunt = {}
+        hunt["max_patched"] = value
+        config["hunt"] = hunt
+        _write_config_file(CONFIG_PATH, config)
+        print(_t("settings_hunt_max_patched", "settings: hunt.max_patched -> %d") % value)
+        return 0
+    if key in ("quiet_days", "hunt.quiet_days", "hunt_quiet_days"):
+        try:
+            value = int(str(value or "").strip())
+            if value < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            print(_t("settings_set_quiet_days_needs_number", "settings set: quiet_days needs a number >= 0."))
+            return 2
+        config = load_tool_config()
+        hunt = config.get("hunt")
+        if not isinstance(hunt, dict):
+            hunt = {}
+        hunt["quiet_days"] = value
+        config["hunt"] = hunt
+        _write_config_file(CONFIG_PATH, config)
+        print(_t("settings_hunt_quiet_days", "settings: hunt.quiet_days -> %d") % value)
+        return 0
+    if key in ("gate.min_cvss", "gate_min_cvss", "min_cvss"):
+        try:
+            value = float(str(value or "").strip())
+            if value < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            print(_t("settings_set_gate_min_cvss_needs_number", "settings set: gate.min_cvss needs a number >= 0."))
+            return 2
+        config = load_tool_config()
+        gate = config.get("gate")
+        if not isinstance(gate, dict):
+            gate = {}
+        gate["min_cvss"] = value
+        config["gate"] = gate
+        _write_config_file(CONFIG_PATH, config)
+        print(_t("settings_gate_min_cvss", "settings: gate.min_cvss -> %.1f") % value)
+        return 0
+    if key in ("gate.min_ac", "gate_min_ac", "min_ac"):
+        value = str(value or "").strip().upper()
+        if value not in ("L", "H", "ANY"):
+            print(_t("settings_set_gate_min_ac_needs_l_h_any", "settings set: gate.min_ac must be L, H or any."))
+            return 2
+        config = load_tool_config()
+        gate = config.get("gate")
+        if not isinstance(gate, dict):
+            gate = {}
+        gate["min_ac"] = value
+        config["gate"] = gate
+        _write_config_file(CONFIG_PATH, config)
+        print(_t("settings_gate_min_ac", "settings: gate.min_ac -> %s") % value)
+        return 0
     if key not in SEVERITIES:
         print(_t("settings_set_unknown_key_severity_or_rat", "settings set: unknown key: %s (severity: %s; or "
-              "rate_limit, language, autodelete, min_installs)")
+              "rate_limit, language, autodelete, min_installs, max_patched, "
+              "quiet_days, gate.min_cvss, gate.min_ac)")
               % (key, ", ".join(SEVERITIES)))
         return 2
     enabled = _parse_on_off(value)
@@ -580,6 +757,10 @@ def _interactive_menu():
     rate_limit = load_rate_limit(config)
     autodelete = load_autodelete_seconds(config)
     min_installs = load_min_installs(config)
+    max_patched = load_max_patched(config)
+    quiet_days = load_quiet_days(config)
+    gate_min_cvss = load_gate_min_cvss(config)
+    gate_min_ac = load_gate_min_ac(config)
     while True:
         print("")
         print(_t("wp_audit_settings_severity_focus", "wp-audit settings — severity focus"))
@@ -595,8 +776,10 @@ def _interactive_menu():
               % ("ON" if rate_limit else "OFF"))
         print(_t("8_telegram_auto_delete_non_finding_secon", "  8. Telegram auto-delete (non-finding) [%d seconds; "
               "0 = never]") % autodelete)
-        print(_t("9_min_installs_hunt_patchstack_floor", "  9. Min installs (hunt) [%d] (0 = no minimum; "
-              "100 = Patchstack floor)") % min_installs)
+        print(_t("9_hunt_thresholds", "  9. Hunt thresholds [min installs %d, max patched %d, "
+              "quiet days %d]") % (min_installs, max_patched, quiet_days))
+        print(_t("10_gate_thresholds", " 10. Gate thresholds [min CVSS %.1f, min AC %s]")
+              % (gate_min_cvss, gate_min_ac))
         print(_t("0_save_exit", "  0. Save & exit"))
         answer = input(_t("toggle_number_0_to_finish", "Toggle number (0 to finish): ")).strip()
         if answer in ("0", "q", "quit", "exit", ""):
@@ -622,15 +805,60 @@ def _interactive_menu():
                 print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
             continue
         if answer == "9":
-            raw = input(_t("min_installs_0_no_minimum", "Min installs (0 = no minimum): ")).strip()
-            try:
-                minimum = int(raw)
-                if minimum < 0:
-                    raise ValueError
-                min_installs = minimum
-                print(_t("min_installs", "Min installs -> %d") % min_installs)
-            except ValueError:
-                print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
+            raw = input(_t("hunt_min_installs_0_no_minimum_enter_ke", "Min installs (0 = no minimum) [Enter keeps %d]: ")
+                        % min_installs).strip()
+            if raw:
+                try:
+                    minimum = int(raw)
+                    if minimum < 0:
+                        raise ValueError
+                    min_installs = minimum
+                except ValueError:
+                    print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
+            raw = input(_t("hunt_max_patched_cold_enter_keeps", "Max patched for COLD [Enter keeps %d]: ")
+                        % max_patched).strip()
+            if raw:
+                try:
+                    value = int(raw)
+                    if value < 0:
+                        raise ValueError
+                    max_patched = value
+                except ValueError:
+                    print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
+            raw = input(_t("hunt_quiet_days_cold_enter_keeps", "Quiet days for COLD [Enter keeps %d]: ")
+                        % quiet_days).strip()
+            if raw:
+                try:
+                    value = int(raw)
+                    if value < 0:
+                        raise ValueError
+                    quiet_days = value
+                except ValueError:
+                    print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
+            print(_t("hunt_thresholds", "Hunt thresholds -> min installs %d, max patched %d, "
+                  "quiet days %d") % (min_installs, max_patched, quiet_days))
+            continue
+        if answer == "10":
+            raw = input(_t("gate_min_cvss_patchstack_floor_2_0_enter", "Gate min CVSS (Patchstack floor 2.0) "
+                        "[Enter keeps %.1f]: ") % gate_min_cvss).strip()
+            if raw:
+                try:
+                    value = float(raw)
+                    if value < 0:
+                        raise ValueError
+                    gate_min_cvss = value
+                except ValueError:
+                    print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
+            raw = input(_t("gate_min_ac_l_h_any_enter_keeps", "Gate min AC (L / H / any) [Enter keeps %s]: ")
+                        % gate_min_ac).strip()
+            if raw:
+                value = raw.upper()
+                if value in ("L", "H", "ANY"):
+                    gate_min_ac = value
+                else:
+                    print(_t("gate_min_ac_must_be_l_h_any_unchanged", "Must be L, H or any — unchanged."))
+            print(_t("gate_thresholds", "Gate thresholds -> min CVSS %.1f, min AC %s")
+                  % (gate_min_cvss, gate_min_ac))
             continue
         try:
             idx = int(answer)
@@ -642,7 +870,7 @@ def _interactive_menu():
                 continue
         except ValueError:
             pass
-        print(_t("unknown_choice_type_1_8_or_0", "Unknown choice — type 1-9 or 0."))
+        print(_t("unknown_choice_type_1_10_or_0", "Unknown choice — type 1-10 or 0."))
     config["severity_focus"] = focus
     config["language"] = language
     # Positive polarity in the menu, inverted storage (cli.py reads
@@ -654,7 +882,15 @@ def _interactive_menu():
     if not isinstance(hunt, dict):
         hunt = {}
     hunt["min_installs"] = min_installs
+    hunt["max_patched"] = max_patched
+    hunt["quiet_days"] = quiet_days
     config["hunt"] = hunt
+    gate = config.get("gate")
+    if not isinstance(gate, dict):
+        gate = {}
+    gate["min_cvss"] = gate_min_cvss
+    gate["min_ac"] = gate_min_ac
+    config["gate"] = gate
     _write_config_file(CONFIG_PATH, config)
     print(_t("saved_to_focus_language_rate_limit_autod", "Saved to %s — focus: %s; language %s; rate limit %s; "
           "autodelete %ds")
@@ -684,9 +920,8 @@ def _write_config_file(path, config):
         "# wp-audit — tool config (simple YAML)\n"
         "#\n"
         "# severity_focus: which severities the tool FOCUSES on (ON/OFF).\n"
-        "#   Repo default (spec #9): ALL ON. Recommended setup:\n"
-        "#   low OFF, medium/high/critical/zero-day ON (in his own\n"
-        "#   config, not the repo). Focus drives hunt ranking, probe\n"
+        "#   Repo default (spec #9): ALL ON. Set your own focus in your\n"
+        "#   personal config. Focus drives hunt ranking, probe\n"
         "#   order, and in-focus vs parked labels — NOT a block\n"
         "#   (findings are still recorded).\n"
         "# language: tool language (en/id, default en). \"en\" = everything\n"

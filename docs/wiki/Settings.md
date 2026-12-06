@@ -14,9 +14,19 @@ wp-audit settings reset      # back to repo defaults (all severities ON)
 
 ## Severity focus
 
-**Repo default: ALL ON** (Low, Medium, High, Critical, Zero Day). This repo is public — the default must make sense for everyone. A personal setup such as **Low OFF, Medium+ ON** belongs in your own config file, not in the repo.
+**Repo default: ALL ON** (Low, Medium, High, Critical, Zero Day). This repo is public — the default must make sense for everyone. Set your own focus in your own config file, not in the repo.
 
 Focus controls hunt ranking, probe order, and in-focus vs parked labels — **not blocking**: findings are still recorded and strict-gate evaluated as usual. Per-run override: `--severity medium+` (or `low,high`, `all`).
+
+## Hunt & gate thresholds
+
+All thresholds are user settings with neutral defaults — the repo imposes no hunting rule:
+
+- `hunt.min_installs` (default 0 = no minimum): the install band is chosen by category when a shortlist is built; the Patchstack ≥100 floor is enforced by the submission gate, not here.
+- `hunt.max_patched` (default 15) / `hunt.quiet_days` (default 30): the tool's COLD definition.
+- `gate.min_cvss` (default 2.0 = Patchstack's published floor) / `gate.min_ac` (default "any" = no Attack Complexity requirement): the strict-gate thresholds.
+
+Change them with `wp-audit settings set <key> <value>` or the settings menu (items 9–10).
 
 ## Rate limit
 

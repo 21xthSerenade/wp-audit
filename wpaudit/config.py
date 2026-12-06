@@ -63,10 +63,11 @@ USER_AGENT = "wp-audit/1.1.0 (21xthSerenade; lab-only WordPress security audit)"
 
 # --- Hunt rules -------------------------------------------------------
 # Fallback lower installs bound, used only when the `hunt.min_installs`
-# user setting cannot be read. 100 is the Patchstack scope floor.
-# Below the threshold = warning, never a hard stop — the final
-# decision stays with the user.
-MIN_ACTIVE_INSTALLS = 100
+# user setting cannot be read. 0 = no minimum (the install band is
+# chosen by category; the Patchstack >=100 floor is enforced by the
+# submission gate, not here). Below the threshold = warning, never a
+# hard stop — the final decision stays with the user.
+MIN_ACTIVE_INSTALLS = 0
 # A plugin is considered stale if not updated for longer than this.
 MAX_LAST_UPDATED_DAYS = 3 * 365
 # Keywords in the latest release changelog that signal a security release

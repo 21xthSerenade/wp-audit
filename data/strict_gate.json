@@ -1,5 +1,5 @@
 {
- "_notes": "The Patchstack strict submission gate as data (not code). Spec #8 (2026-12-06): audit rules RELAXED — min_installs 100 is the Patchstack minimum (not the 100K+ install preference); below 100K is only an info note, not a FAIL. One failed gate item = must not submit, no exceptions.",
+ "_notes": "The Patchstack strict submission gate as data (not code). Neutral thresholds: min_cvss 2.0 is Patchstack's published floor (Alliance rules: CVSS 3.1 base score >= 2.0); min_ac \"any\" means no Attack Complexity requirement; min_installs 100 is the Patchstack scope floor. Each user sets their own stricter values via the gate.min_cvss / gate.min_ac settings — those override this file. One failed gate item = must not submit, no exceptions.",
  "checks": [
   {
    "description": "Finding proven in the local lab with verdict CONFIRMED — not static-only and not BLOCKED.",
@@ -12,9 +12,9 @@
    "item": "Substantive impact"
   },
   {
-   "description": "Minimum CVSS v3.1 base score 6.5 with Attack Complexity Low, or a Zero Day finding meeting guideline 22.4.",
+   "description": "Minimum CVSS v3.1 base score 2.0 (Patchstack's published floor), or a Zero Day finding meeting guideline 22.4. No Attack Complexity requirement by default.",
    "id": "cvss_threshold",
-   "item": "CVSS >= 6.5 AC:L or Zero Day"
+   "item": "CVSS >= 2.0 or Zero Day"
   },
   {
    "description": "Attacker roles Unauthenticated, Subscriber, or Customer; Contributor only if the plugin is confirmed mVDP.",
@@ -22,7 +22,7 @@
    "item": "Roles in scope"
   },
   {
-   "description": "Latest stable version, updated within the last 3 years, publicly available, and more than 100 active installs (Patchstack minimum). The 100K+ install preference is info only — below 100K can still pass the gate; severity is what decides.",
+   "description": "Latest stable version, updated within the last 3 years, publicly available, and more than 100 active installs (Patchstack minimum).",
    "id": "eligibility",
    "item": "Eligibility plugin"
   },
@@ -265,8 +265,8 @@
  },
  "thresholds": {
   "max_plugin_age_years": 3,
-  "min_ac": "L",
-  "min_cvss": 6.5,
+  "min_ac": "any",
+  "min_cvss": 2.0,
   "min_installs": 100,
   "zero_day_allowed": true
  }

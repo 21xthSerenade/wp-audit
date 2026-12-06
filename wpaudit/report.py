@@ -1182,13 +1182,20 @@ def render_ledger_entry(finding, meta):
             reports = [reports]
         for rep in reports:
             lines.append("  - Audit: `%s`" % rep)
+    from .verdict import load_gate
+    _gate = load_gate()
+    _th = _gate.get("thresholds", {})
+    _min_cvss = _th.get("min_cvss", 2.0)
+    _min_ac = _th.get("min_ac", "any")
+    _ac_part = (" AC:%s" % _min_ac) if _min_ac in ("L", "H") else ""
+    _gate_text = ("lab CONFIRMED + CVSS >= %.1f%s + role/VDP + "
+                  "duplicate check + approval" % (_min_cvss, _ac_part))
     lines.append("- **Next options when revisited:**")
     options = finding.get("next_options") or [
-        "Disclose directly to the vendor on the chain for changelog "
-        "credit (Zephyr path), OR",
+        "Disclose directly to the vendor and ask for a changelog "
+        "credit, OR",
         "Submit to Patchstack only if the strict gate passes on "
-        "re-check (lab CONFIRMED + CVSS >= 6.5 AC:L + role/VDP + "
-        "duplicate check + approval), OR",
+        "re-check (%s), OR" % _gate_text,
         "Skip.",
     ]
     for option in options:

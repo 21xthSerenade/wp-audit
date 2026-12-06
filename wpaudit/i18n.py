@@ -518,9 +518,9 @@ STRINGS = {
         "id": "Ada temuan lab-CONFIRMED tapi jalur Patchstack tertutup — pertimbangkan disclosure ke vendor.",
         "en": "There is a lab-CONFIRMED finding but path Patchstack closed — consider disclosure to vendor.",
     },
-    "lab_confirmed_finding_zephyr_disclosure": {
-        "id": "Temuan lab-CONFIRMED dan berdampak nyata, tapi jalur Patchstack tertutup (%s). Jalur Zephyr: disclosure langsung ke vendor %s untuk changelog credit — bukan submit ke Patchstack. Pengguna yang memutuskan akhirnya disclose atau sekadar memarkirnya di ledger.",
-        "en": "Lab-CONFIRMED finding with real impact, but path Patchstack closed (%s). Path Zephyr: disclosure directly to vendor %s for changelog credit — not submit to Patchstack. The user decides finally disclose or just park it in the ledger.",
+    "lab_confirmed_finding_vendor_disclosure": {
+        "id": "Temuan lab-CONFIRMED dan berdampak nyata, tapi jalur Patchstack tertutup (%s). Disclosure langsung ke vendor %s untuk changelog credit — bukan submit ke Patchstack. Pengguna yang memutuskan akhirnya disclose atau sekadar memarkirnya di ledger.",
+        "en": "Lab-CONFIRMED finding with real impact, but path Patchstack closed (%s). Direct vendor disclosure to vendor %s for changelog credit — not submit to Patchstack. The user decides finally disclose or just park it in the ledger.",
     },
     "lab_doctor_module_not_available": {
         "id": "lab doctor: modul doctor belum tersedia.",
@@ -1918,9 +1918,9 @@ STRINGS = {
         "id": "Round report ditulis ke %s",
         "en": "Round report written to %s",
     },
-    "rules_min_installs_severity": {
-        "id": "Aturan: **minimum %d+ active installs** (setting hunt.min_installs kamu), severity Medium/High/Critical/Zero Day (Low hanya bila CVSS >8.5 atau Zero Day), lab saja, role Unauthenticated / Subscriber / Customer saja. Strict mode berlaku.",
-        "en": "Rules: **%d+ active installs minimum** (your hunt.min_installs setting), severity Medium/High/Critical/Zero Day (Low only if CVSS >8.5 or Zero Day), lab only, Unauthenticated / Subscriber / Customer roles only. Strict mode applies.",
+    "rules_min_installs_gate": {
+        "id": "Aturan: **minimum %d+ active installs** (setting hunt.min_installs kamu), strict gate: CVSS >= %.1f%s (atau Zero Day), lab saja, role Unauthenticated / Subscriber / Customer saja. Strict mode berlaku.",
+        "en": "Rules: **%d+ active installs minimum** (your hunt.min_installs setting), strict gate: CVSS >= %.1f%s (or Zero Day), lab only, Unauthenticated / Subscriber / Customer roles only. Strict mode applies.",
     },
     "run_wp_audit_doctor_again_to_verify_the": {
         "id": "Jalankan `wp-audit doctor` lagi untuk memverifikasi manifest baru.",
@@ -1986,17 +1986,85 @@ STRINGS = {
         "id": "settings set: min_installs butuh angka >= 0 (0 = tanpa minimum).",
         "en": "settings set: min_installs needs a number >= 0 (0 = no minimum).",
     },
-    "9_min_installs_hunt_patchstack_floor": {
-        "id": "  9. Min installs (hunt) [%d] (0 = tanpa minimum; 100 = floor Patchstack)",
-        "en": "  9. Min installs (hunt) [%d] (0 = no minimum; 100 = Patchstack floor)",
+    "9_hunt_thresholds": {
+        "id": "  9. Threshold hunt [min installs %d, max patched %d, "
+              "quiet days %d]",
+        "en": "  9. Hunt thresholds [min installs %d, max patched %d, "
+              "quiet days %d]",
     },
-    "min_installs": {
-        "id": "Min installs -> %d",
-        "en": "Min installs -> %d",
+    "10_gate_thresholds": {
+        "id": " 10. Threshold gate [min CVSS %.1f, min AC %s]",
+        "en": " 10. Gate thresholds [min CVSS %.1f, min AC %s]",
     },
-    "min_installs_0_no_minimum": {
-        "id": "Min installs (0 = tanpa minimum): ",
-        "en": "Min installs (0 = no minimum): ",
+    "hunt_min_installs_0_no_minimum_enter_ke": {
+        "id": "Min installs (0 = tanpa minimum) [Enter tetap %d]: ",
+        "en": "Min installs (0 = no minimum) [Enter keeps %d]: ",
+    },
+    "hunt_max_patched_cold_enter_keeps": {
+        "id": "Max patched untuk COLD [Enter tetap %d]: ",
+        "en": "Max patched for COLD [Enter keeps %d]: ",
+    },
+    "hunt_quiet_days_cold_enter_keeps": {
+        "id": "Quiet days untuk COLD [Enter tetap %d]: ",
+        "en": "Quiet days for COLD [Enter keeps %d]: ",
+    },
+    "hunt_thresholds": {
+        "id": "Threshold hunt -> min installs %d, max patched %d, "
+              "quiet days %d",
+        "en": "Hunt thresholds -> min installs %d, max patched %d, "
+              "quiet days %d",
+    },
+    "gate_min_cvss_patchstack_floor_2_0_enter": {
+        "id": "Gate min CVSS (floor Patchstack 2.0) [Enter tetap %.1f]: ",
+        "en": "Gate min CVSS (Patchstack floor 2.0) [Enter keeps %.1f]: ",
+    },
+    "gate_min_ac_l_h_any_enter_keeps": {
+        "id": "Gate min AC (L / H / any) [Enter tetap %s]: ",
+        "en": "Gate min AC (L / H / any) [Enter keeps %s]: ",
+    },
+    "gate_thresholds": {
+        "id": "Threshold gate -> min CVSS %.1f, min AC %s",
+        "en": "Gate thresholds -> min CVSS %.1f, min AC %s",
+    },
+    "gate_min_ac_must_be_l_h_any_unchanged": {
+        "id": "Harus L, H atau any — tidak berubah.",
+        "en": "Must be L, H or any — unchanged.",
+    },
+    "unknown_choice_type_1_10_or_0": {
+        "id": "Pilihan tidak dikenal — ketik 1-10 atau 0.",
+        "en": "Unknown choice — type 1-10 or 0.",
+    },
+    "settings_set_max_patched_needs_number": {
+        "id": "settings set: max_patched butuh angka >= 0.",
+        "en": "settings set: max_patched needs a number >= 0.",
+    },
+    "settings_hunt_max_patched": {
+        "id": "settings: hunt.max_patched -> %d",
+        "en": "settings: hunt.max_patched -> %d",
+    },
+    "settings_set_quiet_days_needs_number": {
+        "id": "settings set: quiet_days butuh angka >= 0.",
+        "en": "settings set: quiet_days needs a number >= 0.",
+    },
+    "settings_hunt_quiet_days": {
+        "id": "settings: hunt.quiet_days -> %d",
+        "en": "settings: hunt.quiet_days -> %d",
+    },
+    "settings_set_gate_min_cvss_needs_number": {
+        "id": "settings set: gate.min_cvss butuh angka >= 0.",
+        "en": "settings set: gate.min_cvss needs a number >= 0.",
+    },
+    "settings_gate_min_cvss": {
+        "id": "settings: gate.min_cvss -> %.1f",
+        "en": "settings: gate.min_cvss -> %.1f",
+    },
+    "settings_set_gate_min_ac_needs_l_h_any": {
+        "id": "settings set: gate.min_ac harus L, H atau any.",
+        "en": "settings set: gate.min_ac must be L, H or any.",
+    },
+    "settings_gate_min_ac": {
+        "id": "settings: gate.min_ac -> %s",
+        "en": "settings: gate.min_ac -> %s",
     },
     "settings_telegram_autodelete_seconds": {
         "id": "settings: telegram_autodelete_seconds -> %d",
@@ -2159,8 +2227,8 @@ STRINGS = {
         "en": "## Targets (%d)",
     },
     "theme_cold_quiet_target_with_history_pat": {
-        "id": "**Tema: SEPI (quiet).** Target dengan riwayat Patchstack tipis (patched < 15), tanpa rilis security-fix dan tanpa klaster disclosure dalam %d hari terakhir. Verifikasi ulang saat audit — versi bergerak cepat.",
-        "en": "**Theme: COLD (quiet).** Target with history Patchstack thin (patched < 15), without security-fix release and without disclosure cluster in the last %d days. Re-verify fresh at audit time — versions move fast.",
+        "id": "**Tema: SEPI (quiet).** Target dengan riwayat Patchstack tipis (patched < %d), tanpa rilis security-fix dan tanpa klaster disclosure dalam %d hari terakhir. Verifikasi ulang saat audit — versi bergerak cepat.",
+        "en": "**Theme: COLD (quiet).** Target with history Patchstack thin (patched < %d), without security-fix release and without disclosure cluster in the last %d days. Re-verify fresh at audit time — versions move fast.",
     },
     "theme_zip_has_no_usable_slug_no_top_leve": {
         "id": "zip tema tidak punya slug yang bisa dipakai (tidak ada direktori top-level, tidak ada nama file): %s",
@@ -2193,10 +2261,6 @@ STRINGS = {
     "type_target": {
         "id": "tipe target",
         "en": "type target",
-    },
-    "unknown_choice_type_1_8_or_0": {
-        "id": "Pilihan tidak dikenal — ketik 1-8 atau 0.",
-        "en": "Unknown choice — type 1-8 or 0.",
     },
     "unknown_lab_profile_available": {
         "id": "lab profile tidak dikenal %r (tersedia: %s)",
@@ -2299,8 +2363,8 @@ STRINGS = {
         "en": "wp-audit settings — severity focus",
     },
     "wp_audit_settings_severity_focus_repo_de": {
-        "id": "wp-audit settings — fokus severity (default repo: SEMUA ON; setup yang disarankan: Low OFF, Medium+ ON):",
-        "en": "wp-audit settings — severity focus (repo default: ALL ON; Recommended setup: Low OFF, Medium+ ON):",
+        "id": "wp-audit settings — fokus severity (default repo: SEMUA ON):",
+        "en": "wp-audit settings — severity focus (repo default: ALL ON):",
     },
     "write_the_markdown_to_file_instead_of_pr": {
         "id": "tulis markdown ke FILE, bukan mencetaknya",

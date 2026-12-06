@@ -9,8 +9,8 @@ vectors/classes, and audit streak. All data is generic — no personal
 data.
 
 Credits file (optional, JSON): list [{"plugin", "version", "date",
-"credit": "name in changelog"}] — e.g. Zephyr 3.3.302 and URE
-4.68.1. When the file is missing, credits = 0 + a note.
+"credit": "name in changelog"}] — e.g. a plugin the vendor fixed and
+credited in its changelog. When the file is missing, credits = 0 + a note.
 """
 
 import datetime
@@ -251,7 +251,7 @@ def scoreboard(audits_dir, ledger_path=None, credits_file=None):
         ledger_note = "ledger not found (default " \
                       "~/workspace/patchstack/ledger.md is missing)"
 
-    # Credits (vendor changelog credits, e.g. Zephyr + URE).
+    # Credits (vendor changelog credits).
     credits = []
     credits_note = ""
     if credits_file and os.path.isfile(credits_file):

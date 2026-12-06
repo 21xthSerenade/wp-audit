@@ -40,7 +40,7 @@ They are computed from the data files at startup and verified by `wp-audit docto
 
 ## Why is a finding PARKed instead of submitted?
 
-The strict gate requires lab CONFIRMED + substantive impact + CVSS ≥ 6.5 with AC:L (or Zero Day) + in-scope role + latest version + same-day duplicate check passed + not a never-submit pattern + manual approval. One failure = no submission. PARK means "genuine but not submittable yet" — it stays in the ledger for later discussion.
+The strict gate requires lab CONFIRMED + substantive impact + CVSS ≥ 2.0 (or Zero Day) + in-scope role + latest version + same-day duplicate check passed + not a never-submit pattern + manual approval. One failure = no submission. The CVSS threshold (`gate.min_cvss`, default 2.0) and the Attack Complexity requirement (`gate.min_ac`, default "any") are user settings — set stricter values in your own config if you want fewer rejections. PARK means "genuine but not submittable yet" — it stays in the ledger for later discussion.
 
 ## What's the difference between a finding and a lead?
 

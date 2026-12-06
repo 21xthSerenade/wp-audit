@@ -60,7 +60,7 @@ A finding becomes a `SUBMIT-CANDIDATE` only when **all** of these are true:
 
 - Lab **CONFIRMED** (not static-only)
 - **Substantive** impact
-- **CVSS ≥ 6.5 with AC:L** (or Zero Day)
+- **CVSS ≥ 2.0** (or Zero Day) — the `gate.min_cvss` setting (default 2.0 = Patchstack's published floor); the Attack Complexity requirement is `gate.min_ac` (default "any")
 - Role **Unauthenticated / Subscriber / Customer** (Contributor only when mVDP)
 - Plugin on the **latest version, ≥100 installs** (Patchstack minimum)
 - **Same-day duplicate check passed** (the actual Patchstack DB entry list + CVE feed re-queried on the finalization date, matches cross-checked against the local CVE corpus; `possible-duplicate` drops the decision to PARK — see `verdict.json`, which records the matched entries with links)
