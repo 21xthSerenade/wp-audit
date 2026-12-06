@@ -1,33 +1,33 @@
-"""wp-audit — notifikasi Telegram (notifikasi UTAMA).
+"""wp-audit — Telegram notifications (the PRIMARY notification channel).
 
-Runtime utama sekarang Ubuntu via proot-distro di HP Arief, dan
-`termux-notification` dari proot tidak andal — jadi bot Telegram adalah
-jalur notifikasi utama, dan termux-notification hanya fallback
-best-effort (lihat wpaudit/notify.py).
+The tool runs on Linux; system notifications from container/proot
+sessions are unreliable — so the Telegram
+bot is the primary notification channel, and the system-notification
+fallback is best-effort only (see wpaudit/notify.py).
 
-- `load_config(path=None)` — baca token bot + chat id.
-- `telegram_available(config=None)` — True bila token+chat id ada.
-- `send_message(text, config=None)` — kirim pesan teks (potong 4096).
-- `send_document(path, caption=None, config=None)` — kirim file.
+- `load_config(path=None)` — read the bot token + chat id.
+- `telegram_available(config=None)` — True when token+chat id exist.
+- `send_message(text, config=None)` — send a text message (cut at 4096).
+- `send_document(path, caption=None, config=None)` — send a file.
 - `notify_finding(slug, version, finding, finding_dir, log_excerpt=None,
-  config=None)` — pesan finding + upload file-file finding.
-- `notify_queue_summary(rows, config=None)` — ringkasan selesai antrean.
-- `cmd_telegram(args)` — handler CLI `wp-audit telegram test`.
+  config=None)` — finding message + upload the finding files.
+- `notify_queue_summary(rows, config=None)` — queue-completion summary.
+- `cmd_telegram(args)` — CLI handler for `wp-audit telegram test`.
 
-Keamanan token (WAJIB dibaca sebelum menyentuh file ini):
-- Token bot + chat id TIDAK PERNAH hardcoded, TIDAK PERNAH masuk repo,
-  dan TIDAK PERNAH dicetak ke log/stdout/stderr — bahkan sebagian.
-- Sumber config: env WP_AUDIT_TG_TOKEN / WP_AUDIT_TG_CHAT_ID, atau file
-  ~/.config/wp-audit/telegram.conf (mode 0600) berisi baris
-  BOT_TOKEN=... dan CHAT_ID=....
-- Semua fungsi pengirim TIDAK PERNAH raise: error apa pun -> return False
-  (plus satu baris log ke stderr TANPA token).
+Token security (MUST be read before touching this file):
+- Bot token + chat id are NEVER hardcoded, NEVER enter the repo,
+  and are NEVER printed to log/stdout/stderr — not even partially.
+- Config sources: env WP_AUDIT_TG_TOKEN / WP_AUDIT_TG_CHAT_ID, or the
+  file ~/.config/wp-audit/telegram.conf (mode 0600) holding lines
+  BOT_TOKEN=... and CHAT_ID=....
+- All sending functions NEVER raise: any error -> return False
+  (plus one log line to stderr WITHOUT the token).
 
-Batas Bot API yang dihormati: pesan maks 4096 karakter, dokumen maks
-50 MB, retry sekali untuk kegagalan transient (URLError / HTTP 5xx /
-429; bila 429, hormati header Retry-After bila ada, maks tunggu 60 dtk).
+Respected Bot API limits: messages max 4096 characters, documents max
+50 MB, one retry for transient failures (URLError / HTTP 5xx / 429;
+on 429, respect the Retry-After header when present, max wait 60 s).
 
-Python 3.8+ stdlib saja (urllib). Komentar Bahasa Indonesia.
+Python 3.8+ stdlib only (urllib). Comments in English.
 """
 
 import json
@@ -38,40 +38,41 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# Batas Bot API Telegram.
+# Telegram Bot API limits.
 MAX_MESSAGE_LEN = 4096
 MAX_DOCUMENT_BYTES = 50 * 1024 * 1024  # 50 MB
-MAX_RETRY_AFTER = 60  # detik — jangan tunggu lebih lama dari ini
+MAX_RETRY_AFTER = 60  # seconds — never wait longer than this
 
 # Test message for the CLI (auto-deletes — it is a non-finding notice).
 TEST_MESSAGE = "wp-audit: Telegram notifications working \u2705"
 
-# Urutan file finding yang diupload oleh notify_finding().
+# Order of finding files uploaded by notify_finding().
 FINDING_DOCS = ("poc.md", "documentation.md", "manual-test.md",
                 "technique.md")
 
 
 def config_path():
-    """Path default file config Telegram: ~/.config/wp-audit/telegram.conf."""
+    """Default Telegram config file path: ~/.config/wp-audit/telegram.conf."""
     return os.path.join(os.path.expanduser("~"), ".config", "wp-audit",
                         "telegram.conf")
 
 
 def load_config(path=None):
-    """Baca token bot + chat id Telegram.
+    """Read the Telegram bot token + chat id.
 
-    Urutan prioritas:
+    Priority order:
       (a) env WP_AUDIT_TG_TOKEN / WP_AUDIT_TG_CHAT_ID;
-      (b) file config (default ~/.config/wp-audit/telegram.conf) berisi
-          baris `BOT_TOKEN=...` dan `CHAT_ID=...` (baris `#` komentar
-          dan spasi diabaikan).
+      (b) config file (default ~/.config/wp-audit/telegram.conf) holding
+          lines `BOT_TOKEN=...` and `CHAT_ID=...` (`#` comment lines
+          and spaces are ignored).
 
-    Mengembalikan (token, chat_id) — masing-masing None bila tidak ada.
-    Bila file config ada tapi permission-nya longgar (>0600), file tetap
-    dibaca dan peringatan ditulis ke stderr (tanpa nilai token).
+    Returns (token, chat_id) — each None when missing. When the config
+    file exists but its permissions are loose (>0600), the file is
+    still read and a warning is written to stderr (without the token
+    value).
 
-    TIDAK PERNAH mencetak atau mengembalikan token ke log. TIDAK PERNAH
-    raise: semua error baca -> (None, None) untuk sumber yang gagal.
+    NEVER prints or returns the token to a log. NEVER raises: every
+    read error -> (None, None) for the failing source.
     """
     token = os.environ.get("WP_AUDIT_TG_TOKEN") or None
     chat_id = os.environ.get("WP_AUDIT_TG_CHAT_ID") or None
@@ -81,13 +82,13 @@ def load_config(path=None):
     cfg = path or config_path()
     try:
         if os.path.exists(cfg):
-            # Peringatan bila file longgar — token sebaiknya mode 0600.
+            # Warning when the file is loose — the token should be mode 0600.
             try:
                 mode = os.stat(cfg).st_mode & 0o777
                 if mode & 0o077:
                     sys.stderr.write(
-                        "telegram: peringatan: %s permission %o, "
-                        "sebaiknya 0600\n" % (cfg, mode))
+                        "telegram: warning: %s permission %o, "
+                        "should be 0600\n" % (cfg, mode))
             except OSError:
                 pass
             with open(cfg, "r", encoding="utf-8") as fh:
@@ -105,14 +106,14 @@ def load_config(path=None):
                     elif key == "CHAT_ID" and not chat_id and value:
                         chat_id = value
     except OSError as exc:
-        # File tidak bisa dibaca — bukan fatal, kembalikan apa yang ada.
-        sys.stderr.write("telegram: tidak bisa membaca %s: %s\n"
+        # File cannot be read — not fatal, return what is available.
+        sys.stderr.write("telegram: cannot read %s: %s\n"
                          % (cfg, exc))
     return token, chat_id
 
 
 def telegram_available(config=None):
-    """True bila token bot + chat id tersedia (env atau file config)."""
+    """True when the bot token + chat id are available (env or config file)."""
     if config is not None:
         token = config.get("token") if isinstance(config, dict) else None
         chat_id = config.get("chat_id") if isinstance(config, dict) else None
@@ -124,10 +125,10 @@ def telegram_available(config=None):
 
 
 def _resolve_config(config):
-    """Normalisasi argumen config -> (token, chat_id).
+    """Normalise the config argument -> (token, chat_id).
 
-    `config` boleh berupa dict {"token": ..., "chat_id": ...} atau None
-    (baca dari env/file). Mengembalikan (None, None) bila tidak lengkap.
+    `config` may be a dict {"token": ..., "chat_id": ...} or None
+    (read from env/file). Returns (None, None) when incomplete.
     """
     if config is not None:
         token = config.get("token") if isinstance(config, dict) else None
@@ -138,12 +139,12 @@ def _resolve_config(config):
 
 
 def _api_url(token, method):
-    """URL endpoint Bot API untuk satu method (token tidak pernah dilog)."""
+    """Bot API endpoint URL for one method (the token is never logged)."""
     return "https://api.telegram.org/bot%s/%s" % (token, method)
 
 
 def _retry_after_seconds(error):
-    """Ambil Retry-After dari respons HTTP 429 (detik, dibatasi 0..60)."""
+    """Take Retry-After from an HTTP 429 response (seconds, clamped to 0..60)."""
     try:
         raw = error.headers.get("Retry-After") if error.headers else None
         if raw is None:
@@ -154,12 +155,12 @@ def _retry_after_seconds(error):
 
 
 def _post_json(url, body, content_type, timeout=30):
-    """POST sekali ke Bot API, dengan SATU retry untuk gagal transient.
+    """One POST to the Bot API, with ONE retry for transient failures.
 
-    Mengembalikan dict JSON respons bila HTTP 200 dan field "ok" true,
-    atau None bila gagal. URLError / HTTP 5xx / 429 di-retry sekali
-    (429 menunggu Retry-After bila ada, maks 60 dtk). HTTP 4xx lain
-    (mis. 401 token salah) TIDAK di-retry. TIDAK PERNAH raise.
+    Returns the response JSON dict when HTTP 200 and the "ok" field is
+    true, or None on failure. URLError / HTTP 5xx / 429 are retried
+    once (429 waits for Retry-After when present, max 60 s). Other
+    HTTP 4xx (e.g. 401 wrong token) are NOT retried. NEVER raises.
     """
     req = urllib.request.Request(url, data=body,
                                  headers={"Content-Type": content_type},
@@ -170,7 +171,7 @@ def _post_json(url, body, content_type, timeout=30):
                 payload = json.loads(resp.read().decode("utf-8", "replace"))
                 return payload if payload.get("ok") else None
         except urllib.error.HTTPError as exc:
-            # Baca body error secukupnya untuk pesan log (tanpa token).
+            # Read enough of the error body for the log message (no token).
             try:
                 detail = exc.read().decode("utf-8", "replace")[:200]
             except Exception:
@@ -185,37 +186,37 @@ def _post_json(url, body, content_type, timeout=30):
             sys.stderr.write("telegram: HTTP %s: %s\n" % (exc.code, detail))
             return None
         except urllib.error.URLError as exc:
-            # Gagal jaringan — transient, retry sekali.
+            # Network failure — transient, retry once.
             if attempt == 0:
                 continue
-            sys.stderr.write("telegram: gagal jaringan: %s\n" % exc.reason)
+            sys.stderr.write("telegram: network failure: %s\n" % exc.reason)
             return None
-        except Exception as exc:  # JSON rusak, timeout, dsb.
+        except Exception as exc:  # broken JSON, timeout, etc.
             sys.stderr.write("telegram: error: %s\n" % exc)
             return None
     return None
 
 
 def _post(url, body, content_type, timeout=30):
-    """POST ke Bot API — True bila respons ok (wrapper _post_json)."""
+    """POST to the Bot API — True when the response is ok (_post_json wrapper)."""
     return _post_json(url, body, content_type, timeout=timeout) is not None
 
 
 def send_message(text, config=None):
-    """Kirim pesan teks ke chat yang dikonfigurasi.
+    """Send a text message to the configured chat.
 
-    Pesan dipotong ke 4096 karakter (batas Bot API). Mengembalikan True
-    bila terkirim, False bila tidak terkonfigurasi atau gagal.
-    TIDAK PERNAH raise.
+    The message is cut to 4096 characters (Bot API limit). Returns True
+    when sent, False when not configured or on failure.
+    NEVER raises.
     """
     return send_message_full(text, config=config) is not None
 
 
 def send_message_full(text, config=None):
-    """Kirim pesan teks; kembalikan message_id (int) atau None.
+    """Send a text message; return the message_id (int) or None.
 
-    Sama seperti send_message, tapi mengembalikan message_id dari
-    respons Bot API — dipakai notify_transient untuk auto-delete.
+    Same as send_message, but returns the message_id from the Bot API
+    response — used by notify_transient for auto-delete.
     """
     token, chat_id = _resolve_config(config)
     if not token or not chat_id:
@@ -240,10 +241,10 @@ def send_message_full(text, config=None):
 
 
 def delete_message(message_id, config=None):
-    """Hapus satu pesan via Bot API deleteMessage (spec #9 lifecycle).
+    """Delete one message via the Bot API deleteMessage (spec #9 lifecycle).
 
-    Mengembalikan True bila terhapus, False bila gagal/tidak
-    terkonfigurasi. TIDAK PERNAH raise — kegagalan hanya dicatat.
+    Returns True when deleted, False on failure / when not
+    configured. NEVER raises — failures are only logged.
     """
     token, chat_id = _resolve_config(config)
     if not token or not chat_id or not message_id:
@@ -257,10 +258,10 @@ def delete_message(message_id, config=None):
 
 
 def _delete_later(message_id, delay_seconds):
-    """Worker delete: tidur `delay_seconds`, lalu hapus pesan.
+    """Delete worker: sleep `delay_seconds`, then delete the message.
 
-    Dijalankan sebagai proses terpisah (`python3 -m wpaudit.telegram
-    delete-later ...`) supaya pengirim tidak diblokir 60 detik.
+    Runs as a separate process (`python3 -m wpaudit.telegram
+    delete-later ...`) so the sender is not blocked for 60 seconds.
     """
     try:
         delay = max(0, int(delay_seconds))
@@ -269,13 +270,13 @@ def _delete_later(message_id, delay_seconds):
     if delay:
         time.sleep(delay)
     if not delete_message(message_id):
-        sys.stderr.write("telegram: auto-delete gagal untuk message %s "
-                         "(pesan dibiarkan)\n" % message_id)
+        sys.stderr.write("telegram: auto-delete failed for message %s "
+                         "(message left in place)\n" % message_id)
     return 0
 
 
 def _autodelete_seconds(config=None):
-    """Delay auto-delete notifikasi non-finding (detik, default 60)."""
+    """Auto-delete delay for non-finding notifications (seconds, default 60)."""
     try:
         from . import settings as _settings_mod
         cfg = None
@@ -288,17 +289,17 @@ def _autodelete_seconds(config=None):
 
 
 def notify_transient(text, delay=None, config=None):
-    """Kirim notifikasi NON-FINDING yang auto-hilang (spec #9).
+    """Send a NON-FINDING notification that auto-disappears (spec #9).
 
-    Dipakai untuk: pesan tes, ringkasan antrean, digest, notice
-    "audit all". Pesan dikirim, lalu proses latar belakang menghapusnya
-    via deleteMessage setelah `delay` detik (default dari settings
-    `telegram_autodelete_seconds`, 60 dtk; 0 = jangan hapus).
-    Finding TIDAK PERNAH lewat sini — finding PERMANEN.
+    Used for: test messages, queue summaries, digests, "audit all"
+    notices. The message is sent, then a background process deletes it
+    via deleteMessage after `delay` seconds (default from settings
+    `telegram_autodelete_seconds`, 60 s; 0 = do not delete).
+    Findings NEVER go through here — findings are PERMANENT.
 
-    Mengembalikan True bila pesan terkirim (penghapusan dijadwalkan),
-    False bila tidak terkonfigurasi/gagal. TIDAK PERNAH raise dan
-    TIDAK PERNAH memblokir pemanggil selama delay.
+    Returns True when the message was sent (deletion scheduled),
+    False when not configured / on failure. NEVER raises and NEVER
+    blocks the caller for the delay.
     """
     try:
         message_id = send_message_full(text, config=config)
@@ -308,8 +309,8 @@ def notify_transient(text, delay=None, config=None):
                    else int(delay))
         if seconds <= 0:
             return True
-        # Proses terpisah: tidur lalu deleteMessage. start_new_session
-        # supaya proses ini hidup walau proses induk selesai.
+        # Separate process: sleep then deleteMessage. start_new_session
+        # so this process lives on even after the parent process ends.
         import subprocess
         repo_root = os.path.dirname(os.path.dirname(
             os.path.abspath(__file__)))
@@ -324,8 +325,8 @@ def notify_transient(text, delay=None, config=None):
                 cwd=repo_root, env=env, start_new_session=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception as exc:
-            sys.stderr.write("telegram: gagal menjadwalkan auto-delete: "
-                             "%s (pesan dibiarkan)\n" % exc)
+            sys.stderr.write("telegram: failed to schedule auto-delete: "
+                             "%s (message left in place)\n" % exc)
         return True
     except Exception as exc:
         sys.stderr.write("telegram: notify_transient error: %s\n" % exc)
@@ -333,11 +334,11 @@ def notify_transient(text, delay=None, config=None):
 
 
 def _build_multipart(fields, file_field, filename, file_bytes):
-    """Bangun body multipart/form-data manual (stdlib saja).
+    """Build a multipart/form-data body manually (stdlib only).
 
-    `fields` = dict field teks, `file_field` = nama field file,
-    `filename` = nama file, `file_bytes` = isi file.
-    Mengembalikan (content_type, body_bytes).
+    `fields` = dict of text fields, `file_field` = file field name,
+    `filename` = file name, `file_bytes` = file contents.
+    Returns (content_type, body_bytes).
     """
     boundary = "----wpaudit-%d" % int(time.time() * 1000)
     parts = []
@@ -356,12 +357,12 @@ def _build_multipart(fields, file_field, filename, file_bytes):
 
 
 def send_document(path, caption=None, config=None):
-    """Kirim satu file sebagai dokumen ke chat yang dikonfigurasi.
+    """Send one file as a document to the configured chat.
 
-    File > 50 MB ditolak (return False, batas Bot API). Caption
-    dipotong ke 1024 karakter (batas caption Bot API). Mengembalikan
-    True bila terkirim, False bila tidak terkonfigurasi / file tidak
-    ada / terlalu besar / gagal. TIDAK PERNAH raise.
+    Files > 50 MB are refused (return False, Bot API limit). Captions
+    are cut to 1024 characters (Bot API caption limit). Returns True
+    when sent, False when not configured / file missing / too large /
+    on failure. NEVER raises.
     """
     token, chat_id = _resolve_config(config)
     if not token or not chat_id:
@@ -369,16 +370,16 @@ def send_document(path, caption=None, config=None):
     try:
         size = os.path.getsize(path)
     except OSError as exc:
-        sys.stderr.write("telegram: file tidak ada: %s: %s\n" % (path, exc))
+        sys.stderr.write("telegram: file missing: %s: %s\n" % (path, exc))
         return False
     if size > MAX_DOCUMENT_BYTES:
-        sys.stderr.write("telegram: file terlalu besar (>50 MB): %s\n" % path)
+        sys.stderr.write("telegram: file too large (>50 MB): %s\n" % path)
         return False
     try:
         with open(path, "rb") as fh:
             file_bytes = fh.read()
     except OSError as exc:
-        sys.stderr.write("telegram: tidak bisa membaca %s: %s\n"
+        sys.stderr.write("telegram: cannot read %s: %s\n"
                          % (path, exc))
         return False
     fields = {"chat_id": str(chat_id)}
@@ -391,7 +392,7 @@ def send_document(path, caption=None, config=None):
 
 
 def _severity_label(finding):
-    """Label severity dari finding: Zero Day / Critical / High / Medium / Low."""
+    """Severity label for a finding: Zero Day / Critical / High / Medium / Low."""
     if finding.get("zero_day"):
         return "Zero Day"
     score = finding.get("cvss_score")
@@ -400,7 +401,7 @@ def _severity_label(finding):
     except (TypeError, ValueError):
         score = None
     if score is None:
-        return "Belum dinilai"
+        return "Not rated yet"
     if score >= 9.0:
         return "Critical"
     if score >= 7.0:
@@ -413,11 +414,11 @@ def _severity_label(finding):
 
 
 def _finding_message(slug, version, finding):
-    """Template RAPI untuk pesan finding (spec #9 — fixed sections).
+    """NEAT template for the finding message (spec #9 — fixed sections).
 
     Sections: target, version, finding title, severity + CVSS, impact
-    line, strict-gate decision, confidence, file locations (nama file
-    di folder finding). Tidak ada dump berantakan. Semua English.
+    line, strict-gate decision, confidence, file locations (file names
+    in the finding folder). No messy dump. All English.
     """
     title = finding.get("title") or finding.get("kind") or "finding"
     level = _severity_label(finding)
@@ -455,26 +456,26 @@ def _finding_message(slug, version, finding):
 
 def notify_finding(slug, version, finding, finding_dir, log_excerpt=None,
                    config=None):
-    """Kirim notifikasi finding lab-confirmed via Telegram (PERMANENT).
+    """Send a lab-confirmed finding notification via Telegram (PERMANENT).
 
-    Pesan utama memakai template rapi `_finding_message` (target,
-    versi, judul, severity + CVSS, impact, decision, confidence,
-    daftar file). Lalu upload dari `finding_dir`, satu per satu bila
-    file ada: poc.md, documentation.md, manual-test.md, technique.md
-    (caption = nama file). Bila `log_excerpt` ada, dikirim sebagai
-    pesan kedua (potong 4096).
+    The main message uses the neat `_finding_message` template (target,
+    version, title, severity + CVSS, impact, decision, confidence,
+    file list). Then upload from `finding_dir`, one by one when the
+    file exists: poc.md, documentation.md, manual-test.md, technique.md
+    (caption = file name). When `log_excerpt` is present, it is sent as
+    a second message (cut at 4096).
 
-    Finding + file-file-nya PERMANEN — tidak pernah auto-hapus.
+    The finding + its files are PERMANENT — never auto-deleted.
 
-    Mengembalikan True bila pesan utama terkirim (upload dokumen yang
-    gagal sebagian tetap True, tapi dicatat ke stderr).
-    TIDAK PERNAH raise.
+    Returns True when the main message was sent (a partly failed
+    document upload still returns True, but is logged to stderr).
+    NEVER raises.
     """
     try:
         message = _finding_message(slug, version, finding)
         if not send_message(message, config=config):
             return False
-        # Upload dokumen finding satu per satu (kegagalan dicatat saja).
+        # Upload finding documents one by one (failures are only logged).
         if finding_dir:
             for name in FINDING_DOCS:
                 doc_path = os.path.join(str(finding_dir), name)
@@ -482,15 +483,15 @@ def notify_finding(slug, version, finding, finding_dir, log_excerpt=None,
                     if not send_document(doc_path, caption=name,
                                          config=config):
                         sys.stderr.write(
-                            "telegram: gagal upload %s untuk %s\n"
+                            "telegram: failed to upload %s for %s\n"
                             % (name, slug))
-        # Log verbose sebagai pesan kedua.
+        # Verbose log as a second message.
         if log_excerpt:
             excerpt = str(log_excerpt).strip()
             if excerpt:
                 if not send_message(excerpt, config=config):
                     sys.stderr.write(
-                        "telegram: gagal kirim log excerpt untuk %s\n"
+                        "telegram: failed to send log excerpt for %s\n"
                         % slug)
         return True
     except Exception as exc:
@@ -499,15 +500,15 @@ def notify_finding(slug, version, finding, finding_dir, log_excerpt=None,
 
 
 def notify_queue_summary(rows, config=None):
-    """Kirim ringkasan selesai antrean audit via Telegram (TRANSIENT).
+    """Send a queue-completion summary via Telegram (TRANSIENT).
 
-    Non-finding notification — auto-hapus setelah delay settings
-    (spec #9 lifecycle). `rows` = list dict {slug, version, verdict,
-    findings_by_level: {low: n, medium: n, ...}}.
-    Pesan ringkas (English): jumlah target, berapa clean, temuan per
-    level, daftar target + verdict per baris. Potong 4096 karakter.
-    Mengembalikan True bila terkirim, False bila gagal.
-    TIDAK PERNAH raise.
+    Non-finding notification — auto-deleted after the settings delay
+    (spec #9 lifecycle). `rows` = list of dicts {slug, version,
+    verdict, findings_by_level: {low: n, medium: n, ...}}.
+    Short message (English): target count, how many clean, findings
+    per level, target list + verdict per row. Cut at 4096 characters.
+    Returns True when sent, False on failure.
+    NEVER raises.
     """
     try:
         rows = list(rows or [])
@@ -544,13 +545,13 @@ def notify_queue_summary(rows, config=None):
 
 
 def cmd_telegram(args):
-    """Handler perintah CLI `wp-audit telegram test`.
+    """CLI handler for `wp-audit telegram test`.
 
-    `args` adalah namespace argparse dengan atribut `action` ("test").
-    Bila terkonfigurasi: kirim pesan tes (TRANSIENT — auto-hapus
-    setelah delay settings, spec #9) dan return 0 bila terkirim,
-    1 bila gagal. Bila belum terkonfigurasi: cetak petunjuk setup
-    singkat dan return 1.
+    `args` is an argparse namespace with an `action` attribute
+    ("test"). When configured: send a test message (TRANSIENT —
+    auto-deleted after the settings delay, spec #9) and return 0 when
+    sent, 1 on failure. When not configured yet: print a short setup
+    guide and return 1.
     """
     action = getattr(args, "action", "test")
     if action != "test":
@@ -578,8 +579,9 @@ def cmd_telegram(args):
 
 
 if __name__ == "__main__":
-    # Subcommand delete-later: worker auto-delete (dipanggil proses
-    # latar oleh notify_transient — jangan panggil manual kecuali tes).
+    # Subcommand delete-later: auto-delete worker (called by a
+    # background process from notify_transient — do not call manually
+    # except for tests).
     #   python3 -m wpaudit.telegram delete-later --message-id N --after S
     _argv = sys.argv[1:]
     if _argv and _argv[0] == "delete-later":
@@ -590,8 +592,8 @@ if __name__ == "__main__":
         _parser.add_argument("--after", type=int, default=60)
         _opts = _parser.parse_args(_argv[1:])
         sys.exit(_delete_later(_opts.message_id, _opts.after))
-    # Self-test ringan: python3 -m wpaudit.telegram
-    # Hanya mencetak status ketersediaan + path config, TANPA token.
+    # Light self-test: python3 -m wpaudit.telegram
+    # Only prints availability status + config path, WITHOUT the token.
     token, chat_id = load_config()
     print("telegram_available: %s" % telegram_available())
     print("config_path: %s" % config_path())

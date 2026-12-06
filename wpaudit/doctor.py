@@ -1,15 +1,15 @@
-"""doctor.py — `wp-audit lab doctor`: diagnosa kesehatan lab lokal.
+"""doctor.py — `wp-audit lab doctor`: diagnose the local lab health.
 
 - `diagnose(lab_url=None, wp_dir=None)` -> {"checks": [...], "summary": {...}}
-- `cmd_doctor(args)` -> cetak hasil + fix-it list, return 0/1.
+- `cmd_doctor(args)` -> print results + fix-it list, return 0/1.
 
-Semua check best-effort: satu check gagal TIDAK boleh membuat doctor
-crash — kegagalan dicatat sebagai check fail dengan detail + fix.
+All checks are best-effort: one failing check must NOT make doctor
+crash — failures are recorded as failed checks with detail + fix.
 
-Check yang dijalankan (VM-only pun harus jalan; di VM yang tidak punya
-lab, php/mariadb/wp akan dilaporkan fail dengan fix-nya):
-  python version, php version, ekstensi PHP wajib, MariaDB/MySQL version,
-  MariaDB berjalan, WordPress version, wp-config.php ada, wp-cli ada,
+Checks run (must also run VM-only; on a VM without a lab,
+php/mariadb/wp will be reported fail with their fixes):
+  python version, php version, required PHP extensions, MariaDB/MySQL version,
+  MariaDB running, WordPress version, wp-config.php present, wp-cli present,
   disk space, file permissions, lab URL reachability.
 """
 
@@ -19,8 +19,8 @@ import socket
 import subprocess
 import sys
 
-# Ekstensi PHP yang dibutuhkan lab WordPress + wp-audit.
-# Nilai: nama paket apt (Ubuntu/proot) untuk menginstal yang hilang.
+# PHP extensions needed by the WordPress lab + wp-audit.
+# Value: apt package name (Ubuntu/proot) to install a missing one.
 REQUIRED_PHP_EXTENSIONS = {
     "curl": "php-curl",
     "mysqli": "php-mysql",
@@ -30,15 +30,15 @@ REQUIRED_PHP_EXTENSIONS = {
     "gd": "php-gd",
 }
 
-# Ruang disk bebas minimum yang dianggap sehat (500 MB).
+# Minimum free disk space considered healthy (500 MB).
 MIN_FREE_BYTES = 500 * 1024 * 1024
 
-# Kandidat wp_dir default: $HOME/wordpress dulu, lalu path Termux/proot.
+# Default wp_dir candidates: $HOME/wordpress first, then the alternate home path.
 _TERMUX_WP_DIR = "/data/data/com.termux/files/home/wordpress"
 
 
 def default_wp_dir():
-    """wp_dir default: $HOME/wordpress, fallback path Termux bila ada."""
+    """Default wp_dir: $HOME/wordpress, alternate home path fallback when present."""
     home_wp = os.path.join(os.path.expanduser("~"), "wordpress")
     if os.path.isdir(home_wp):
         return home_wp
@@ -48,24 +48,24 @@ def default_wp_dir():
 
 
 def _run(cmd, timeout=10):
-    """Jalankan perintah, kembalikan (returncode, stdout, stderr).
+    """Run a command, return (returncode, stdout, stderr).
 
-    Bila binary tidak ada / timeout / error lain -> (None, "", <pesan>).
+    When the binary is missing / timeout / other error -> (None, "", <message>).
     """
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=timeout)
         return proc.returncode, proc.stdout or "", proc.stderr or ""
     except FileNotFoundError:
-        return None, "", "perintah tidak ditemukan: %s" % cmd[0]
+        return None, "", "command not found: %s" % cmd[0]
     except subprocess.TimeoutExpired:
-        return None, "", "timeout %s detik" % timeout
+        return None, "", "timeout %s seconds" % timeout
     except OSError as exc:
         return None, "", str(exc)
 
 
 def _check(name, status, detail, fix=""):
-    """Satu entri check: {"name", "status", "detail", "fix"}."""
+    """One check entry: {"name", "status", "detail", "fix"}."""
     return {"name": name, "status": status, "detail": detail, "fix": fix}
 
 
@@ -77,35 +77,35 @@ def _check_python():
         return _check("python version", "ok",
                       "Python %s (>= 3.8)" % version)
     return _check("python version", "fail",
-                  "Python %s terlalu lama (butuh >= 3.8)" % version,
-                  "upgrade Python ke 3.8+ (apt install python3)")
+                  "Python %s too old (needs >= 3.8)" % version,
+                  "upgrade Python to 3.8+ (apt install python3)")
 
 
 def _check_php():
-    """php -v; tidak ada -> fail."""
+    """php -v; missing -> fail."""
     rc, out, err = _run(["php", "-v"])
     if rc is None:
         return _check("php version", "fail",
-                      "php tidak ditemukan (%s)" % (err or "tidak ada"),
-                      "instal php: apt install php php-cli")
+                      "php not found (%s)" % (err or "missing"),
+                      "install php: apt install php php-cli")
     if rc != 0:
         return _check("php version", "fail",
-                      "php -v gagal (rc=%s): %s" % (rc, (err or out).strip()),
-                      "instal ulang php: apt install php php-cli")
+                      "php -v failed (rc=%s): %s" % (rc, (err or out).strip()),
+                      "reinstall php: apt install php php-cli")
     first = (out.strip().splitlines() or ["?"])[0]
     return _check("php version", "ok", first)
 
 
 def _check_php_extensions():
-    """php -m: tiap ekstensi wajib yang hilang = satu check fail."""
+    """php -m: each missing required extension = one failed check."""
     checks = []
     rc, out, _err = _run(["php", "-m"])
     if rc is None:
         for ext, pkg in sorted(REQUIRED_PHP_EXTENSIONS.items()):
             checks.append(_check("php ext %s" % ext, "fail",
-                                 "php tidak ditemukan, ekstensi tidak bisa "
-                                 "dicek",
-                                 "instal php: apt install php %s" % pkg))
+                                 "php not found, extensions cannot be "
+                                 "checked",
+                                 "install php: apt install php %s" % pkg))
         return checks
     present = set()
     for line in (out or "").splitlines():
@@ -115,17 +115,17 @@ def _check_php_extensions():
     for ext, pkg in sorted(REQUIRED_PHP_EXTENSIONS.items()):
         if ext in present:
             checks.append(_check("php ext %s" % ext, "ok",
-                                 "ekstensi %s aktif" % ext))
+                                 "extension %s active" % ext))
         else:
             checks.append(_check(
                 "php ext %s" % ext, "fail",
-                "ekstensi PHP %s tidak ditemukan (php -m)" % ext,
-                "instal: apt install %s" % pkg))
+                "PHP extension %s not found (php -m)" % ext,
+                "install: apt install %s" % pkg))
     return checks
 
 
 def _check_mariadb_version():
-    """mariadb/mysql --version; tidak ada -> fail. Versi dicatat apa adanya."""
+    """mariadb/mysql --version; missing -> fail. Version recorded as-is."""
     for binary in ("mariadb", "mysql"):
         rc, out, err = _run([binary, "--version"])
         if rc is not None and rc == 0 and out.strip():
@@ -134,34 +134,34 @@ def _check_mariadb_version():
         if rc is not None and rc == 0:
             continue
     return _check("mariadb/mysql version", "fail",
-                  "mariadb/mysql tidak ditemukan di PATH",
-                  "instal: apt install mariadb-server")
+                  "mariadb/mysql not found in PATH",
+                  "install: apt install mariadb-server")
 
 
 def _check_mariadb_running():
-    """MariaDB berjalan? mysqladmin ping, fallback TCP 3306."""
+    """Is MariaDB running? mysqladmin ping, TCP 3306 fallback."""
     rc, out, _err = _run(["mysqladmin", "ping"])
     if rc == 0 and "alive" in (out or "").lower():
-        return _check("mariadb berjalan", "ok",
+        return _check("mariadb running", "ok",
                       "mysqladmin ping: mysqld is alive")
-    # Fallback: coba koneksi TCP ke 3306 (server mungkin jalan tapi
-    # mysqladmin tidak ada / tanpa kredensial).
+    # Fallback: try a TCP connection to 3306 (the server may be running
+    # but mysqladmin is missing / without credentials).
     try:
         sock = socket.create_connection(("127.0.0.1", 3306), timeout=3)
         sock.close()
-        return _check("mariadb berjalan", "ok",
-                      "port 3306 terbuka (mysqladmin ping tidak "
-                      "mengonfirmasi, tapi TCP connect berhasil)")
+        return _check("mariadb running", "ok",
+                      "port 3306 open (mysqladmin ping did not "
+                      "confirm, but TCP connect succeeded)")
     except OSError:
         pass
-    return _check("mariadb berjalan", "fail",
-                  "MariaDB tidak merespons (mysqladmin ping gagal, "
-                  "port 3306 tertutup)",
-                  "nyalakan lab: wp-audit lab up")
+    return _check("mariadb running", "fail",
+                  "MariaDB not responding (mysqladmin ping failed, "
+                  "port 3306 closed)",
+                  "start the lab: wp-audit lab up")
 
 
 def _read_wp_version(wp_dir):
-    """Baca $wp_version dari wp-includes/version.php. None bila gagal."""
+    """Read $wp_version from wp-includes/version.php. None on failure."""
     path = os.path.join(wp_dir, "wp-includes", "version.php")
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -175,128 +175,128 @@ def _read_wp_version(wp_dir):
 
 
 def _check_wordpress(wp_dir):
-    """WordPress terinstal di wp_dir? Baca $wp_version."""
+    """Is WordPress installed in wp_dir? Read $wp_version."""
     if not os.path.isdir(wp_dir):
         return _check("wordpress version", "fail",
-                      "direktori WordPress tidak ada: %s" % wp_dir,
-                      "jalankan wp-audit lab up (bootstrap lab) atau "
-                      "periksa --wp-dir")
+                      "WordPress directory missing: %s" % wp_dir,
+                      "run wp-audit lab up (bootstrap lab) or "
+                      "check --wp-dir")
     version = _read_wp_version(wp_dir)
     if version:
         return _check("wordpress version", "ok",
-                      "WordPress %s di %s" % (version, wp_dir))
+                      "WordPress %s in %s" % (version, wp_dir))
     return _check("wordpress version", "fail",
-                  "wp-includes/version.php tidak ditemukan / tidak bisa "
-                  "dibaca di %s" % wp_dir,
-                  "instal ulang WordPress di lab: wp-audit lab up")
+                  "wp-includes/version.php not found / cannot be "
+                  "read in %s" % wp_dir,
+                  "reinstall WordPress in the lab: wp-audit lab up")
 
 
 def _check_wp_config(wp_dir):
-    """wp-config.php ada?"""
+    """Is wp-config.php present?"""
     path = os.path.join(wp_dir, "wp-config.php")
     if os.path.isfile(path):
-        return _check("wp-config.php", "ok", "ada di %s" % path)
+        return _check("wp-config.php", "ok", "present in %s" % path)
     return _check("wp-config.php", "fail",
-                  "wp-config.php tidak ada di %s" % wp_dir,
-                  "buat wp-config (wp-audit lab up) atau salin "
-                  "wp-config-sample.php dan isi kredensial DB lab")
+                  "wp-config.php missing in %s" % wp_dir,
+                  "create wp-config (wp-audit lab up) or copy "
+                  "wp-config-sample.php and fill in the lab DB credentials")
 
 
 def _check_wp_cli():
-    """wp --version; tidak ada -> warn (opsional, bukan fatal)."""
+    """wp --version; missing -> warn (optional, not fatal)."""
     rc, out, err = _run(["wp", "--version"])
     if rc is None:
         return _check("wp-cli", "warn",
-                      "wp-cli tidak ditemukan (%s)" % (err or "tidak ada"),
-                      "instal wp-cli: unduh wp-cli.phar dari wp-cli.org "
-                      "lalu chmod +x dan pindah ke PATH")
+                      "wp-cli not found (%s)" % (err or "missing"),
+                      "install wp-cli: download wp-cli.phar from wp-cli.org "
+                      "then chmod +x and move it to PATH")
     if rc != 0:
         return _check("wp-cli", "warn",
-                      "wp --version gagal (rc=%s): %s"
+                      "wp --version failed (rc=%s): %s"
                       % (rc, (err or out).strip()),
-                      "periksa instalasi wp-cli")
+                      "check the wp-cli installation")
     first = (out.strip().splitlines() or ["?"])[0]
     return _check("wp-cli", "ok", first)
 
 
 def _check_disk(wp_dir):
-    """Ruang disk bebas di wp_dir (fallback home); < 500 MB -> warn."""
+    """Free disk space in wp_dir (home fallback); < 500 MB -> warn."""
     target = wp_dir if os.path.isdir(wp_dir) else os.path.expanduser("~")
     try:
         usage = shutil.disk_usage(target)
         free_mb = usage.free / (1024 * 1024)
         if usage.free < MIN_FREE_BYTES:
             return _check("disk space", "warn",
-                          "ruang bebas %.0f MB di %s (< 500 MB)"
+                          "free space %.0f MB in %s (< 500 MB)"
                           % (free_mb, target),
-                          "kosongkan ruang disk (hapus zip/unduhan lama "
-                          "atau audit lama)")
+                          "free disk space (delete old zips/downloads "
+                          "or old audits)")
         return _check("disk space", "ok",
-                      "ruang bebas %.0f MB di %s" % (free_mb, target))
+                      "free space %.0f MB in %s" % (free_mb, target))
     except OSError as exc:
         return _check("disk space", "warn",
-                      "tidak bisa membaca disk usage %s: %s" % (target, exc),
-                      "periksa mount / permission %s" % target)
+                      "cannot read disk usage %s: %s" % (target, exc),
+                      "check mount / permissions %s" % target)
 
 
 def _check_permissions(wp_dir):
     """wp_dir writable?"""
     if not os.path.isdir(wp_dir):
         return _check("file permissions", "fail",
-                      "wp_dir tidak ada: %s" % wp_dir,
-                      "jalankan wp-audit lab up (bootstrap lab)")
+                      "wp_dir missing: %s" % wp_dir,
+                      "run wp-audit lab up (bootstrap lab)")
     if os.access(wp_dir, os.W_OK):
         return _check("file permissions", "ok",
-                      "%s bisa ditulis" % wp_dir)
+                      "%s is writable" % wp_dir)
     return _check("file permissions", "fail",
-                  "%s tidak bisa ditulis" % wp_dir,
-                  "perbaiki permission: chmod u+w %s" % wp_dir)
+                  "%s is not writable" % wp_dir,
+                  "fix permissions: chmod u+w %s" % wp_dir)
 
 
 def _check_lab_url(lab_url):
-    """Lab URL terjangkau? Pakai lab_status() dari lab.py (reuse)."""
+    """Is the lab URL reachable? Uses lab_status() from lab.py (reuse)."""
     try:
         from .lab import lab_status
         status = lab_status(lab_url)
         http_code = status.get("http") or 0
         if status.get("wordpress"):
             return _check("lab url", "ok",
-                          "%s merespons (HTTP %s, wp-json OK)"
+                          "%s responds (HTTP %s, wp-json OK)"
                           % (lab_url, http_code))
         if http_code:
             return _check("lab url", "fail",
-                          "%s merespons HTTP %s tapi /wp-json/ tidak OK"
+                          "%s responds HTTP %s but /wp-json/ is not OK"
                           % (lab_url, http_code),
-                          "cek instalasi WordPress di lab: wp-audit lab up")
+                          "check the WordPress install in the lab: wp-audit lab up")
         return _check("lab url", "fail",
-                      "%s tidak terjangkau (HTTP 0)" % lab_url,
-                      "nyalakan lab: wp-audit lab up")
+                      "%s unreachable (HTTP 0)" % lab_url,
+                      "start the lab: wp-audit lab up")
     except ValueError as exc:
-        # lab_url bukan localhost -> ditolak lab.py (sengaja).
+        # lab_url is not localhost -> rejected by lab.py (deliberate).
         return _check("lab url", "fail",
-                      "lab_url ditolak: %s" % exc,
-                      "pakai URL localhost (http://127.0.0.1:8080)")
-    except Exception as exc:  # jangan crash doctor
+                      "lab_url rejected: %s" % exc,
+                      "use a localhost URL (http://127.0.0.1:8080)")
+    except Exception as exc:  # never crash doctor
         return _check("lab url", "fail",
-                      "gagal mengecek %s: %s" % (lab_url, exc),
-                      "nyalakan lab: wp-audit lab up")
+                      "failed to check %s: %s" % (lab_url, exc),
+                      "start the lab: wp-audit lab up")
 
 
 def diagnose(lab_url=None, wp_dir=None):
-    """Diagnosa lab. Kembalikan {"checks": [...], "summary": {...}}.
+    """Diagnose the lab. Return {"checks": [...], "summary": {...}}.
 
-    `lab_url` default http://127.0.0.1:8080; `wp_dir` default
-    $HOME/wordpress (fallback path Termux). Semua check best-effort.
+    `lab_url` defaults to http://127.0.0.1:8080; `wp_dir` defaults to
+    $HOME/wordpress (alternate home path fallback). All checks are best-effort.
     """
     lab_url = lab_url or "http://127.0.0.1:8080"
     wp_dir = wp_dir or default_wp_dir()
     checks = []
-    # Tiap check dibungkus try/except sendiri supaya satu check yang
-    # meledak tidak membatalkan check lain.
+    # Each check is wrapped in its own try/except so one exploding check
+    # does not cancel the other checks.
     steps = [
         _check_python,
         _check_php,
-        _check_php_extensions,   # mengembalikan list check
+        _check_php_extensions,   # returns a list of checks
         _check_mariadb_version,
         _check_mariadb_running,
         lambda: _check_wordpress(wp_dir),
@@ -309,10 +309,10 @@ def diagnose(lab_url=None, wp_dir=None):
     for step in steps:
         try:
             result = step()
-        except Exception as exc:  # pragma: no cover - pengaman terakhir
+        except Exception as exc:  # pragma: no cover - last safeguard
             result = _check(getattr(step, "__name__", "check"), "fail",
                             "check crash: %s" % exc,
-                            "laporkan bug ini (check tidak boleh crash)")
+                            "report this bug (a check must not crash)")
         if isinstance(result, list):
             checks.extend(result)
         else:
@@ -326,10 +326,10 @@ def diagnose(lab_url=None, wp_dir=None):
 def cmd_doctor(args):
     """Handler CLI `wp-audit lab doctor`.
 
-    Cetak tiap check `[OK]/[WARN]/[FAIL] nama — detail`, lalu "Fix-it
-    list:" berisi fix dari semua check fail/warn (atau "Semua OK.").
-    Return 0 bila tidak ada fail, 1 bila ada fail.
-    `args` punya `lab_url` dan `wp_dir`.
+    Print each check as `[OK]/[WARN]/[FAIL] name — detail`, then a
+    "Fix-it list:" with fixes from all failed/warned checks (or "All OK.").
+    Return 0 when there are no failures, 1 when there are failures.
+    `args` has `lab_url` and `wp_dir`.
     """
     lab_url = getattr(args, "lab_url", None)
     wp_dir = getattr(args, "wp_dir", None)
@@ -338,12 +338,12 @@ def cmd_doctor(args):
         print("[%s] %s — %s" % (check["status"].upper(), check["name"],
                                 check["detail"]))
     summary = result["summary"]
-    print("\nRingkasan: %d OK, %d WARN, %d FAIL"
+    print("\nSummary: %d OK, %d WARN, %d FAIL"
           % (summary["ok"], summary["warn"], summary["fail"]))
     fixes = [c for c in result["checks"]
              if c["status"] in ("fail", "warn") and c.get("fix")]
     if not fixes:
-        print("Semua OK.")
+        print("All OK.")
     else:
         print("\nFix-it list:")
         for check in fixes:
@@ -353,7 +353,7 @@ def cmd_doctor(args):
 
 
 if __name__ == "__main__":
-    # Pemakaian manual: python3 -m wpaudit.doctor [--lab-url URL]
+    # Manual usage: python3 -m wpaudit.doctor [--lab-url URL]
     #   [--wp-dir DIR]
     import argparse
 

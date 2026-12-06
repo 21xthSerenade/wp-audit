@@ -2,9 +2,8 @@
 
 A deterministic WordPress plugin/theme audit tool, without AI.
 Language: **Python 3.8+ stdlib only** (no external dependencies — runs on
-proot Ubuntu Python 3.14 as well as VM Python 3.12). Code comments in simple
-English (verbose log) + Bahasa Indonesia in sections that explain
-tactics, so Arief can learn from the code. `lab/lab-up.sh` and
+any Linux with Python 3.8+, tested with Python 3.12 and 3.14). Code comments are in English, including in sections that explain
+tactics, so you can learn from the code. `lab/lab-up.sh` and
 `scripts/install-tools.sh` are written in Bash.
 
 > **Note:** this document was updated 2026-12-06 to match the
@@ -15,15 +14,15 @@ tactics, so Arief can learn from the code. `lab/lab-up.sh` and
 ## CLI Commands
 
 ```
-wp-audit                          # menu interaktif (default; gaya Cantarella)
-wp-audit <slug>                   # audit plugin penuh 4 tahap
-wp-audit theme <slug>             # audit tema (alur sama, sumber data tema)
-wp-audit --static-only <slug>     # tanpa fase dinamis (tanpa lab)
-wp-audit --dry-run <slug>         # rencana saja — tanpa fetch/download/lab
-wp-audit --offline <slug>         # hanya data cache, tanpa jaringan
-wp-audit --max-time 30m <slug>    # cap waktu; habis -> checkpoint + berhenti bersih
-wp-audit --tactics 20000 <slug>   # budget taktik mutation engine (1..99999 / max)
-wp-audit --allow-destructive <slug>  # izinkan probe delete/overwrite (lab-only)
+wp-audit                          # interactive menu (default; Cantarella style)
+wp-audit <slug>                   # full 4-stage plugin audit
+wp-audit theme <slug>             # audit theme (same flow, theme data sources)
+wp-audit --static-only <slug>     # without the dynamic phase (no lab)
+wp-audit --dry-run <slug>         # plan only — no fetch/download/lab
+wp-audit --offline <slug>         # cached data only, no network
+wp-audit --max-time 30m <slug>    # time cap; on expiry -> checkpoint + clean stop
+wp-audit --tactics 20000 <slug>   # mutation-engine tactic budget (1..99999 / max)
+wp-audit --allow-destructive <slug>  # allow delete/overwrite probes (lab-only)
 wp-audit lab up|setup|status|check|doctor|snapshot|restore
 wp-audit list | history <slug> | resume <slug> | recheck <slug>
 wp-audit queue <slug...> | queue plan|run|resume
@@ -37,7 +36,7 @@ wp-audit settings [show|reset|set ...] | init | update | completions <bash|zsh>
 wp-audit clean | backup | watchlist add|list|remove|check
 wp-audit guard learn|list | autopilot | digest | results [--show interesting|all]
 wp-audit hotspots <slug> | vault list <slug> | h1-ready <finding> | bounty <program> <severity>
-wp-audit doctor                   # CLI self-test (headless: render semua menu 80x24/120x40)
+wp-audit doctor                   # CLI self-test (headless: renders all menus at 80x24/120x40)
 wp-audit notify test | telegram test | stage3 | selftest | config
 wp-audit --version | --help
 ```
@@ -76,51 +75,51 @@ last checkpoint.
 ```
 audits/<slug>-<version>/
   fetch.json      # metadata wordpress.org + Patchstack + CVE (fetch.py)
-  static.json     # temuan statis (static.py)
+  static.json     # static findings (static.py)
   hotspots.json   # hotspot map (hotspots.py)
-  matrix.json     # tipe plugin + vektor prioritas (matrix.py)
-  probe-plan.json # rencana probe + CVE-derived + blocked_destructive
-  dynamic.json    # hasil probe (probes.py) + ringkasan
-  stage3.json     # leads tool eksternal (stage3.py)
-  verdict.json    # evaluasi strict gate per finding (verdict.py)
-  audit.json      # ringkasan audit (report.py) — struktur NESTED:
+  matrix.json     # plugin type + priority vectors (matrix.py)
+  probe-plan.json # probe plan + CVE-derived + blocked_destructive
+  dynamic.json    # probe results (probes.py) + summary
+  stage3.json     # external-tool leads (stage3.py)
+  verdict.json    # strict-gate evaluation per finding (verdict.py)
+  audit.json      # audit summary (report.py) — NESTED structure:
                   #   plugin{slug,version,...}, verdict{decision,...}
-  report.md       # laporan akhir (report.py)
-  report.html     # export HTML self-contained (html_report.py)
-  progress.log    # log verbose langkah demi langkah (simple English)
-  checkpoint.json # state resume (checkpoint.py)
-  vault/<id>/responses.json.gz   # bukti mentah per finding (vault.py)
-  diff-audit.md   # bila perintah diff-audit dijalankan
-audits/results-<slug>/            # dibuat HANYA bila >=1 finding ada,
-  <severity>/<finding-id>/        #   setelah audit selesai. Tanpa folder
+  report.md       # final report (report.py)
+  report.html     # self-contained HTML export (html_report.py)
+  progress.log    # step-by-step verbose log (simple English)
+  checkpoint.json # resume state (checkpoint.py)
+  vault/<id>/responses.json.gz   # raw evidence per finding (vault.py)
+  diff-audit.md   # when the diff-audit command is run
+audits/results-<slug>/            # created ONLY when >=1 finding exists,
+  <severity>/<finding-id>/        #   after the audit finishes. No folder
     poc.md  documentation.md  manual-test.md  technique.md
-    patchstack-draft.md           #   ini = 0 finding (clean).
+    patchstack-draft.md           #   this = 0 findings (clean).
 ```
 
 ## Finding schema (used by static + dynamic + verdict)
 
 ```python
 {
-  "id": "S1",                  # S=statis, P=probe, H=hipotesis
+  "id": "S1",                  # S=static, P=probe, H=hypothesis
   "kind": "missing-cap-check", # missing-cap-check, missing-nonce,
                                #   sink-echo, sink-unserialize, sink-sql,
                                #   sink-upload, rest-no-perm, ...
-  "title": "...",              # judul singkat (English di laporan)
-  "file": "includes/foo.php",  # path relatif dari root plugin
+  "title": "...",              # short title (English in the report)
+  "file": "includes/foo.php",  # path relative to the plugin root
   "line": 123,
-  "snippet": "...",            # kutipan kode (maks 5 baris)
+  "snippet": "...",            # code excerpt (max 5 lines)
   "role": "unauthenticated",   # unauthenticated | subscriber | customer |
                                #   contributor | author | editor | admin
   "nonce": "obtainable",       # obtainable | admin-only | none | n/a
-  "hypothesis": "...",         # attack-vector-thinking: akar masalah
-  "guard": "...",              # apa yang menghalangi (bila ada)
-  "missing_condition": "...",  # kondisi apa yang membuatnya bisa dieksploitasi
+  "hypothesis": "...",         # attack-vector-thinking: root cause
+  "guard": "...",              # what blocks it (if any)
+  "missing_condition": "...",  # what condition would make it exploitable
   "status": "candidate",       # candidate | confirmed | dead | weak
-  "confidence": "confirmed|probable|possible",  # dari kekuatan bukti
+  "confidence": "confirmed|probable|possible",  # from the strength of the evidence
   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
   "cvss_score": 9.8,
-  "narrative": "...",          # rantai taktik -> probe -> exploit -> dampak
-  "log_excerpt": "...",        # kutipan progress.log yang relevan
+  "narrative": "...",          # tactic -> probe -> exploit -> impact chain
+  "log_excerpt": "...",        # relevant progress.log excerpt
 }
 ```
 
@@ -141,7 +140,7 @@ the gate) | `DISCLOSE-TO-VENDOR` (lab-CONFIRMED but outside Patchstack scope)
 | Verdict / report | `wpaudit/cvss.py`, `wpaudit/cvss_builder.py`, `wpaudit/verdict.py`, `wpaudit/report.py`, `wpaudit/html_report.py`, `data/strict_gate.json` |
 | Massive generation | `wpaudit/mutations.py`, `wpaudit/massprobe.py`, `wpaudit/exploits.py`, `wpaudit/timebox.py`, `wpaudit/resources.py`, `wpaudit/results_db.py`, `wpaudit/canaries.py`, `wpaudit/oob.py`, `wpaudit/narrative.py` |
 | Hunt / queue / resume | `wpaudit/hunt.py`, `wpaudit/queue.py`, `wpaudit/checkpoint.py`, `wpaudit/watchlist.py`, `wpaudit/watch.py`, `wpaudit/updatedb.py` |
-| Notifications | `wpaudit/telegram.py` (primary), `wpaudit/notify.py` (termux fallback) |
+| Notifications | `wpaudit/telegram.py` (primary), `wpaudit/notify.py` (system-notification fallback) |
 | Config / lab ops | `wpaudit/toolconfig.py`, `wpaudit/doctor.py`, `wpaudit/selftest.py`, `wpaudit/snapshot.py`, `wpaudit/wpcore.py`, `wpaudit/maintenance.py`, `wpaudit/init_wizard.py` |
 | Settings / i18n | `wpaudit/settings.py`, `wpaudit/i18n.py` |
 | Ledger / stats / portfolio | `wpaudit/ledger.py`, `wpaudit/stats.py`, `wpaudit/portfolio.py`, `wpaudit/disclosure.py`, `wpaudit/hackerone.py` |
@@ -170,8 +169,8 @@ the gate) | `DISCLOSE-TO-VENDOR` (lab-CONFIRMED but outside Patchstack scope)
   by a Stage 2 probe before becoming a finding.
 - **Data files: JSON** (stdlib `json` only). The `"_notes"` field may
   be used for comments.
-- **Simple English comments** for logs/explanations; Bahasa Indonesia
-  in sections that explain tactics, so Arief can learn from the code.
+- **English comments** for logs/explanations and in sections that explain
+  tactics, so you can learn from the code.
 - **No secrets in the repo.** Lab dummy passwords only in `config.py`
   with a clear LAB-ONLY comment, and never used against a non-local
   host. Telegram/WPScan tokens only in 0600 config / env.
@@ -191,12 +190,12 @@ the gate) | `DISCLOSE-TO-VENDOR` (lab-CONFIRMED but outside Patchstack scope)
 
 ```python
 # utils.py
-def http_get(url, timeout=20, headers=None) -> tuple[int, str]  # (status, body); 0 bila gagal
+def http_get(url, timeout=20, headers=None) -> tuple[int, str]  # (status, body); 0 on failure
 def run_curl(args: list[str], timeout=30) -> tuple[int, str, str]  # (returncode, stdout, stderr)
 def download_binary(url, dest, retries=5) -> str  # retry + resume Range + validasi zip
 def sha256_file(path) -> str
-def log_step(log_path, text, quiet=False)  # append "[HH:MM:SS] text" + print (kecuali quiet)
-def color_text(text, *styles) -> str       # warna bila tty (NO_COLOR dihormati)
+def log_step(log_path, text, quiet=False)  # append "[HH:MM:SS] text" + print (unless quiet)
+def color_text(text, *styles) -> str       # color when tty (NO_COLOR respected)
 def check_disk_space(path, min_free_mb=200, hard_min_mb=50) -> tuple[bool, int, str|None]
 
 # config.py
@@ -207,24 +206,24 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 # fetch.py
 def fetch_plugin(slug) -> dict        # wordpress.org API + download link + changelog
 def fetch_theme(slug) -> dict
-def fetch_patchstack(slug, kind="plugin") -> dict  # scrape DB, catat bila gagal
-def fetch_cve_history(slug, token=None) -> list    # NVD (+WPScan bila token ada)
-def freshness_gate(meta, ps) -> list[str]          # daftar peringatan (versi/changelog)
+def fetch_patchstack(slug, kind="plugin") -> dict  # scrape DB, record on failure
+def fetch_cve_history(slug, token=None) -> list    # NVD (+WPScan when a token exists)
+def freshness_gate(meta, ps) -> list[str]          # list of warnings (version/changelog)
 def query_popular(kind, page, per_page, browse="popular") -> list[dict]
 
 # static.py
 def download_and_extract(slug, url, sha256_expected, dest) -> str  # return root dir
 def analyze(root_dir) -> dict   # {"files": n, "lines": n, "entry_points": [...], "sinks": [...], "findings": [...]}
 
-# profiler.py / matrix.py — PERHATIAN: profile_plugin mengembalikan DICT, bukan str
+# profiler.py / matrix.py — NOTE: profile_plugin returns a DICT, not a str
 def profile_plugin(meta, static_summary) -> dict   # {"type": "...", ...}
 def priority_vectors(plugin_type) -> list[str]     # vector id terurut
-def new_hypothesis(audit_dir, record) -> dict      # rekam hipotesis (root→guard→missing→varian)
+def new_hypothesis(audit_dir, record) -> dict      # record a hypothesis (root→guard→missing→variant)
 def mark_dead(audit_dir, hyp_id) -> dict
 
 # lab.py
 def lab_status(lab_url) -> dict      # {"mariadb": bool, "php": bool, "wordpress": bool, "http": int}
-def ensure_user(lab_url, username, role, password) -> dict  # reuse bila ada
+def ensure_user(lab_url, username, role, password) -> dict  # reuse if present
 def ensure_fixtures(lab_url) -> dict # post public/private/draft + page
 def install_plugin(lab_url, zip_path) -> bool
 def wp_login(lab_url, username, password) -> str  # cookie jar path
@@ -235,9 +234,9 @@ def build_plan(plugin_type, static_findings, matrix_data, focus=None) -> list[di
 def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
              context=None, mvdp_confirmed=False, lang="en") -> dict
 def run_differential(lab_url, probe, cookies_by_role) -> dict
-def render_manual_test(audit_dir, results, lang="en") -> str  # dari perintah yang benar-benar jalan
+def render_manual_test(audit_dir, results, lang="en") -> str  # from commands that actually ran
 
-# cvss.py — PERHATIAN: Impact = 6.42*ISS (rumus resmi FIRST), bukan varian di brief awal
+# cvss.py — NOTE: Impact = 6.42*ISS (official FIRST formula), not the variant from the early brief
 def score(vector: str) -> float       # CVSS 3.1 base score (Roundup 1 desimal)
 def severity(score: float) -> str     # None/Low/Medium/High/Critical
 
@@ -249,15 +248,15 @@ def confidence_for(finding, dynamic_evidence=None, static_signals=1) -> str
 def duplicate_check(slug, version) -> dict
 
 # report.py
-def render_report(audit_dir, data: dict) -> str   # tulis report.md + audit.json, return path
-def render_finding_folders(audit_dir, findings, lang="en") -> str  # results-<slug>/, hanya bila ada finding
+def render_report(audit_dir, data: dict) -> str   # write report.md + audit.json, return path
+def render_finding_folders(audit_dir, findings, lang="en") -> str  # results-<slug>/, only when findings exist
 def render_patchstack_draft(finding, meta) -> str
 def render_ledger_entry(finding, meta) -> str     # format ledger.md
 
 # mutations.py / massprobe.py / exploits.py (spec #10 + #11)
 def generate_tactics(bug_class, base_value=None, limit=None,
                      plugin_type="general", history=None)  # GENERATOR (streaming)
-def count_tactics(bug_class) -> int   # exact; "all" = 132125 (rantai s.d. kedalaman 3)
+def count_tactics(bug_class) -> int   # exact; "all" = 132125 (chains up to depth 3)
 def generate_stream(bug_classes, budget=None, plugin_type="general", history=None)  # GENERATOR
 def estimate_counts(plugin_type, static_findings=None, cves=None, budget=None) -> dict
 def run_mass_probes(plan, lab_url, cookies=None, context=None, audit_dir=None,
@@ -269,9 +268,9 @@ DEFAULT_TACTICS_BUDGET = 50000   # range 10000..99999 (TACTICS_BUDGET_MAX = 9999
 def load_focus(config=None) -> dict
 def load_tactics_budget(config=None) -> int
 def parse_tactics_flag(spec, default=None) -> int
-def load_language(config=None) -> str   # "en" default; "id" hanya verbose+menu+manual-test
+def load_language(config=None) -> str   # "en" default; "id" only verbose+menu+manual-test
 def load_no_rate_limit(config=None) -> bool
-def load_autodelete_seconds(config=None) -> int  # default 60; 0 = jangan hapus
+def load_autodelete_seconds(config=None) -> int  # default 60; 0 = don't delete
 ```
 
 ## Testing — VM ban (hard rule, spec #10)
@@ -280,7 +279,7 @@ def load_autodelete_seconds(config=None) -> int  # default 60; 0 = jangan hapus
 audit tool on the VM. VM verification only: `bash -n`,
 `python3 -m py_compile`, unit tests of pure functions with dummy data,
 inspecting `--help` / `--version` / `--dry-run` output (plan only),
-config parsing. End-to-end testing happens on Arief's phone, by Arief.
+config parsing. End-to-end testing happens in the maintainer's own local lab.
 The VM pipeline testing recorded in BUILD-REPORT.md before
 this ban happened before the ban — and has been stopped.
 

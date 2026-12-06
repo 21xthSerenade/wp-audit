@@ -1,45 +1,45 @@
 """wp-audit — first-run wizard `wp-audit init` (spec update #8).
 
-Setup interaktif sekali jalan (bisa diulang kapan saja):
+One-shot interactive setup (repeatable any time):
   1. lab path / lab URL (default http://127.0.0.1:8080)
-  2. Telegram (opsional): token bot + chat ID -> telegram.conf (0600)
-  3. severity toggles (default Arief: Low OFF, Medium+ ON)
-  4. WPScan token (opsional) -> config.yaml (0600)
-  5. install-tools check (tampilkan status, beri perintah install)
+  2. Telegram (optional): bot token + chat ID -> telegram.conf (0600)
+  3. severity toggles (recommended setup: Low OFF, Medium+ ON)
+  4. WPScan token (optional) -> config.yaml (0600)
+  5. install-tools check (show status, give the install command)
 
-Juga dipakai otomatis saat pertama kali menjalankan perintah audit
-tanpa config (main() memanggil maybe_first_run_wizard): bila stdin
-bukan tty, hanya cetak petunjuk (tidak pernah memblokir).
+Also used automatically on the first run of an audit command
+without config (main() calls maybe_first_run_wizard): when stdin
+is not a tty, only print instructions (never blocks).
 """
 
 import os
 
 
 def _ask(prompt, default=""):
-    """input() dengan default (Enter kosong -> default)."""
+    """input() with a default (empty Enter -> default)."""
     suffix = " [%s]" % default if default else ""
     answer = input(prompt + suffix + ": ").strip()
     return answer if answer else default
 
 
 def _ask_yes_no(prompt, default=True):
-    """Tanya ya/tidak; default True -> [Y/n], False -> [y/N]."""
+    """Ask yes/no; default True -> [Y/n], False -> [y/N]."""
     hint = "Y/n" if default else "y/N"
     answer = input("%s [%s]: " % (prompt, hint)).strip().lower()
     if not answer:
         return default
-    return answer in ("y", "ya", "yes", "1", "on")
+    return answer in ("y", "yes", "1", "on")
 
 
 def run_wizard():
-    """Jalankan wizard; kembalikan 0 bila selesai, 2 bila dibatalkan."""
+    """Run the wizard; return 0 when done, 2 when cancelled."""
     import sys
     if not sys.stdin.isatty():
-        print("wp-audit init: butuh terminal interaktif.")
+        print("wp-audit init: needs an interactive terminal.")
         return 2
-    print("wp-audit init — setup pertama (bisa diulang kapan saja).")
-    print("Semua langkah opsional kecuali lab URL — Enter saja untuk "
-          "memakai default.")
+    print("wp-audit init — first setup (repeatable any time).")
+    print("All steps are optional except the lab URL — just press "
+          "Enter to use the defaults.")
     print("")
 
     from .toolconfig import load_tool_config, CONFIG_PATH
@@ -47,19 +47,19 @@ def run_wizard():
     config = load_tool_config()
 
     # 1. Lab URL.
-    lab_url = _ask("Lab URL WordPress lokal",
+    lab_url = _ask("Local WordPress lab URL",
                    config.get("lab_url") or "http://127.0.0.1:8080")
     config["lab_url"] = lab_url
 
     # 2. Telegram (opsional).
     print("")
-    print("Telegram (opsional — notifikasi finding + ringkasan queue).")
-    print("Buat bot via @BotFather, kirim pesan ke bot, lalu ambil chat ID")
-    print("lewat getUpdates. Kosongkan bila belum mau setup.")
-    tg_token = _ask("Bot token Telegram (kosong = lewati)", "")
+    print("Telegram (optional — finding notifications + queue summary).")
+    print("Create a bot via @BotFather, send a message to the bot, then get the chat ID")
+    print("via getUpdates. Leave empty if you do not want to set it up yet.")
+    tg_token = _ask("Telegram bot token (empty = skip)", "")
     tg_chat = ""
     if tg_token:
-        tg_chat = _ask("Chat ID Telegram", "")
+        tg_chat = _ask("Telegram chat ID", "")
     if tg_token and tg_chat:
         try:
             from . import telegram as tg_mod
@@ -71,20 +71,20 @@ def run_wizard():
                 fh.write("WP_AUDIT_TG_TOKEN=%s\n" % tg_token)
                 fh.write("WP_AUDIT_TG_CHAT_ID=%s\n" % tg_chat)
             os.chmod(path, 0o600)
-            print("Telegram config disimpan: %s (mode 0600)" % path)
+            print("Telegram config saved: %s (mode 0600)" % path)
         except Exception as exc:
-            print("Telegram config GAGAL disimpan: %s" % exc)
+            print("Telegram config FAILED to save: %s" % exc)
     else:
-        print("Telegram dilewati — bisa diatur nanti (`wp-audit init` "
-              "lagi atau isi ~/.config/wp-audit/telegram.conf).")
+        print("Telegram skipped — can be set up later (run `wp-audit init` "
+              "again or fill in ~/.config/wp-audit/telegram.conf).")
 
     # 3. Severity toggles.
     print("")
-    print("Fokus severity (default Arief: Low OFF, Medium+ ON).")
+    print("Severity focus (recommended setup: Low OFF, Medium+ ON).")
     focus = settings_mod.normalize_focus(config.get("severity_focus"))
     for key in settings_mod.SEVERITIES:
         state = "ON" if focus.get(key) else "OFF"
-        want = _ask_yes_no("  %s [%s] — aktifkan fokus?"
+        want = _ask_yes_no("  %s [%s] — enable focus?"
                            % (key.capitalize(), state),
                            default=bool(focus.get(key)))
         focus[key] = want
@@ -92,65 +92,65 @@ def run_wizard():
 
     # 4. WPScan token (opsional).
     print("")
-    print("WPScan token (opsional — gratis 25 req/hari, daftar di "
-          "wpscan.com). Tanpa token, Stage 3 melewati WPScan dengan "
-          "satu baris catatan.")
-    token = _ask("WPScan API token (kosong = lewati)", "")
+    print("WPScan token (optional — free 25 req/day, sign up at "
+          "wpscan.com). Without a token, Stage 3 skips WPScan with "
+          "a one-line note.")
+    token = _ask("WPScan API token (empty = skip)", "")
     if token:
         config["wpscan_token"] = token
-        print("WPScan token disimpan di config (mode 0600).")
+        print("WPScan token saved in config (mode 0600).")
     else:
-        print("WPScan dilewati — Stage 3 akan mencatat skip satu baris.")
+        print("WPScan skipped — Stage 3 will record a one-line skip.")
 
-    # 5. Bahasa verbose.
+    # 5. Verbose language.
     print("")
-    lang = _ask("Bahasa verbose (id/en)", config.get("lang") or "id")
+    lang = _ask("Verbose language (id/en)", config.get("lang") or "id")
     config["lang"] = "en" if lang.strip().lower().startswith("en") else "id"
 
-    # Simpan config.
+    # Save config.
     settings_mod._write_config_file(CONFIG_PATH, config)
     print("")
-    print("Config disimpan: %s (mode 0600)" % CONFIG_PATH)
-    print("Fokus severity: %s" % settings_mod.focus_label(focus))
+    print("Config saved: %s (mode 0600)" % CONFIG_PATH)
+    print("Severity focus: %s" % settings_mod.focus_label(focus))
 
-    # 6. install-tools check (hanya status, tidak install otomatis).
+    # 6. install-tools check (status only, no automatic install).
     print("")
-    print("Cek tool eksternal (Stage 3) — jalankan ini untuk install:")
-    print("  bash scripts/install-tools.sh --check    # lihat status")
-    print("  bash scripts/install-tools.sh            # install yang kurang")
+    print("External tool check (Stage 3) — run this to install:")
+    print("  bash scripts/install-tools.sh --check    # see status")
+    print("  bash scripts/install-tools.sh            # install what is missing")
     try:
         from . import tools as tools_mod
         present = tools_mod.check_tools()
         have = sum(1 for v in present.values() if v)
-        print("Status sekarang: %d/%d tool terdeteksi."
+        print("Current status: %d/%d tools detected."
               % (have, len(present)))
     except Exception:
         pass
     print("")
-    print("Setup selesai. Coba: wp-audit --static-only hello-dolly")
+    print("Setup done. Try: wp-audit --static-only hello-dolly")
     return 0
 
 
 def maybe_first_run_wizard():
-    """Tawarkan wizard saat pertama kali (config belum ada).
+    """Offer the wizard on first run (no config yet).
 
-    Dipanggil main() sebelum perintah audit/queue/hunt. Bila config
-    sudah ada -> False (tidak ada yang dilakukan). Bila stdin bukan
-    tty -> cetak satu baris petunjuk, False. Bila user menolak -> False.
-    Mengembalikan True bila wizard dijalankan.
+    Called by main() before the audit/queue/hunt commands. When config
+    already exists -> False (nothing done). When stdin is not a
+    tty -> print one line of instructions, False. When the user
+    declines -> False. Returns True when the wizard ran.
     """
     import sys
     from .toolconfig import CONFIG_PATH
     if os.path.exists(CONFIG_PATH):
         return False
     if not sys.stdin.isatty():
-        print("wp-audit: config belum ada — jalankan `wp-audit init` "
-              "untuk setup pertama (opsional).")
+        print("wp-audit: no config yet — run `wp-audit init` "
+              "for first setup (optional).")
         return False
-    answer = input("wp-audit: ini pertama kali jalan — jalankan setup "
+    answer = input("wp-audit: first run — run the setup "
                    "wizard? [Y/n]: ").strip().lower()
-    if answer in ("", "y", "ya", "yes"):
+    if answer in ("", "y", "yes"):
         run_wizard()
         return True
-    print("Dilewati — jalankan `wp-audit init` kapan saja bila mau setup.")
+    print("Skipped — run `wp-audit init` any time to set up.")
     return False

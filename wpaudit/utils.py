@@ -1,7 +1,7 @@
-"""wp-audit — utilitas kecil bersama (stdlib saja).
+"""wp-audit — small shared utilities (stdlib only).
 
-Dipakai semua modul: HTTP GET sederhana, pemanggilan curl sekali jalan,
-hash file, dan pencatatan langkah ke progress.log.
+Used by all modules: a simple HTTP GET, one-shot curl calls,
+file hashing, and step logging to progress.log.
 """
 
 import hashlib
@@ -14,13 +14,15 @@ from . import config
 
 
 def http_get(url, timeout=20, headers=None):
-    """GET satu URL, kembalikan (status:int, body:str).
+    """GET one URL, return (status:int, body:str).
 
-    - Menghormati proxy dari environment (http_proxy/https_proxy) lewat
-      urllib default — penting di VM yang internetnya lewat egress proxy.
-    - Bila gagal (timeout, DNS, koneksi ditolak, HTTP error), kembalikan
-      status 0 dan body berisi pesan error — pemanggil yang memutuskan
-      apakah itu fatal atau cukup dicatat. JANGAN raise di sini.
+    - Respects proxies from the environment (http_proxy/https_proxy)
+      via the urllib default — important on a VM whose internet goes
+      through an egress proxy.
+    - On failure (timeout, DNS, connection refused, HTTP error),
+      returns status 0 and a body holding the error message — the
+      caller decides whether that is fatal or just worth logging.
+      Do NOT raise here.
     """
     hdrs = {"User-Agent": config.USER_AGENT}
     if headers:
@@ -31,23 +33,23 @@ def http_get(url, timeout=20, headers=None):
             body = resp.read().decode("utf-8", errors="replace")
             return resp.status, body
     except urllib.error.HTTPError as exc:
-        # HTTP error (404/403/429/...) tetap membawa body yang berguna.
+        # An HTTP error (404/403/429/...) still carries a useful body.
         try:
             body = exc.read().decode("utf-8", errors="replace")
         except Exception:
             body = ""
         return exc.code, body
-    except Exception as exc:  # timeout, URLError, dll.
-        return 0, "http_get gagal untuk %s: %s" % (url, exc)
+    except Exception as exc:  # timeout, URLError, etc.
+        return 0, "http_get failed for %s: %s" % (url, exc)
 
 
 def run_curl(args, timeout=30):
-    """Jalankan SATU perintah curl, kembalikan (returncode, stdout, stderr).
+    """Run ONE curl command, return (returncode, stdout, stderr).
 
-    - `args` adalah list argumen (tanpa "curl" di depan) — TANPA shell=True,
-      jadi tidak ada injeksi shell lewat payload.
-    - Dipakai probes.py: satu curl per panggilan, satu payload per probe.
-      Jangan pernah membungkus banyak payload dalam satu file script.
+    - `args` is a list of arguments (without "curl" in front) — WITHOUT
+      shell=True, so there is no shell injection via payloads.
+    - Used by probes.py: one curl per call, one payload per probe.
+      Never wrap many payloads in a single script file.
     """
     cmd = ["curl", "-sS", "--max-time", str(timeout)] + list(args)
     try:
@@ -56,23 +58,23 @@ def run_curl(args, timeout=30):
         )
         return proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired:
-        return 124, "", "curl timeout setelah %d detik" % timeout
+        return 124, "", "curl timed out after %d seconds" % timeout
     except FileNotFoundError:
-        return 127, "", "curl tidak ditemukan di PATH"
+        return 127, "", "curl not found in PATH"
     except Exception as exc:
-        return 1, "", "run_curl gagal: %s" % exc
+        return 1, "", "run_curl failed: %s" % exc
 
 
 def download_binary(url, path, retries=5, timeout=60):
-    """Unduh file biner (zip) dengan retry + resume via HTTP Range.
+    """Download a binary file (zip) with retry + resume via HTTP Range.
 
-    Pelajaran dari pengujian: unduhan zip besar via urllib sekali jalan
-    tidak stabil lewat egress proxy VM (IncompleteRead di tengah jalan).
-    Fungsi ini: coba sampai `retries` kali; bila unduhan terpotong,
-    lanjutkan dari byte terakhir dengan header `Range: bytes=<n>-`
-    (bila server mendukung; bila tidak, mulai dari awal lagi).
-    Kembalikan path file yang sudah lengkap. Raise OSError/URLError
-    bila semua percobaan gagal.
+    Lesson from testing: large zip downloads via one-shot urllib are
+    unstable through the VM egress proxy (IncompleteRead mid-download).
+    This function: try up to `retries` times; when a download is cut
+    off, resume from the last byte with the header `Range: bytes=<n>-`
+    (when the server supports it; otherwise start over).
+    Returns the path of the completed file. Raises OSError/URLError
+    when every attempt fails.
     """
     import http.client
     import os
@@ -80,9 +82,9 @@ def download_binary(url, path, retries=5, timeout=60):
     import urllib.request
     import zipfile
 
-    # Bila file sudah ada dan merupakan zip yang valid, pakai ulang
-    # (audit dir sudah terikat ke satu versi, jadi zip di sini milik
-    # versi itu). File unduhan yang terpotong gagal tes ini.
+    # When the file already exists and is a valid zip, reuse it
+    # (the audit dir is already bound to one version, so the zip here
+    # belongs to that version). A truncated download fails this test.
     if os.path.exists(path) and zipfile.is_zipfile(path):
         return path
     downloaded = 0
@@ -98,16 +100,16 @@ def download_binary(url, path, retries=5, timeout=60):
         req = urllib.request.Request(url, headers=headers, method="GET")
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                # Server yang tidak mendukung Range menjawab 200 + isi penuh
-                # — dalam hal itu mulai dari awal, bukan append.
+                # A server that does not support Range answers 200 +
+                # full content — in that case start over, not append.
                 if resp.status == 200 and downloaded > 0:
                     downloaded = 0
                     mode = "wb"
-                # Verifikasi panjang: Content-Length adalah janji server.
-                # Bila koneksi putus diam-diam (proxy menutup tanpa error),
-                # read() bisa mengembalikan b"" lebih awal dan file
-                # terpotong lolos tanpa exception — karena itu bandingkan
-                # jumlah byte yang diterima dengan yang dijanjikan.
+                # Length check: Content-Length is the server's promise.
+                # When a connection drops silently (proxy closes without
+                # an error), read() can return b"" early and a truncated
+                # file slips through without an exception — so compare
+                # the bytes received against the promised amount.
                 start_offset = downloaded
                 length = resp.getheader("Content-Length")
                 try:
@@ -125,25 +127,25 @@ def download_binary(url, path, retries=5, timeout=60):
                 if (expected_total is not None
                         and downloaded != expected_total):
                     raise OSError(
-                        "download terpotong: %d/%d byte diterima untuk %s"
+                        "download truncated: %d/%d bytes received for %s"
                         % (downloaded, expected_total, url))
-                # Validasi isi: zip yang terpotong lolos dari tes panjang
-                # bila server tidak mengirim Content-Length (chunked) —
-                # is_zipfile memeriksa end-of-central-directory, jadi
-                # file terpotong gagal di sini dan dicoba lagi.
+                # Content check: a truncated zip passes the length
+                # test when the server sends no Content-Length (chunked)
+                # — is_zipfile checks the end-of-central-directory, so
+                # a truncated file fails here and is retried.
                 if not zipfile.is_zipfile(path):
                     raise OSError(
-                        "download bukan zip valid (kemungkinan terpotong): "
+                        "download is not a valid zip (possibly truncated): "
                         "%s" % url)
             return path
         except urllib.error.HTTPError as exc:
-            # 416 = Range di luar ukuran file -> file sebenarnya sudah lengkap.
+            # 416 = Range beyond the file size -> the file is actually complete.
             if exc.code == 416 and os.path.exists(path):
                 if zipfile.is_zipfile(path):
                     return path
-                # File rusak tapi server bilang sudah lengkap: hapus dan
-                # unduh ulang dari awal (resume tidak bisa memperbaiki
-                # file yang rusak di tengah).
+                # File is corrupt but the server says it is complete:
+                # delete it and re-download from scratch (resume cannot
+                # fix a file that is corrupt in the middle).
                 try:
                     os.remove(path)
                 except OSError:
@@ -151,32 +153,32 @@ def download_binary(url, path, retries=5, timeout=60):
                 downloaded = 0
                 if attempt >= retries:
                     raise OSError(
-                        "download_binary gagal: file rusak dan server "
-                        "mengembalikan 416 untuk %s" % url)
+                        "download_binary failed: corrupt file and server "
+                        "returned 416 for %s" % url)
                 continue
             raise OSError(
-                "download_binary gagal: HTTP %s untuk %s"
+                "download_binary failed: HTTP %s for %s"
                 % (exc.code, url))
         except (urllib.error.URLError, ConnectionError, OSError,
                 http.client.IncompleteRead,
                 http.client.HTTPException) as exc:
-            # IncompleteRead BUKAN subclass URLError (verifikasi:
-            # issubclass(IncompleteRead, URLError) == False) — karena itu
-            # ditangkap eksplisit di sini. Simpan progres dan coba lagi
-            # (resume) pada percobaan berikutnya.
+            # IncompleteRead is NOT a URLError subclass (verified:
+            # issubclass(IncompleteRead, URLError) == False) — so it is
+            # caught explicitly here. Save progress and retry (resume)
+            # on the next attempt.
             try:
                 downloaded = os.path.getsize(path)
             except OSError:
                 downloaded = 0
             if attempt >= retries:
                 raise OSError(
-                    "download_binary gagal setelah %d percobaan (%s): %s"
+                    "download_binary failed after %d attempts (%s): %s"
                     % (retries, url, exc))
     return path
 
 
 def sha256_file(path):
-    """Hitung SHA-256 sebuah file (baca per chunk, hemat memori)."""
+    """Compute the SHA-256 of a file (read per chunk, memory-light)."""
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(65536), b""):
@@ -185,7 +187,7 @@ def sha256_file(path):
 
 
 # ---------------------------------------------------------------------------
-# Warna output (spec #8) + disk-space guard (spec #8)
+# Output colors (spec #8) + disk-space guard (spec #8)
 # ---------------------------------------------------------------------------
 
 _COLORS = {
@@ -195,9 +197,10 @@ _COLORS = {
 
 
 def colors_enabled():
-    """True bila warna ANSI boleh dipakai: stdout tty + NO_COLOR tidak diset
-    + TERM bukan 'dumb'. Di Termux, warna membuat output jauh lebih mudah
-    dibaca; saat output di-pipe ke file, warna dimatikan otomatis."""
+    """True when ANSI colors may be used: stdout is a tty + NO_COLOR
+    is unset + TERM is not 'dumb'. On a color-capable terminal, colors
+    make output much easier to read; when output is piped to a file, colors turn off
+    automatically."""
     import os
     import sys
     if os.environ.get("NO_COLOR"):
@@ -211,7 +214,7 @@ def colors_enabled():
 
 
 def color_text(text, *styles):
-    """Bungkus teks dengan kode ANSI (tanpa efek bila warna mati)."""
+    """Wrap text with ANSI codes (no effect when colors are off)."""
     if not styles or not colors_enabled():
         return text
     codes = ";".join(_COLORS.get(s, "") for s in styles if s in _COLORS)
@@ -221,14 +224,14 @@ def color_text(text, *styles):
 
 
 def check_disk_space(path, min_free_mb=200, hard_min_mb=50):
-    """Disk-space guard sebelum unduh/ekstrak (spec #8).
+    """Disk-space guard before download/extract (spec #8).
 
-    Mengembalikan (ok, free_mb, message_key_or_None):
+    Returns (ok, free_mb, message_key_or_None):
     - free >= min_free_mb -> (True, free, None)
     - hard_min_mb <= free < min_free_mb -> (True, free, "disk_low_warn")
     - free < hard_min_mb -> (False, free, "disk_low_stop")
-    Path yang tidak ada / tidak bisa dicek -> (True, -1, None) supaya
-    audit tidak mati hanya karena guard-nya sendiri gagal.
+    A path that does not exist / cannot be checked -> (True, -1, None)
+    so the audit does not die just because the guard itself failed.
     """
     import shutil
     try:
@@ -244,12 +247,13 @@ def check_disk_space(path, min_free_mb=200, hard_min_mb=50):
 
 
 def log_step(log_path, text, quiet=False):
-    """Tulis "[HH:MM:SS] text" ke progress.log (append) + print ke stdout.
+    """Write "[HH:MM:SS] text" to progress.log (append) + print to stdout.
 
-    Dipakai cli.py di tiap pergantian tahap, supaya Arief bisa mengikuti
-    jalannya audit secara live dari log maupun terminal.
-    Bila quiet=True (flag --quiet), tulis ke file saja tanpa print —
-    untuk scripting. Isi log tetap verbose (simple English).
+    Used by cli.py at every stage change, so the user can follow the
+    audit live from the log or the terminal.
+    When quiet=True (the --quiet flag), write to the file only, without
+    printing — for scripting. Log content stays verbose (simple
+    English).
     """
     line = "[%s] %s" % (datetime.now().strftime("%H:%M:%S"), text)
     if not quiet:
@@ -258,7 +262,7 @@ def log_step(log_path, text, quiet=False):
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
     except OSError as exc:
-        # Log gagal ditulis bukan alasan menggagalkan audit — cukup tampilkan.
+        # A log that fails to write is no reason to fail the audit — just show it.
         if not quiet:
-            print("[log] tidak bisa menulis %s: %s" % (log_path, exc),
+            print("[log] cannot write %s: %s" % (log_path, exc),
                   flush=True)

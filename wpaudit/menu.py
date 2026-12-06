@@ -591,7 +591,7 @@ def _prompt_yes_no(text, default=False):
         return None
     if not answer:
         return default
-    return answer.strip().lower() in ("y", "yes", "ya")
+    return answer.strip().lower() in ("y", "yes")
 
 
 # ---------------------------------------------------------------------------
@@ -963,7 +963,7 @@ def help_screen():
         "  wp-audit                       Open this interactive menu",
         "  wp-audit <slug>                Audit a plugin",
         "  wp-audit theme <slug>          Audit a theme",
-        "  wp-audit hunt                  Build a SEPI shortlist",
+        "  wp-audit hunt                  Build a COLD shortlist",
         "  wp-audit queue plan|run ...    Audit many targets",
         "  wp-audit lab up|status|doctor  Manage the local lab",
         "  wp-audit doctor                CLI self-test (headless)",

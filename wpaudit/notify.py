@@ -1,29 +1,29 @@
-"""wp-audit — notifikasi (Telegram UTAMA, Termux fallback).
+"""wp-audit — notification (Telegram primary, system-notification fallback).
 
-Dipakai koordinator saat sebuah finding Medium+ sudah lab-confirmed:
-getar + notifikasi di HP supaya Arief langsung tahu tanpa menatap log.
+Used by the coordinator when a Medium+ finding is already lab-confirmed:
+vibration + notification on the device so the user knows directly without watching the log.
 
-Jalur utama: bot Telegram (wpaudit/telegram.py). Runtime utama sekarang
-Ubuntu via proot-distro di HP Arief, dan `termux-notification` dari
-proot TIDAK ANDAL — jadi termux-notification hanya BEST-EFFORT
-fallback bila Telegram tidak terkonfigurasi / gagal kirim.
+Main path: the Telegram bot (wpaudit/telegram.py). System notifications
+from a container/proot session are unreliable — so the system-notification
+command is only a BEST-EFFORT fallback if Telegram is not configured /
+sending fails.
 
-- `notify_available()` — cek apakah `termux-notification` ada di PATH.
-- `notify_finding(title, body)` — kirim notifikasi Termux + getar 500ms
-  bila termux-api tersedia; bila tidak ada, diam-diam return False.
+- `notify_available()` — check whether `termux-notification` exists in PATH.
+- `notify_finding(title, body)` — send a system notification + vibration 500ms
+  if termux-api available; if absent, silently return False.
 - `notify_confirmed_finding(slug, version, finding, finding_dir,
-  log_excerpt=None)` — Telegram dulu, fallback Termux; return
+  log_excerpt=None)` — Telegram first, fallback system notification; return
   "telegram" | "termux" | None.
-- `notify_queue_done(rows)` — ringkasan antrean; Telegram dulu,
-  fallback Termux; return "telegram" | "termux" | None.
-- `cmd_notify(args)` — handler perintah CLI `notify` (test manual).
+- `notify_queue_done(rows)` — queue summary; Telegram first,
+  fallback system notification; return "telegram" | "termux" | None.
+- `cmd_notify(args)` — handler command CLI `notify` (test manual).
 
-Prinsip: fungsi ini TIDAK PERNAH crash dan TIDAK PERNAH print error
-keras. Di VM (tanpa termux-api dan tanpa config Telegram) ia hanya
-return False/None — audit tetap jalan. Notifikasi itu pelengkap,
-bukan bagian kritis pipeline.
+Principle: function this NEVER crashes and NEVER prints an error
+hard. Without termux-api and without Telegram config it only
+return False/None — audit still running. Notification that supplement,
+not part critical pipeline.
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia.
+Python 3.8+ stdlib only. Comments in English.
 """
 
 import shutil
@@ -31,25 +31,25 @@ import subprocess
 
 
 def notify_available():
-    """True bila `termux-notification` ada di PATH (termux-api terpasang)."""
+    """True if `termux-notification` exists in PATH (termux-api installed)."""
     return shutil.which("termux-notification") is not None
 
 
 def _vibrate_available():
-    """True bila `termux-vibrate` ada di PATH."""
+    """True if `termux-vibrate` exists in PATH."""
     return shutil.which("termux-vibrate") is not None
 
 
 def notify_finding(title, body):
-    """Kirim notifikasi Termux + getar bila termux-api tersedia.
+    """Send a system notification + vibration if termux-api is available.
 
-    - Menjalankan `termux-notification --title <title> --content <body>`
-      lalu `termux-vibrate -d 500` bila `termux-vibrate` ada.
-    - Mengembalikan True bila notifikasi berhasil dikirim, False bila
-      termux-api tidak ada atau pengiriman gagal.
-    - TIDAK PERNAH raise: semua error ditelan diam-diam (return False).
-      Alasan: notifikasi hanya pelengkap; kegagalannya tidak boleh
-      menggagalkan audit atau membanjiri log dengan error.
+    - Runs `termux-notification --title <title> --content <body>`
+      then `termux-vibrate -d 500` if `termux-vibrate` exists.
+    - Return True if the notification was successfully sent, False if
+      termux-api is not present or delivery failed.
+    - NEVER raises: all error swallowed silently (return False).
+      Reason: notification is only a supplement; its failure must not
+      fail the audit or flood the log with errors.
     """
     if not notify_available():
         return False
@@ -62,7 +62,7 @@ def notify_finding(title, body):
             return False
     except Exception:
         return False
-    # Getar 500ms — opsional, kegagalannya tidak membatalkan notifikasi.
+    # Vibration 500ms — optional, its failure not cancel notification.
     if _vibrate_available():
         try:
             subprocess.run(["termux-vibrate", "-d", "500"],
@@ -73,22 +73,22 @@ def notify_finding(title, body):
 
 
 def cmd_notify(args):
-    """Handler perintah CLI `notify` (untuk test manual + wiring).
+    """Handler command CLI `notify` (for test manual + wiring).
 
-    `args` adalah namespace argparse dengan atribut `title` dan `body`,
-    plus opsional `telegram` (bool). Bila `args.telegram` True, tes
-    Telegram via telegram.cmd_telegram (action "test"); bila False /
-    absen, perilaku lama (tes termux).
-    Mencetak hasil singkat, mengembalikan kode keluar (0 = terkirim,
-    1 = tidak tersedia / gagal).
+    `args` is namespace argparse with attribute `title` and `body`,
+    plus optional `telegram` (bool). If `args.telegram` is True, test
+    Telegram via telegram.cmd_telegram (action "test"); if False /
+    absent, the old behavior (test system notification).
+    Print a short result, return the exit code (0 = sent,
+    1 = not available / failed).
     """
-    # Tes Telegram bila diminta — import lazy supaya notify.py tetap
-    # bisa diimpor bila telegram.py belum ada.
+    # Test Telegram if requested — lazy import so that notify.py can still
+    # be imported if telegram.py is not yet present.
     if getattr(args, "telegram", False):
         try:
             from . import telegram as telegram_mod
         except Exception:
-            print("notify: modul telegram tidak tersedia")
+            print("notify: telegram module not available")
             return 1
         import argparse as _argparse
         test_args = _argparse.Namespace(action="test")
@@ -96,24 +96,24 @@ def cmd_notify(args):
     title = getattr(args, "title", None) or "wp-audit"
     body = getattr(args, "body", None) or ""
     if notify_finding(title, body):
-        print("notify: terkirim — %s" % title)
+        print("notify: sent — %s" % title)
         return 0
-    print("notify: termux-api tidak tersedia (bukan Termux?) — dilewati")
+    print("notify: system-notification command not available — skipped")
     return 1
 
 
 def notify_confirmed_finding(slug, version, finding, finding_dir,
                              log_excerpt=None):
-    """Kirim notifikasi finding Medium+ lab-confirmed.
+    """Send a notification for a Medium+ lab-confirmed finding.
 
-    Coba Telegram dulu (telegram.notify_finding); bila gagal atau tidak
-    terkonfigurasi, fallback ke termux notify_finding(title, body)
-    dengan title "wp-audit: <slug>" dan body
-    "<level> CVSS <skor> — <judul>".
+    Try Telegram first (telegram.notify_finding); if it fails or is not
+    configured, fallback to the system-notification notify_finding(title, body)
+    with title "wp-audit: <slug>" and body
+    "<level> CVSS <score> — <title>".
 
-    Mengembalikan "telegram" bila terkirim via Telegram, "termux" bila
-    terkirim via Termux, None bila keduanya gagal/tidak tersedia.
-    TIDAK PERNAH raise.
+    Return "telegram" if sent via Telegram, "termux" if
+    sent via the system notification, None if both failed/not available.
+    NEVER raises.
     """
     try:
         from . import telegram as telegram_mod
@@ -127,8 +127,8 @@ def notify_confirmed_finding(slug, version, finding, finding_dir,
                 return "telegram"
         except Exception:
             pass
-    # Fallback best-effort: Termux (tidak andal dari proot, tapi gratis
-    # dicoba bila tersedia).
+    # Fallback best-effort: system notification (not reliable from proot,
+    # but tried if available).
     try:
         level = "?"
         score = finding.get("cvss_score") if isinstance(finding, dict) else None
@@ -162,14 +162,14 @@ def notify_confirmed_finding(slug, version, finding, finding_dir,
 
 
 def notify_queue_done(rows):
-    """Kirim ringkasan selesai antrean audit.
+    """Send the audit queue completion summary.
 
-    Telegram dulu (telegram.notify_queue_summary); bila gagal/tidak
-    terkonfigurasi, fallback ke termux dengan ringkasan satu baris.
+    Telegram first (telegram.notify_queue_summary); if it fails/not
+    configured, fallback to the system notification with a one-line summary.
 
     `rows` = list dict {slug, version, verdict,
     findings_by_level: {low: n, medium: n, ...}}.
-    Mengembalikan "telegram" | "termux" | None. TIDAK PERNAH raise.
+    Return "telegram" | "termux" | None. NEVER raises.
     """
     try:
         from . import telegram as telegram_mod
@@ -195,10 +195,10 @@ def notify_queue_done(rows):
                 except (TypeError, ValueError):
                     continue
         summary = ", ".join("%s: %d" % (level, totals[level])
-                            for level in sorted(totals)) or "tanpa temuan"
-        body = "Antrean selesai: %d target, %d clean, %s" % (
+                            for level in sorted(totals)) or "without finding"
+        body = "Queue finished: %d target, %d clean, %s" % (
             len(rows), clean, summary)
-        if notify_finding("wp-audit: antrean selesai", body):
+        if notify_finding("wp-audit: queue finished", body):
             return "termux"
     except Exception:
         pass
@@ -206,46 +206,46 @@ def notify_queue_done(rows):
 
 
 # ---------------------------------------------------------------------------
-# Snippet wiring argparse untuk koordinator (cli.py)
+# Snippet wiring argparse for coordinator (cli.py)
 # ---------------------------------------------------------------------------
-# 1) Di _split_command() (cli.py), tambah "notify" ke token perintah:
+# 1) In _split_command() (cli.py), add "notify" to the command token:
 #        if tok in ("lab", "theme", "notify"):
-#    supaya `wp-audit notify --title ... --body ...` tidak ditelan
-#    sebagai slug plugin.
+#    so that `wp-audit notify --title ... --body ...` not swallowed
+#    as slug plugin.
 #
-# 2) Di main(), setelah blok `if command == "lab":`, tambah:
+# 2) In main(), after the `if command == "lab":` block, add:
 #
 #        if command == "notify":
 #            from . import notify as notify_mod
 #            parser = argparse.ArgumentParser(
 #                prog="wp-audit notify",
-#                description="Kirim notifikasi (test manual).")
+#                description="Send a notification (manual test).")
 #            parser.add_argument("--title", default="wp-audit",
-#                                help="judul notifikasi (Termux)")
+#                                help="notification title")
 #            parser.add_argument("--body", default="",
-#                                help="isi notifikasi (Termux)")
+#                                help="notification contents")
 #            parser.add_argument("--telegram", action="store_true",
-#                                help="tes Telegram, bukan Termux")
+#                                help="test Telegram, not the system notification")
 #            notify_opts = parser.parse_args(rest)
 #            return notify_mod.cmd_notify(notify_opts)
 #
-# 2b) Perintah `wp-audit telegram test` (handler telegram.cmd_telegram):
+# 2b) Command `wp-audit telegram test` (handler telegram.cmd_telegram):
 #
 #        if command == "telegram":
 #            from . import telegram as telegram_mod
 #            parser = argparse.ArgumentParser(
 #                prog="wp-audit telegram",
-#                description="Notifikasi Telegram (test manual).")
+#                description="Notification Telegram (test manual).")
 #            parser.add_argument("action", choices=["test"], default="test",
 #                                nargs="?")
 #            tg_opts = parser.parse_args(rest)
 #            return telegram_mod.cmd_telegram(tg_opts)
-#    ("telegram" juga perlu ditambah ke token perintah di
-#    _split_command() bersama "notify".)
+#    ("telegram" also need plus to token command in
+#    _split_command() together "notify".)
 #
-# 3) Pemakaian dari koordinator saat finding Medium+ lab-confirmed
-#    (di run_full_audit, setelah verdict menemukan keputusan
-#    SUBMIT-CANDIDATE dengan cvss >= 6.5):
+# 3) Usage from coordinator when finding Medium+ lab-confirmed
+#    (in run_full_audit, after verdict find decision
+#    SUBMIT-CANDIDATE with cvss >= 6.5):
 #
 #        from . import notify as notify_mod
 #        channel = notify_mod.notify_confirmed_finding(
@@ -253,7 +253,7 @@ def notify_queue_done(rows):
 #            log_excerpt=log_tail)
 #        # channel: "telegram" | "termux" | None
 #
-#    Ringkasan selesai antrean (di akhir queue):
+#    Queue completion summary (in end queue):
 #
 #        channel = notify_mod.notify_queue_done(rows)
 #        # rows = [{"slug": ..., "version": ..., "verdict": ...,
@@ -262,9 +262,9 @@ def notify_queue_done(rows):
 
 if __name__ == "__main__":
     import sys
-    # Tes cepat manual: python3 -m wpaudit.notify "Judul" "Isi"
+    # Test fast manual: python3 -m wpaudit.notify "Title" "Contents"
     title = sys.argv[1] if len(sys.argv) > 1 else "wp-audit"
-    body = sys.argv[2] if len(sys.argv) > 2 else "test notifikasi"
+    body = sys.argv[2] if len(sys.argv) > 2 else "test notification"
     ok = notify_finding(title, body)
     print("notify_finding -> %s (termux-api: %s)"
-          % (ok, "ada" if notify_available() else "tidak ada"))
+          % (ok, "exists" if notify_available() else "not present"))

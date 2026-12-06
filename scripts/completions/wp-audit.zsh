@@ -1,44 +1,44 @@
 #compdef wp-audit
 # wp-audit — zsh completion
-# Pasang: cp scripts/completions/wp-audit.zsh ~/.zsh/completions/_wp-audit
-#   lalu tambahkan ~/.zsh/completions ke $fpath dan jalankan `compinit`.
-#   (atau: source scripts/completions/wp-audit.zsh)
+# Install: cp scripts/completions/wp-audit.zsh ~/.zsh/completions/_wp-audit
+#   then add ~/.zsh/completions to $fpath and run `compinit`.
+#   (or: source scripts/completions/wp-audit.zsh)
 
 _wp_audit_commands=(
-  'lab:lab WordPress lokal (up/status/doctor/snapshot/restore)'
-  'theme:audit tema'
-  'diff:patch-diff dua versi'
+  'lab:local WordPress lab (up/status/doctor/snapshot/restore)'
+  'theme:audit a theme'
+  'diff:patch-diff of two versions'
   'cvss:CVSS builder'
-  'retest:uji ulang probe audit lama'
-  'cve-retest:verifikasi perbaikan CVE historis'
-  'ledger:temuan yang diparkir'
-  'hunt:bangun shortlist SEPI per kategori'
-  'stats:scoreboard pribadi'
-  'disclose:draf disclosure vendor'
-  'watch:watchlist versi (v1.1)'
-  'updatedb:refresh data CVE/patched'
-  'hackerone:mode HackerOne + trial-report tracker'
-  'queue:antrean audit satu-per-satu'
-  'wpcore:cek versi WP lab'
-  'list:riwayat audit'
-  'history:audit lama satu plugin'
-  'resume:lanjutkan audit terputus'
-  'notify:uji notifikasi'
-  'stage3:jalankan Stage 3 saja'
-  'telegram:uji notifikasi Telegram'
-  'config:tampilkan/buat config tool'
-  'selftest:cek instalasi end-to-end'
-  'portfolio:export portfolio temuan'
-  'replay:jalankan ulang PoC dari folder finding'
-  'learn:mode belajar (v1.1)'
-  'compare:bandingkan dua target (v1.1)'
-  'settings:fokus severity (menu/show/reset/set)'
+  'retest:re-run old audit probes'
+  'cve-retest:verify historical CVE fixes'
+  'ledger:parked findings'
+  'hunt:build a COLD shortlist per category'
+  'stats:personal scoreboard'
+  'disclose:vendor disclosure draft'
+  'watch:version watchlist (v1.1)'
+  'updatedb:refresh CVE/patched data'
+  'hackerone:HackerOne mode + trial-report tracker'
+  'queue:audit queue, one at a time'
+  'wpcore:check the lab WP version'
+  'list:audit history'
+  'history:old audits of one plugin'
+  'resume:continue an interrupted audit'
+  'notify:test notifications'
+  'stage3:run Stage 3 only'
+  'telegram:test Telegram notifications'
+  'config:show/create the tool config'
+  'selftest:check the installation end to end'
+  'portfolio:export the findings portfolio'
+  'replay:re-run a PoC from a finding folder'
+  'learn:learning mode (v1.1)'
+  'compare:compare two targets (v1.1)'
+  'settings:severity focus (menu/show/reset/set)'
   'init:first-run wizard'
   'update:git pull + refresh data'
-  'completions:cetak file completion bash/zsh'
-  'clean:hapus artefak audit lama'
-  'backup:tarball state + config + indeks'
-  'watchlist:kandidat lemah untuk re-test'
+  'completions:print the bash/zsh completion file'
+  'clean:delete old audit artifacts'
+  'backup:tarball of state + config + index'
+  'watchlist:weak candidates for re-test'
 )
 
 _wp_audit() {
@@ -52,14 +52,14 @@ _wp_audit() {
     hunt)
       _arguments \
         '--category[installs band]:category:(low medium high critical)' \
-        '--count[jumlah target]:count:' \
-        '--kind[plugin atau tema]:kind:(plugin theme)' \
-        '--severity[override fokus]:severity:(low medium high critical zero-day low+ medium+ high+ critical+ all none)' \
-        '--no-queue[shortlist saja, jangan antrekan]' \
-        '--hunt-dir[direktori state hunt]:dir:_files -/' \
+        '--count[number of targets]:count:' \
+        '--kind[plugin or theme]:kind:(plugin theme)' \
+        '--severity[severity focus override]:severity:(low medium high critical zero-day low+ medium+ high+ critical+ all none)' \
+        '--no-queue[shortlist only, do not queue]' \
+        '--hunt-dir[hunt state directory]:dir:_files -/' \
         '--seeds[seed file]:file:_files' \
-        '--slugs[seed slug dipisah koma]:slugs:' \
-        '--out[file shortlist]:file:_files' \
+        '--slugs[comma-separated seed slugs]:slugs:' \
+        '--out[shortlist file]:file:_files' \
         '1:subcommand:(status mark)'
       ;;
     settings)
@@ -79,17 +79,17 @@ _wp_audit() {
       ;;
     *)
       _arguments \
-        '--static-only[tanpa fase dinamis]' \
-        '--dry-run[rencana saja]' \
-        '--quiet[log ke file saja]' \
-        '--keep-zip[jangan hapus zip]' \
-        '--allow-remote-lab[izinkan lab non-localhost]' \
-        '--severity[override fokus]:severity:(low medium high critical zero-day low+ medium+ high+ critical+ all none)' \
-        '--lang[bahasa verbose]:lang:(id en)' \
-        '--no-color[matikan warna ANSI]' \
-        '--lab-url[URL lab]:url:' \
-        '--out[direktori audit]:dir:_files -/' \
-        '--recheck[cek ulang audit]:slug:'
+        '--static-only[no dynamic phase]' \
+        '--dry-run[plan only]' \
+        '--quiet[log to file only]' \
+        '--keep-zip[do not delete the zip]' \
+        '--allow-remote-lab[allow a non-localhost lab]' \
+        '--severity[severity focus override]:severity:(low medium high critical zero-day low+ medium+ high+ critical+ all none)' \
+        '--lang[verbose language]:lang:(id en)' \
+        '--no-color[disable ANSI colors]' \
+        '--lab-url[lab URL]:url:' \
+        '--out[audit directory]:dir:_files -/' \
+        '--recheck[re-check an audit]:slug:'
       ;;
   esac
 }

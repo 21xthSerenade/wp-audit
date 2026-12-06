@@ -1,16 +1,16 @@
-"""wp-audit — parser ledger.md (P1).
+"""wp-audit — ledger.md parser (P1).
 
-Ledger adalah sumber kebenaran temuan yang diparkir
-(~/workspace/patchstack/ledger.md): tiap entri bernomor, diawali heading
-"## N. <Judul> — PARKED/SKIPPED/...". Modul ini HANYA membaca — tidak
-pernah menulis ledger (penambahan entri tetap manual / atas persetujuan
-Arief, lewat render_ledger_entry di report.py).
+The ledger is the source of truth for parked findings
+(~/workspace/patchstack/ledger.md): each entry is numbered, starting with
+the heading "## N. <Title> — PARKED/SKIPPED/...". This module ONLY reads —
+it never writes the ledger (adding entries stays manual / with the user's
+approval, via render_ledger_entry in report.py).
 
-Format yang diparse (sesuai ledger.md nyata):
-- Heading entri: "## 7. Duplicate Post 4.7 — ... — PARKED (...)"
-- Severity: baris "- **Severity:** CVSS 3.1 Low ..." (bila ada) atau
-  "CVSS ~3.1 Low" di badan entri.
-- Status: kata PARKED / SKIPPED / SUBMITTED / DISCLOSED di heading.
+Parsed format (matching the real ledger.md):
+- Entry heading: "## 7. Duplicate Post 4.7 — ... — PARKED (...)"
+- Severity: the "- **Severity:** CVSS 3.1 Low ..." line (when present) or
+  "CVSS ~3.1 Low" in the entry body.
+- Status: the word PARKED / SKIPPED / SUBMITTED / DISCLOSED in the heading.
 """
 
 import os
@@ -19,17 +19,17 @@ import re
 __all__ = ["default_ledger_path", "list_entries", "show_entry",
            "count_by_status", "cmd_ledger"]
 
-# Lokasi ledger Arief (di luar repo wp-audit — milik hunt, bukan tool).
+# The user's ledger location (outside the wp-audit repo — belongs to the hunt, not the tool).
 DEFAULT_LEDGER = os.path.expanduser(
     "~/workspace/patchstack/ledger.md")
 
-# Heading entri: "## 7. Duplicate Post 4.7 — ... — PARKED (lab-CONFIRMED...)"
+# Entry heading: "## 7. Duplicate Post 4.7 — ... — PARKED (lab-CONFIRMED...)"
 _ENTRY_RE = re.compile(
     r"^##\s+(\d+)\.\s+(.+?)\s*$", re.MULTILINE)
-# Status di ujung judul heading, mis. "— PARKED (static-only)".
+# Status at the end of the heading title, e.g. "— PARKED (static-only)".
 _STATUS_RE = re.compile(
     r"\b(PARKED|SKIPPED|SUBMITTED|DISCLOSED|CLOSED)\b", re.IGNORECASE)
-# Severity dari baris "**Severity:** ..." atau "CVSS x.y ..." di badan.
+# Severity from the "**Severity:** ..." line or "CVSS x.y ..." in the body.
 _SEVERITY_LINE_RE = re.compile(
     r"\*\*Severity:\*\*\s*(.+)", re.IGNORECASE)
 _CVSS_RE = re.compile(
@@ -39,21 +39,21 @@ _CVSS_RE = re.compile(
 
 
 def default_ledger_path():
-    """Path ledger default bila file-nya ada, else None.
+    """Default ledger path when the file exists, else None.
 
-    Pemanggil wajib meminta --ledger PATH bila ini None.
+    The caller must require --ledger PATH when this is None.
     """
     return DEFAULT_LEDGER if os.path.isfile(DEFAULT_LEDGER) else None
 
 
 def _read_ledger(ledger_path):
-    """Baca isi ledger; raise FileNotFoundError bila tidak ada."""
+    """Read the ledger contents; raise FileNotFoundError when missing."""
     with open(ledger_path, "r", encoding="utf-8") as fh:
         return fh.read()
 
 
 def _split_entries(text):
-    """Bagi teks ledger menjadi (id:int, judul:str, badan:str) per entri."""
+    """Split ledger text into (id:int, title:str, body:str) per entry."""
     matches = list(_ENTRY_RE.finditer(text))
     entries = []
     for i, match in enumerate(matches):
@@ -65,11 +65,11 @@ def _split_entries(text):
 
 
 def _entry_severity(title, body):
-    """Tebak severity entri: baris Severity dulu, lalu pola CVSS."""
+    """Guess an entry severity: the Severity line first, then CVSS patterns."""
     m = _SEVERITY_LINE_RE.search(body)
     if m:
-        # Baris Severity bisa panjang ("Strict CVSS 3.1 **4.3 Low** ...
-        # — below threshold ...") — ambil ringkasnya saja (skor + level).
+        # A Severity line can be long ("Strict CVSS 3.1 **4.3 Low** ...
+        # — below threshold ...") — take just the summary (score + level).
         cvss = _CVSS_RE.search(m.group(1))
         if cvss:
             level = cvss.group(2)
@@ -81,31 +81,31 @@ def _entry_severity(title, body):
         level = m.group(2)
         return "CVSS %s%s" % (m.group(1),
                               (" " + level) if level else "")
-    return "tidak dicatat"
+    return "not recorded"
 
 
 def _entry_status(title):
-    """Status dari heading (PARKED/SKIPPED/...), default PARKED."""
+    """Status from the heading (PARKED/SKIPPED/...), default PARKED."""
     m = _STATUS_RE.search(title)
     return m.group(1).upper() if m else "PARKED"
 
 
 def list_entries(ledger_path):
-    """Daftar ringkas semua entri: [{id, title, severity, status}].
+    """Short list of all entries: [{id, title, severity, status}].
 
-    ``title`` adalah judul heading tanpa status di ujungnya
-    (mis. "Duplicate Post 4.7 — Contributor+ ... via check-changes
-    diff (W1)"). Urutan sesuai nomor entri di file.
+    ``title`` is the heading title without the trailing status
+    (e.g. "Duplicate Post 4.7 — Contributor+ ... via check-changes
+    diff (W1)"). Order follows the entry numbers in the file.
     """
     text = _read_ledger(ledger_path)
     out = []
     for entry_id, title, body in _split_entries(text):
         status = _entry_status(title)
-        # Buang penanda status di ujung judul supaya title bersih.
+        # Drop the trailing status marker so the title is clean.
         clean = _STATUS_RE.sub("", title)
-        # Buang penanda "(...)" yang menempel pada status di ujung judul,
-        # mis. "— PARKED (static-only)" -> judul bersih; "(W1)" di tengah
-        # judul tidak ikut terbuang karena hanya ujung yang dipotong.
+        # Drop a "(...)" marker attached to the trailing status,
+        # e.g. "— PARKED (static-only)" -> clean title; a "(W1)" in the
+        # middle of the title is not dropped because only the end is cut.
         clean = re.sub(r"\s*\([^)]*\)\s*$", "", clean)
         clean = re.sub(r"\s*[—\-]\s*$", "", clean).strip()
         clean = re.sub(r"\s+", " ", clean)
@@ -119,20 +119,20 @@ def list_entries(ledger_path):
 
 
 def show_entry(ledger_path, entry_id):
-    """Teks lengkap satu entri (termasuk heading-nya).
+    """Full text of one entry (including its heading).
 
-    ``entry_id`` int atau str angka. Raise KeyError bila id tidak ada.
+    ``entry_id`` int or numeric str. Raises KeyError when the id does not exist.
     """
     text = _read_ledger(ledger_path)
     for eid, _title, body in _split_entries(text):
         if eid == int(entry_id):
             return body
-    raise KeyError("entri ledger %s tidak ditemukan di %s"
+    raise KeyError("ledger entry %s not found in %s"
                    % (entry_id, ledger_path))
 
 
 def count_by_status(ledger_path):
-    """Hitung entri per status: {"PARKED": n, "SKIPPED": n, ...}."""
+    """Count entries per status: {"PARKED": n, "SKIPPED": n, ...}."""
     counts = {}
     for entry in list_entries(ledger_path):
         status = entry["status"]
@@ -141,7 +141,7 @@ def count_by_status(ledger_path):
 
 
 def _resolve_ledger(args):
-    """Path ledger dari --ledger, else default; None bila tidak ada."""
+    """Ledger path from --ledger, else default; None when missing."""
     path = getattr(args, "ledger", None) or default_ledger_path()
     return path
 
@@ -149,16 +149,16 @@ def _resolve_ledger(args):
 def cmd_ledger(args):
     """Handler CLI `wp-audit ledger` / `ledger show <id>` (return exit code).
 
-    Tanpa id: daftar semua entri (id, status, severity, judul) +
-    ringkasan count_by_status. Dengan id: cetak teks lengkap entri itu.
+    Without an id: list all entries (id, status, severity, title) +
+    a count_by_status summary. With an id: print that entry full text.
     """
     path = _resolve_ledger(args)
     if not path:
-        print("ledger: file ledger tidak ditemukan. Beri --ledger PATH "
+        print("ledger: ledger file not found. Give --ledger PATH "
               "(default: ~/workspace/patchstack/ledger.md).")
         return 2
     if not os.path.isfile(path):
-        print("ledger: %s tidak ditemukan." % path)
+        print("ledger: %s not found." % path)
         return 1
     entry_id = getattr(args, "entry_id", None)
     if entry_id is not None:
@@ -168,15 +168,15 @@ def cmd_ledger(args):
             print("ledger: %s" % exc)
             return 1
         except ValueError:
-            print("ledger: id entri harus angka, bukan %r." % entry_id)
+            print("ledger: entry id must be a number, not %r." % entry_id)
             return 2
         return 0
     try:
         entries = list_entries(path)
     except OSError as exc:
-        print("ledger: tidak bisa membaca %s: %s" % (path, exc))
+        print("ledger: cannot read %s: %s" % (path, exc))
         return 1
-    print("Ledger: %s (%d entri)" % (path, len(entries)))
+    print("Ledger: %s (%d entries)" % (path, len(entries)))
     for entry in entries:
         print("%2d. [%s] %s — %s"
               % (entry["id"], entry["status"], entry["title"],
@@ -187,14 +187,14 @@ def cmd_ledger(args):
 
 
 if __name__ == "__main__":
-    # Demo read-only pada ledger nyata Arief (bila ada).
+    # Read-only demo on the user's real ledger (when present).
     _path = default_ledger_path()
     if _path:
         _entries = list_entries(_path)
-        print("Entri: %d" % len(_entries))
+        print("Entries: %d" % len(_entries))
         for _e in _entries:
             print("%2d. [%s] %s — %s"
                   % (_e["id"], _e["status"], _e["title"], _e["severity"]))
         print("Per status: %s" % count_by_status(_path))
     else:
-        print("Ledger default tidak ditemukan: %s" % DEFAULT_LEDGER)
+        print("Default ledger not found: %s" % DEFAULT_LEDGER)

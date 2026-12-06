@@ -248,7 +248,7 @@ def cmd_vault(args):
 #       try:
 #           from . import vault as vault_mod
 #       except ImportError:
-#           print("vault: modul vault belum tersedia.")
+#           print("vault: vault module not available yet.")
 #           return 2
 #       parser = vault_mod.build_vault_parser()
 #       return vault_mod.cmd_vault(parser.parse_args(rest))

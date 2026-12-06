@@ -1,5 +1,5 @@
 {
-  "_notes": "Matriks attack vector wp-audit. Sumber: skill attack-vector-thinking (pola hipotesis, taksonomi guard + missing condition) dan skill patchstack-bug-bounty bagian 'Matriks attack vector' (A/B/C). probe_ids memakai konvensi 'p-<vector-id>' sebagai ID yang diusulkan untuk probe_library.json (milik subagent dynamic/lab) — perlu diselaraskan saat probe_library.json ditulis. priority: 5 = paling sering menghasilkan temuan Medium+ di hunt Patchstack, 1 = jarang tapi tetap dicek. roles_in_scope: peran penyerang yang masih dalam scope Patchstack standar untuk vector ini (unauthenticated/subscriber/customer; contributor hanya bila plugin terkonfirmasi mVDP). mvdp_only=true: vector hanya diproses Patchstack bila plugin ada di mVDP (mis. price tampering). never_submit=true: vector ini tidak boleh diajukan sendirian ke Patchstack (lihat never_submit_reason); hanya berguna sebagai chain atau catatan audit. Spec update #6 (2026-12-06): +16 vector (P0: nonce-harvest, rest-method-role-matrix, ajax-enumeration, mass-assignment-extra-params; P1: second-order-tracker, race-double-submit, cache-poisoning-unkeyed, ssrf-collaborator, file-csv-injection, file-exif-xss; P2 stub planned: timing-oracle, abilities-mcp, email-session, multisite-tenant-isolation, dom-postmessage-token, business-logic-workflow). Vector P2 punya field 'status': 'planned' dan probe_ids kosong — jujur belum ada probe. Vector baru memakai field 'tier' (P0/P1/P2). probe_ids vector baru memakai id probe nyata di probe_library.json (bukan konvensi p-<vector> lama).",
+  "_notes": "The wp-audit attack-vector matrix. Source: the attack-vector-thinking skill (hypothesis patterns, guard taxonomy + missing condition) and the patchstack-bug-bounty skill's 'Attack vector matrix' section (A/B/C). probe_ids use the 'p-<vector-id>' convention as proposed IDs for probe_library.json (owned by the dynamic/lab subagent) — align them when probe_library.json is written. priority: 5 = most often produces Medium+ findings in the Patchstack hunt, 1 = rare but still checked. roles_in_scope: attacker roles still in standard Patchstack scope for this vector (unauthenticated/subscriber/customer; contributor only if the plugin is confirmed mVDP). mvdp_only=true: the vector is only processed by Patchstack if the plugin is in mVDP (e.g. price tampering). never_submit=true: this vector must not be submitted alone to Patchstack (see never_submit_reason); only useful as a chain or audit note. Spec update #6 (2026-12-06): +16 vectors (P0: nonce-harvest, rest-method-role-matrix, ajax-enumeration, mass-assignment-extra-params; P1: second-order-tracker, race-double-submit, cache-poisoning-unkeyed, ssrf-collaborator, file-csv-injection, file-exif-xss; P2 stub planned: timing-oracle, abilities-mcp, email-session, multisite-tenant-isolation, dom-postmessage-token, business-logic-workflow). P2 vectors have field 'status': 'planned' and empty probe_ids — honestly no probes yet. New vectors use the 'tier' field (P0/P1/P2). New vectors' probe_ids use real probe ids in probe_library.json (not the old p-<vector> convention).",
   "vectors": [
     {
       "bug_classes": [
@@ -7,7 +7,7 @@
         "second-order-xss"
       ],
       "category": "second-order",
-      "description": "Field yang disimpan mentah oleh peran rendah (display_name, judul, meta, komentar) lalu dirender tanpa escape di wp-admin (list table, edit screen, notifikasi admin). Admin yang membuka halaman itu menjadi korban stored XSS.",
+      "description": "A field stored raw by a low role (display_name, title, meta, comment) is then rendered without escaping in wp-admin (list table, edit screen, admin notices). An admin opening that page becomes a stored XSS victim.",
       "grep_hints": [
         "update_user_meta",
         "display_name",
@@ -18,18 +18,18 @@
         "wp_list_table"
       ],
       "guard_taxonomy": [
-        "output guard: esc_html/esc_attr di layar admin",
-        "input guard: sanitize_text_field/wp_kses saat simpan",
-        "authorization guard: field hanya bisa ditulis peran tinggi"
+        "output guard: esc_html/esc_attr on the admin screen",
+        "input guard: sanitize_text_field/wp_kses when storing",
+        "authorization guard: a field can only be written by high roles"
       ],
       "id": "so-admin-render",
       "missing_condition_taxonomy": [
-        "field disimpan mentah tanpa sanitasi tapi dirender tanpa escape di wp-admin",
-        "konteks render (admin list) berbeda dari konteks simpan (form publik) sehingga sanitasi tidak nyambung",
-        "victim action: admin harus membuka halaman list/edit yang menampilkan field tersebut"
+        "a field stored raw without sanitization but rendered without escaping in wp-admin",
+        "the render context (admin list) differs from the store context (public form), so the sanitization does not line up",
+        "victim action: an admin must open the list/edit page showing that field"
       ],
       "mvdp_only": false,
-      "name": "Stored payload dirender di layar admin",
+      "name": "Stored payload rendered on the admin screen",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -49,7 +49,7 @@
         "info-disclosure"
       ],
       "category": "second-order",
-      "description": "Nilai yang disimpan penyerang disisipkan ke template email HTML (notifikasi admin, konfirmasi order, reset) tanpa escape, sehingga terbuka sebagai HTML di klien email korban atau membocorkan data lewat link/gambar.",
+      "description": "An attacker-stored value is inserted into an HTML email template (admin notification, order confirmation, reset) without escaping, so it opens as HTML in the victim's email client or leaks data via a link/image.",
       "grep_hints": [
         "wp_mail",
         "get_bloginfo",
@@ -59,18 +59,18 @@
         "email_template"
       ],
       "guard_taxonomy": [
-        "output guard: template email plain-text atau esc_html di semua variabel",
-        "input guard: sanitasi field sebelum disimpan",
+        "output guard: email template is plain-text or esc_html on all variables",
+        "input guard: fields are sanitized before being stored",
         "configuration guard: email HTML dimatikan secara default"
       ],
       "id": "so-email-xss",
       "missing_condition_taxonomy": [
-        "template email memakai Content-Type text/html dan menyisipkan field mentah",
-        "smartcode/variabel template tidak di-escape",
-        "victim action: admin atau korban harus membuka email notifikasi"
+        "an email template uses Content-Type text/html and inserts raw fields",
+        "a smartcode/template variable is not escaped",
+        "victim action: an admin or victim must open the notification email"
       ],
       "mvdp_only": false,
-      "name": "Stored payload dieksekusi lewat email notifikasi",
+      "name": "Stored payload executed via email notification",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -90,7 +90,7 @@
         "info-disclosure"
       ],
       "category": "second-order",
-      "description": "Nilai tersimpan diekspor mentah ke CSV (formula injection), PDF, atau dikembalikan REST lalu disisipkan ke blok <script> oleh JS frontend tanpa JSON_HEX_TAG, sehingga pecah jadi XSS atau bocor ke pihak lain.",
+      "description": "A stored value is exported raw to CSV (formula injection), PDF, or returned by REST and then inserted into a <script> block by frontend JS without JSON_HEX_TAG, so it breaks out into XSS or leaks to another party.",
       "grep_hints": [
         "fputcsv",
         "export",
@@ -100,18 +100,18 @@
         "download"
       ],
       "guard_taxonomy": [
-        "output guard: sel CSV diawali tab/apostrof bila diawali =,+,-,@",
-        "output guard: JSON_HEX_TAG saat menyisipkan JSON ke <script>",
+        "output guard: a CSV cell is prefixed with a tab/apostrophe when it starts with =,+,-,@",
+        "output guard: JSON_HEX_TAG when inserting JSON into <script>",
         "authorization guard: export/REST butuh capability"
       ],
       "id": "so-export-rest",
       "missing_condition_taxonomy": [
-        "export CSV menulis field mentah yang diawali karakter formula",
-        "REST mengembalikan field mentah yang dimakan JS ke innerHTML/<script>",
-        "export bisa diunduh peran rendah atau anonim tanpa capability check"
+        "a CSV export writes raw fields starting with formula characters",
+        "REST returns a raw field that JS feeds into innerHTML/<script>",
+        "an export can be downloaded by low roles or anonymous users without a capability check"
       ],
       "mvdp_only": false,
-      "name": "Stored payload bocor lewat export CSV/PDF atau REST response",
+      "name": "Stored payload leaked via CSV/PDF export or a REST response",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -130,7 +130,7 @@
         "price-tampering"
       ],
       "category": "business-logic-race",
-      "description": "Total, harga satuan, ongkir, pajak, atau diskon diambil dari parameter request (form/JSON) alih-alih dihitung ulang server-side dari katalog, sehingga penyerang bisa membayar lebih murah.",
+      "description": "Total, unit price, shipping, tax, or discount taken from request parameters (form/JSON) instead of being recalculated server-side from the catalog, so an attacker can pay less.",
       "grep_hints": [
         "$_POST['price']",
         "$_POST['amount']",
@@ -141,17 +141,17 @@
         "discount"
       ],
       "guard_taxonomy": [
-        "business logic: harga/total dihitung ulang server-side dari katalog dan tidak pernah dipercaya dari request",
-        "binding guard: kupon terikat ke order, user, dan masa berlaku"
+        "business logic: price/total is recalculated server-side from the catalog and never trusted from the request",
+        "binding guard: a coupon is bound to the order, user, and expiry"
       ],
       "id": "bl-price-tamper",
       "missing_condition_taxonomy": [
-        "harga atau total diambil langsung dari parameter request",
-        "validasi harga hanya ada di JavaScript client-side",
-        "kupon dicek di langkah awal tapi tidak dicek ulang saat pembayaran"
+        "a price or total taken directly from request parameters",
+        "price validation exists only in client-side JavaScript",
+        "a coupon is checked at the first step but not re-checked at payment"
       ],
       "mvdp_only": true,
-      "name": "Manipulasi harga, jumlah, atau kupon di checkout",
+      "name": "Price, quantity, or coupon manipulation at checkout",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -170,7 +170,7 @@
         "business-logic"
       ],
       "category": "business-logic-race",
-      "description": "Pola check-then-use tanpa lock/atomik: dua request paralel lolos pengecekan yang sama (kupon sekali pakai, stok, kuota unduhan, saldo) sebelum pemakaian pertama tercatat, sehingga manfaat ganda. Catatan pengujian berpasangan: vektor pelengkap race-double-submit mengirim dua request identik bersamaan (pair) untuk klaim/registrasi/kupon.",
+      "description": "Check-then-use pattern without a lock/atomic operation: two parallel requests pass the same check (single-use coupon, stock, download quota, balance) before the first use is recorded, yielding double benefit. Paired-testing note: the complementary race-double-submit vector sends two identical requests together (pair) for a claim/registration/coupon.",
       "grep_hints": [
         "get_option.*coupon",
         "update_option",
@@ -182,16 +182,16 @@
       ],
       "guard_taxonomy": [
         "state guard: decrement atomik / transaksi DB / UNIQUE constraint",
-        "rate guard: single-use consumption dicek-dan-dipakai dalam satu operasi atomik"
+        "rate guard: single-use consumption is checked-and-used in a single atomic operation"
       ],
       "id": "bl-race-double-apply",
       "missing_condition_taxonomy": [
-        "pola check-then-use tanpa lock: cek kupon lalu pakai di dua query terpisah",
-        "tidak ada UNIQUE constraint atau transaksi pada tabel pemakaian",
-        "timing window: request paralel bisa dieksekusi sebelum pemakaian pertama tercatat"
+        "check-then-use pattern without a lock: check the coupon, then use it in two separate queries",
+        "no UNIQUE constraint or transaction on the usage table",
+        "timing window: parallel requests can execute before the first use is recorded"
       ],
       "mvdp_only": false,
-      "name": "Race condition: kupon, kuota, atau saldo dipakai ganda",
+      "name": "Race condition: a coupon, quota, or balance used twice",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -210,7 +210,7 @@
         "auth-bypass"
       ],
       "category": "business-logic-race",
-      "description": "Langkah alur bisa dilompati (parameter step langsung ke langkah akhir), status bisa di-set langsung (pending -> paid, trial -> premium), atau masa berlaku hanya dicek di tampilan bukan di aksi.",
+      "description": "A workflow step can be skipped (step parameter jumps straight to the final step), a status can be set directly (pending -> paid, trial -> premium), or an expiry is only checked in the display, not in the action.",
       "grep_hints": [
         "update_user_meta.*trial",
         "status.*pending",
@@ -220,15 +220,15 @@
         "trial"
       ],
       "guard_taxonomy": [
-        "state guard: transisi hanya diizinkan dari state sebelumnya yang valid",
-        "state guard: expiry dicek di setiap aksi, bukan hanya di tampilan",
+        "state guard: transitions are only allowed from the previous valid state",
+        "state guard: expiry is checked on every action, not just in the display",
         "authorization guard: perubahan status butuh capability"
       ],
       "id": "bl-state-bypass",
       "missing_condition_taxonomy": [
-        "langkah verifikasi/pembayaran bisa dilompati dengan memanggil langkah akhir langsung",
-        "field status bisa ditulis langsung oleh peran rendah via parameter",
-        "masa berlaku trial tidak dicek ulang saat entitlement dipakai"
+        "a verification/payment step can be skipped by calling the final step directly",
+        "a status field can be written directly by a low role via a parameter",
+        "a trial's expiry is not re-checked when the entitlement is used"
       ],
       "mvdp_only": false,
       "name": "Bypass alur multi-step / state machine (trial, masa berlaku)",
@@ -250,7 +250,7 @@
         "idor"
       ],
       "category": "rest-edge-cases",
-      "description": "Endpoint batch (mis. /batch, bulk update/delete) memeriksa izin sekali di level route, tapi tidak memeriksa izin untuk tiap objek di dalam batch, sehingga satu request bisa mengubah objek milik orang lain.",
+      "description": "A batch endpoint (e.g. /batch, bulk update/delete) checks permission once at route level, but does not check permission for each object inside the batch, so one request can change objects owned by others.",
       "grep_hints": [
         "register_rest_route",
         "batch",
@@ -259,17 +259,17 @@
         "foreach.*update"
       ],
       "guard_taxonomy": [
-        "authorization guard: permission_callback memeriksa capability untuk tiap item batch",
-        "ownership guard: tiap objek dicek kepemilikannya sebelum diubah"
+        "authorization guard: permission_callback checks capability for each batch item",
+        "ownership guard: each object's ownership is checked before it is changed"
       ],
       "id": "rest-batch",
       "missing_condition_taxonomy": [
-        "batch route tanpa permission_callback atau callback mengembalikan true",
-        "guard hanya di route utama, bukan per-item di dalam array batch",
-        "satu item milik korban terselip di batch milik penyerang"
+        "batch route without permission_callback, or a callback returning true",
+        "the guard is only on the main route, not per-item inside the batch array",
+        "one victim-owned item slipped into an attacker-owned batch"
       ],
       "mvdp_only": false,
-      "name": "Batch endpoint mengeksekusi banyak operasi tanpa guard per-item",
+      "name": "Batch endpoint executes many operations without a per-item guard",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -288,7 +288,7 @@
         "auth-bypass"
       ],
       "category": "rest-edge-cases",
-      "description": "Handler membaca parameter dari sumber yang berbeda dari yang diasumsikan route-nya (GET vs POST, JSON vs form-data), menerima _method override, atau parameter ganda (array vs string) sehingga guard dilewati.",
+      "description": "A handler reads a parameter from a different source than its route assumes (GET vs POST, JSON vs form-data), accepts a _method override, or duplicate parameters (array vs string), so the guard is bypassed.",
       "grep_hints": [
         "register_rest_route",
         "WP_REST_Request",
@@ -298,14 +298,14 @@
         "_method"
       ],
       "guard_taxonomy": [
-        "input guard: method dicek eksplisit dan parameter diambil dari satu sumber yang konsisten",
-        "input guard: tipe parameter divalidasi (string vs array) sebelum dipakai"
+        "input guard: the method is checked explicitly and parameters come from a single consistent source",
+        "input guard: parameter types are validated (string vs array) before use"
       ],
       "id": "rest-param-pollution",
       "missing_condition_taxonomy": [
-        "handler baca $_GET padahal route didaftarkan POST (atau sebaliknya)",
-        "_method override diterima sehingga POST diperlakukan sebagai GET tanpa nonce",
-        "parameter pollution: nilai array vs string mengubah hasil perbandingan/cek"
+        "the handler reads $_GET even though the route is registered POST (or vice versa)",
+        "_method override accepted, so POST is treated as GET without a nonce",
+        "parameter pollution: array vs string values change the comparison/check result"
       ],
       "mvdp_only": false,
       "name": "Parameter pollution, method override, content-type confusion",
@@ -327,7 +327,7 @@
         "blind-sqli"
       ],
       "category": "rest-edge-cases",
-      "description": "Parameter orderby, search, atau filter dirangkai langsung ke query SQL tanpa allowlist kolom dan tanpa $wpdb->prepare/$wpdb->esc_like, sehingga bisa jadi blind SQL injection lewat sorting atau wildcard LIKE.",
+      "description": "An orderby, search, or filter parameter is concatenated directly into a SQL query without a column allowlist and without $wpdb->prepare/$wpdb->esc_like, so it can become blind SQL injection via sorting or LIKE wildcards.",
       "grep_hints": [
         "orderby",
         "$wpdb->query",
@@ -338,17 +338,17 @@
         "WP_Query.*order"
       ],
       "guard_taxonomy": [
-        "input guard: allowlist kolom sort yang diizinkan",
-        "input guard: $wpdb->prepare + $wpdb->esc_like untuk parameter LIKE/search"
+        "input guard: an allowlist of permitted sort columns",
+        "input guard: $wpdb->prepare + $wpdb->esc_like for LIKE/search parameters"
       ],
       "id": "rest-orderby-like",
       "missing_condition_taxonomy": [
-        "orderby langsung dirangkai ke query tanpa allowlist",
-        "LIKE tanpa esc_like sehingga wildcard % dan _ bisa dieksploitasi",
-        "search parameter diteruskan ke query mentah tanpa prepare"
+        "orderby is concatenated directly into the query without an allowlist",
+        "LIKE without esc_like, so the % and _ wildcards can be exploited",
+        "a search parameter is passed to a raw query without prepare"
       ],
       "mvdp_only": false,
-      "name": "Injeksi ORDER BY / LIKE di parameter REST (blind SQLi)",
+      "name": "ORDER BY / LIKE injection in a REST parameter (blind SQLi)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -367,7 +367,7 @@
         "deserialization"
       ],
       "category": "file-handling",
-      "description": "File Phar yang diunggah (atau path-nya) diteruskan ke fungsi filesystem (file_exists, filesize, getimagesize, file_get_contents) sehingga metadata Phar di-unserialize dan gadget chain bisa dieksekusi. Varian dalam: path upload yang diteruskan ke file_exists/filesize/getimagesize/file_get_contents memicu unserialize metadata Phar; pola statis ada di data/patterns.json (sink-phar-scheme, sink-file-op-var).",
+      "description": "An uploaded Phar file (or its path) is passed to a filesystem function (file_exists, filesize, getimagesize, file_get_contents), so Phar metadata is unserialized and a gadget chain can be executed. Inner variants: an upload path passed to file_exists/filesize/getimagesize/file_get_contents triggers Phar metadata unserialization; static pattern in data/patterns.json (sink-phar-scheme, sink-file-op-var).",
       "grep_hints": [
         "file_exists",
         "file_get_contents",
@@ -378,17 +378,17 @@
         "filesize"
       ],
       "guard_taxonomy": [
-        "input guard: path tidak pernah memakai skema phar://; file tidak dibuka via fungsi filesystem yang memicu deserialisasi metadata",
-        "input guard: ekstensi dan MIME file divalidasi sebelum file disentuh"
+        "input guard: the path never uses the phar:// scheme; files are not opened via filesystem functions that trigger metadata deserialization",
+        "input guard: file extension and MIME are validated before the file is touched"
       ],
       "id": "file-phar",
       "missing_condition_taxonomy": [
-        "path upload diteruskan ke file_exists()/filesize() sehingga metadata Phar di-unserialize",
-        "gadget chain tersedia di WordPress core/plugin yang ter-load",
-        "file Phar bisa diunggah karena validasi hanya memeriksa ekstensi akhir"
+        "an upload path is passed to file_exists()/filesize(), so Phar metadata is unserialized",
+        "a gadget chain is available in the loaded WordPress core/plugins",
+        "a Phar file can be uploaded because validation only checks the final extension"
       ],
       "mvdp_only": false,
-      "name": "Phar deserialization lewat file upload",
+      "name": "Phar deserialization via file upload",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -407,7 +407,7 @@
         "arbitrary-file-write"
       ],
       "category": "file-handling",
-      "description": "Arsip ZIP/TAR (backup, restore, impor, update) diekstrak tanpa memvalidasi nama entri, sehingga entri '../' menulis file di luar direktori tujuan atau symlink diekstrak lalu diikuti ke file sensitif. Varian dalam: arsip berisi symlink atau entri Phar di dalamnya; pola statis ada di data/patterns.json (sink-zip-extract).",
+      "description": "A ZIP/TAR archive (backup, restore, import, update) is extracted without validating entry names, so '../' entries write files outside the destination directory, or symlinks are extracted and then followed to sensitive files. Inner variants: an archive containing a symlink or a Phar entry inside it; static pattern in data/patterns.json (sink-zip-extract).",
       "grep_hints": [
         "ZipArchive",
         "extractTo",
@@ -417,17 +417,17 @@
         "tar"
       ],
       "guard_taxonomy": [
-        "input guard: tiap entri divalidasi dengan realpath agar tetap di dalam direktori tujuan",
-        "input guard: symlink dan entri absolut ditolak saat ekstrak"
+        "input guard: each entry is validated with realpath to stay inside the destination directory",
+        "input guard: symlinks and absolute entries are rejected on extraction"
       ],
       "id": "file-zip-slip",
       "missing_condition_taxonomy": [
-        "extractTo tanpa validasi entri sehingga '../' lolos ke direktori parent",
-        "symlink di dalam arsip diekstrak lalu diikuti saat baca/tulis berikutnya",
-        "ekstraksi ke direktori yang bisa diakses web sehingga file hasil tulis bisa dieksekusi"
+        "extractTo without entry validation, so '../' passes through to the parent directory",
+        "a symlink inside an archive is extracted and then followed on the next read/write",
+        "extraction to a web-accessible directory, so written files can be executed"
       ],
       "mvdp_only": false,
-      "name": "ZIP slip / symlink saat ekstrak arsip",
+      "name": "ZIP slip / symlink when extracting an archive",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -447,7 +447,7 @@
         "file-upload"
       ],
       "category": "file-handling",
-      "description": "SVG diizinkan diunggah tanpa sanitasi (script/event handler di dalam SVG dieksekusi saat dibuka) atau file XML diparse dengan external entity aktif sehingga terjadi XXE/SSRF lokal. Varian dalam: SVG dengan foreignObject/script, XML diimpor via XMLReader/DOMDocument::loadXML; pola statis ada di data/patterns.json (sink-xml-parser-upload).",
+      "description": "SVG is allowed to be uploaded without sanitization (a script/event handler inside the SVG executes when opened) or an XML file is parsed with external entities enabled, causing XXE/local SSRF. Inner variants: SVG with foreignObject/script, XML imported via XMLReader/DOMDocument::loadXML; static pattern in data/patterns.json (sink-xml-parser-upload).",
       "grep_hints": [
         "wp_handle_upload",
         "svg",
@@ -458,18 +458,18 @@
         "allowed_mimes"
       ],
       "guard_taxonomy": [
-        "input guard: SVG disanitasi (hapus <script>, event handler, foreignObject)",
-        "input guard: parser XML memakai LIBXML_NONET dan melarang DTD/external entity",
-        "input guard: MIME dicek sungguhan, bukan hanya ekstensi"
+        "input guard: SVG is sanitized (remove <script>, event handlers, foreignObject)",
+        "input guard: the XML parser uses LIBXML_NONET and forbids DTD/external entities",
+        "input guard: the MIME is genuinely checked, not just the extension"
       ],
       "id": "file-svg-xxe",
       "missing_condition_taxonomy": [
-        "SVG diizinkan tanpa sanitasi dan dirender inline di browser korban",
-        "parser XML memuat external entity sehingga file lokal/SSRF terbaca",
-        "validasi hanya memeriksa ekstensi sehingga .svg lolos sebagai image/*"
+        "SVG allowed without sanitization and rendered inline in the victim's browser",
+        "an XML parser loads external entities, so local files/SSRF are readable",
+        "validation only checks the extension, so .svg passes as image/*"
       ],
       "mvdp_only": false,
-      "name": "Upload SVG/XML: XXE dan XSS di SVG",
+      "name": "SVG/XML upload: XXE and XSS in SVG",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -488,7 +488,7 @@
         "csv-injection"
       ],
       "category": "file-handling",
-      "description": "Metadata gambar (EXIF/IPTC: caption, title, credit) dirender mentah di galeri/admin sehingga jadi stored XSS, atau field yang diekspor ke CSV diawali karakter formula (=,+,-,@) sehingga dieksekusi spreadsheet korban. Catatan: sub-kelas ini dipecah menjadi dua vector mandiri — file-csv-injection (formula CSV) dan file-exif-xss (metadata gambar) — supaya tiap sub-kelas punya probe sendiri.",
+      "description": "Image metadata (EXIF/IPTC: caption, title, credit) is rendered raw in the gallery/admin, becoming stored XSS, or a field exported to CSV starts with a formula character (=,+,-,@) so the victim's spreadsheet executes it. Note: this sub-class is split into two standalone vectors — file-csv-injection (CSV formula) and file-exif-xss (image metadata) — so each sub-class has its own probe.",
       "grep_hints": [
         "exif_read_data",
         "wp_read_image_metadata",
@@ -498,17 +498,17 @@
         "caption"
       ],
       "guard_taxonomy": [
-        "output guard: metadata gambar di-escape saat ditampilkan",
-        "output guard: sel CSV diawali tab/apostrof bila diawali =,+,-,@"
+        "output guard: image metadata is escaped when displayed",
+        "output guard: a CSV cell is prefixed with a tab/apostrophe when it starts with =,+,-,@"
       ],
       "id": "file-exif-csv",
       "missing_condition_taxonomy": [
-        "EXIF caption/title dirender mentah di galeri atau layar admin",
-        "export CSV menulis field mentah yang diawali karakter formula",
-        "victim action: korban membuka file CSV hasil export di spreadsheet"
+        "EXIF caption/title rendered raw in the gallery or admin screen",
+        "a CSV export writes raw fields starting with formula characters",
+        "victim action: the victim opens the exported CSV file in a spreadsheet"
       ],
       "mvdp_only": false,
-      "name": "EXIF XSS dan CSV formula injection",
+      "name": "EXIF XSS and CSV formula injection",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -527,7 +527,7 @@
         "info-disclosure"
       ],
       "category": "cache-poisoning",
-      "description": "Halaman privat (akun, profil, order) bisa diakses lewat URL ber-akhiran statis (.css/.jpg) atau dengan path trick sehingga CDN/cache menganggapnya file publik dan menyajikannya ke anonim.",
+      "description": "Private pages (account, profile, order) can be accessed via a URL with a static suffix (.css/.jpg) or with a path trick, so the CDN/cache treats them as public files and serves them to anonymous users.",
       "grep_hints": [
         "Cache-Control",
         "nocache_headers",
@@ -538,16 +538,16 @@
       ],
       "guard_taxonomy": [
         "output guard: respons privat memakai Cache-Control: private/no-store",
-        "network guard: cache/CDN tidak meng-cache URL yang butuh autentikasi"
+        "network guard: the cache/CDN does not cache URLs that require authentication"
       ],
       "id": "cache-deception",
       "missing_condition_taxonomy": [
-        "halaman akun/profil bisa diakses via URL ber-akhiran .css/.jpg sehingga ter-cache sebagai file statis",
-        "header Cache-Control tidak di-set pada respons privat",
-        "parser difference: cache dan backend menafsirkan path URL secara berbeda"
+        "an account/profile page can be accessed via a URL ending in .css/.jpg, so it is cached as a static file",
+        "no Cache-Control header is set on a private response",
+        "parser difference: the cache and backend interpret a URL path differently"
       ],
       "mvdp_only": false,
-      "name": "Web cache deception: respons privat ter-cache sebagai statis",
+      "name": "Web cache deception: a private response cached as static",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -565,7 +565,7 @@
         "cache-poisoning"
       ],
       "category": "cache-poisoning",
-      "description": "Cache key mengabaikan input yang memengaruhi respons (Host header, query string, cookie, bahasa, mata uang) sehingga respons satu pengguna (mis. admin) tersimpan lalu disajikan ke pengguna lain; termasuk celah TOCTOU antara cek dan sajikan.",
+      "description": "The cache key ignores input that affects the response (Host header, query string, cookie, language, currency), so one user's response (e.g. admin's) is stored and then served to another user; includes a TOCTOU gap between check and serve.",
       "grep_hints": [
         "$_SERVER['HTTP_HOST']",
         "get_transient",
@@ -575,14 +575,14 @@
         "HTTP_X_FORWARDED"
       ],
       "guard_taxonomy": [
-        "network guard: cache key mencakup semua input yang memengaruhi respons (Host, query, cookie, bahasa)",
-        "input guard: Host header divalidasi terhadap allowlist domain"
+        "network guard: the cache key covers all inputs that affect the response (Host, query, cookie, language)",
+        "input guard: the Host header is validated against a domain allowlist"
       ],
       "id": "cache-key-confusion",
       "missing_condition_taxonomy": [
-        "cache key mengabaikan Host/query/cookie sehingga respons admin ter-cache untuk anonim",
-        "Host header tidak divalidasi sehingga halaman ter-cache dengan host penyerang",
-        "timing window (TOCTOU): nilai dicek lalu berubah sebelum disajikan dari cache"
+        "cache key ignores Host/query/cookie, so an admin response is cached for anonymous users",
+        "Host header not validated, so pages get cached with the attacker's host",
+        "timing window (TOCTOU): a value is checked, then changes before being served from cache"
       ],
       "mvdp_only": false,
       "name": "Manipulasi cache key (Host, query, cookie, bahasa, mata uang)",
@@ -604,7 +604,7 @@
         "account-takeover"
       ],
       "category": "auth-session",
-      "description": "Token reset password atau magic link dibuat dari sumber acak lemah (rand/time/md5 username), tidak terikat ke user tertentu, tidak kedaluwarsa, atau bisa dipakai ulang sehingga akun bisa diambil alih.",
+      "description": "A password reset token or magic link is made from a weak random source (rand/time/md5 of username), not bound to a specific user, does not expire, or can be reused, so an account can be taken over.",
       "grep_hints": [
         "wp_generate_password",
         "get_password_reset_key",
@@ -616,17 +616,17 @@
       ],
       "guard_taxonomy": [
         "input guard: token acak kriptografis (random_bytes/wp_generate_password)",
-        "binding guard: token terikat ke user + expiry + single-use",
-        "rate guard: percobaan reset dibatasi dan token lama hangus saat token baru dibuat"
+        "binding guard: the token is bound to the user + expiry + single-use",
+        "rate guard: reset attempts are limited and the old token expires when a new token is created"
       ],
       "id": "auth-reset-token",
       "missing_condition_taxonomy": [
-        "token dibuat dari rand()/time()/md5(user_login) sehingga bisa ditebak",
-        "token tidak kedaluwarsa atau bisa dipakai berulang kali",
-        "token tidak terikat ke user sehingga token satu user bisa dipakai untuk user lain"
+        "a token is made from rand()/time()/md5(user_login), so it can be guessed",
+        "a token does not expire or can be reused",
+        "a token is not bound to a user, so one user's token can be used for another user"
       ],
       "mvdp_only": false,
-      "name": "Token reset password bisa ditebak / tidak terikat / tidak kedaluwarsa",
+      "name": "A password reset token that can be guessed / is not bound / does not expire",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -645,7 +645,7 @@
         "auth-bypass"
       ],
       "category": "auth-session",
-      "description": "Session ID lama tetap valid setelah login (tidak diregenerasi), token remember-me bisa ditebak atau disimpan tanpa hash, atau logout tidak menghapus token sehingga sesi bisa dibajak/difiksasi.",
+      "description": "An old session ID stays valid after login (not regenerated), a remember-me token can be guessed or stored unhashed, or logout does not delete the token, so a session can be hijacked/fixated.",
       "grep_hints": [
         "wp_set_auth_cookie",
         "remember",
@@ -655,18 +655,18 @@
         "session_token"
       ],
       "guard_taxonomy": [
-        "authentication guard: session ID diregenerasi setelah login",
-        "binding guard: remember-me token acak, di-hash di DB, dan punya expiry",
-        "state guard: logout menghapus semua token sesi user tersebut"
+        "authentication guard: the session ID is regenerated after login",
+        "binding guard: a remember-me token is random, hashed in the DB, and has an expiry",
+        "state guard: logout deletes all of that user's session tokens"
       ],
       "id": "auth-session-fixation",
       "missing_condition_taxonomy": [
-        "session ID dari sebelum login tetap valid setelah login",
-        "token remember-me bisa ditebak atau disimpan plaintext sehingga bisa dicuri dari DB",
-        "logout tidak menghapus token sehingga token lama tetap bisa dipakai"
+        "a pre-login session ID stays valid after login",
+        "a remember-me token can be guessed or is stored in plaintext, so it can be stolen from the DB",
+        "logout does not delete the token, so the old token can still be used"
       ],
       "mvdp_only": false,
-      "name": "Session fixation / token remember-me lemah",
+      "name": "Session fixation / weak remember-me token",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -686,7 +686,7 @@
         "oauth"
       ],
       "category": "auth-session",
-      "description": "JWT menerima alg=none atau kunci HS256 = kunci publik RS256 (key confusion), kid tidak divalidasi, redirect_uri OAuth tidak exact-match, atau state/PKCE tidak dicek sehingga login bisa dibajak/ditukar.",
+      "description": "JWT accepts alg=none or an HS256 key = RS256 public key (key confusion), kid is not validated, OAuth redirect_uri is not exact-matched, or state/PKCE is not checked, so login can be hijacked/swapped.",
       "grep_hints": [
         "JWT",
         "firebase",
@@ -700,15 +700,15 @@
         "code_verifier"
       ],
       "guard_taxonomy": [
-        "input guard: JWT hanya menerima alg yang di-allowlist (tolak none), kid divalidasi",
-        "binding guard: redirect_uri exact-match, state dan PKCE wajib dicek",
-        "binding guard: token terikat ke audience/issuer/expiry/subject"
+        "input guard: JWT only accepts allowlisted algs (reject none), kid is validated",
+        "binding guard: redirect_uri exact-match, state and PKCE must be checked",
+        "binding guard: the token is bound to audience/issuer/expiry/subject"
       ],
       "id": "auth-jwt-oauth",
       "missing_condition_taxonomy": [
-        "alg=none diterima atau key confusion HS256/RS256",
-        "state tidak dicek sehingga terjadi login CSRF (akun penyerang menempel ke sesi korban)",
-        "redirect_uri wildcard/longgar sehingga code bocor ke domain penyerang"
+        "alg=none accepted or HS256/RS256 key confusion",
+        "state is not checked, so a login CSRF happens (the attacker's account sticks to the victim's session)",
+        "a wildcard/loose redirect_uri lets the code leak to the attacker's domain"
       ],
       "mvdp_only": false,
       "name": "JWT / OAuth: alg confusion, redirect, state/PKCE hilang",
@@ -730,7 +730,7 @@
         "spoofing"
       ],
       "category": "email",
-      "description": "Input pengguna (nama, email, subjek) disisipkan langsung ke header email (From, Reply-To, Subject) tanpa membuang CRLF, sehingga penyerang bisa menyuntik header tambahan atau memalsukan pengirim.",
+      "description": "User input (name, email, subject) is inserted directly into email headers (From, Reply-To, Subject) without stripping CRLF, so an attacker can inject extra headers or spoof the sender.",
       "grep_hints": [
         "wp_mail",
         "$_POST['email']",
@@ -740,17 +740,17 @@
         "subject"
       ],
       "guard_taxonomy": [
-        "input guard: alamat pengirim di-allowlist; nilai header divalidasi dan CRLF di-strip",
-        "output guard: header dibangun dari nilai tervalidasi, bukan string mentah dari request"
+        "input guard: the sender address is allowlisted; header values are validated and CRLF is stripped",
+        "output guard: headers are built from validated values, not raw strings from the request"
       ],
       "id": "email-header-injection",
       "missing_condition_taxonomy": [
-        "input pengguna disisipkan langsung ke header From/Reply-To/Subject tanpa strip \\r\\n",
-        "pengirim bisa di-spoof karena alamat From diambil dari form",
-        "parser difference: server mail menafsirkan CRLF sebagai pemisah header baru"
+        "user input is inserted directly into From/Reply-To/Subject headers without stripping \\r\\n",
+        "the sender can be spoofed because the From address comes from the form",
+        "parser difference: the mail server interprets CRLF as a new header separator"
       ],
       "mvdp_only": false,
-      "name": "Header injection / spoofing lewat form",
+      "name": "Header injection / spoofing via a form",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -768,7 +768,7 @@
         "info-disclosure"
       ],
       "category": "email",
-      "description": "Template notifikasi mendukung smartcode/placeholder yang bisa dipanggil penyerang lewat form (mis. {password}, {api_key}, {reset_link}) atau template menyertakan field privat yang tidak seharusnya ada di notifikasi.",
+      "description": "A notification template supports smartcodes/placeholders that an attacker can invoke via a form (e.g. {password}, {api_key}, {reset_link}), or the template includes a private field that should not be in a notification.",
       "grep_hints": [
         "wp_mail",
         "str_replace",
@@ -779,14 +779,14 @@
         "shortcode.*email"
       ],
       "guard_taxonomy": [
-        "output guard: smartcode hanya mengizinkan field aman di konteks notifikasi",
-        "authorization guard: data privat tidak tersedia untuk smartcode yang bisa dipicu peran rendah"
+        "output guard: smartcode only allows safe fields in a notification context",
+        "authorization guard: private data is not available to smartcodes that low roles can trigger"
       ],
       "id": "email-smartcode-leak",
       "missing_condition_taxonomy": [
-        "smartcode {password}/{api_key}/{reset_link} bisa dipanggil penyerang lewat field form",
-        "template notifikasi menyertakan field privat tanpa sadar",
-        "konteks notifikasi publik memakai data yang hanya boleh dilihat admin/pemilik"
+        "smartcode {password}/{api_key}/{reset_link} callable by an attacker via a form field",
+        "a notification template unknowingly includes a private field",
+        "a public notification context uses data that only an admin/owner may see"
       ],
       "mvdp_only": false,
       "name": "Smartcode notifikasi membocorkan data rahasia",
@@ -808,7 +808,7 @@
         "idor"
       ],
       "category": "multisite",
-      "description": "Plugin memakai switch_to_blog atau ID global tanpa memeriksa ulang capability di subsite tujuan, sehingga user subsite A bisa membaca/mengubah objek, opsi, atau user di subsite B.",
+      "description": "A plugin uses switch_to_blog or a global ID without re-checking capability on the destination subsite, so a user of subsite A can read/change objects, options, or users on subsite B.",
       "grep_hints": [
         "switch_to_blog",
         "get_blog_option",
@@ -818,17 +818,17 @@
         "get_blog_details"
       ],
       "guard_taxonomy": [
-        "authorization guard: capability dicek ulang per-subsite setelah switch_to_blog",
-        "binding guard: objek diikat ke blog_id dan ID dari subsite lain ditolak"
+        "authorization guard: capability is re-checked per-subsite after switch_to_blog",
+        "binding guard: an object is bound to blog_id and IDs from other subsites are rejected"
       ],
       "id": "ms-cross-subsite",
       "missing_condition_taxonomy": [
-        "switch_to_blog tanpa cek ulang capability di subsite tujuan",
-        "ID post/user dari subsite lain diterima tanpa validasi blog asal",
-        "missing configuration: multisite harus aktif — vektor ini hanya relevan bila multisite diaktifkan"
+        "switch_to_blog without re-checking capability on the destination subsite",
+        "Post/user ID from another subsite accepted without validating the source blog",
+        "missing configuration: multisite must be active — this vector is only relevant when multisite is enabled"
       ],
       "mvdp_only": false,
-      "name": "Akses lintas subsite di multisite",
+      "name": "Cross-subsite access in multisite",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -847,7 +847,7 @@
         "broken-access-control"
       ],
       "category": "multisite",
-      "description": "Peran rendah (Subscriber/Contributor) bisa menulis nilai yang seharusnya hanya admin lewat jalur tidak langsung: REST post meta, atribut Gutenberg block, widget, atau customizer — karena guard hanya ada di layar admin, bukan di handler penyimpanan.",
+      "description": "A low role (Subscriber/Contributor) can write a value that only an admin should via an indirect path: REST post meta, Gutenberg block attributes, widget, or customizer — because the guard exists only on the admin screen, not in the storage handler.",
       "grep_hints": [
         "update_post_meta",
         "register_block_type",
@@ -857,17 +857,17 @@
         "customize_register"
       ],
       "guard_taxonomy": [
-        "authorization guard: capability dicek di handler meta/block/widget, bukan cuma di layar admin",
-        "input guard: meta key sensitif didaftarkan dengan auth_callback yang ketat"
+        "authorization guard: capability is checked in the meta/block/widget handler, not just on the admin screen",
+        "input guard: a sensitive meta key is registered with a strict auth_callback"
       ],
       "id": "ms-low-role-indirect",
       "missing_condition_taxonomy": [
-        "meta field bisa ditulis Subscriber via REST/block karena auth_callback longgar atau tidak ada",
-        "guard hanya ada di UI admin, handler penyimpanan tidak memeriksa capability",
-        "block/widget menyimpan opsi yang hanya boleh diubah admin"
+        "a meta field can be written by a Subscriber via REST/block because the auth_callback is loose or missing",
+        "the guard exists only in the admin UI; the storage handler does not check capability",
+        "a block/widget stores options that only an admin may change"
       ],
       "mvdp_only": false,
-      "name": "Peran rendah lewat jalur tidak langsung (post meta, block, widget)",
+      "name": "Low role via an indirect path (post meta, block, widget)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -886,7 +886,7 @@
         "auth-bypass"
       ],
       "category": "third-party-webhooks",
-      "description": "Webhook pembayaran diterima tanpa verifikasi HMAC, atau verifikasi memakai perbandingan == (timing), tanpa timestamp window, tanpa cek event type dan akun — sehingga penyerang bisa memalsukan event 'payment succeeded' dan menyelesaikan order tanpa bayar.",
+      "description": "A payment webhook is accepted without HMAC verification, or verification uses a == comparison (timing), with no timestamp window, no event type and account check — so an attacker can forge a 'payment succeeded' event and complete an order without paying.",
       "grep_hints": [
         "webhook",
         "signature",
@@ -898,17 +898,17 @@
         "verify"
       ],
       "guard_taxonomy": [
-        "binding guard: HMAC diverifikasi dengan hash_equals + timestamp window (tolak replay)",
-        "binding guard: event type dan account/merchant ID dicek dan diikat ke order"
+        "binding guard: HMAC verified with hash_equals + timestamp window (reject replays)",
+        "binding guard: event type and account/merchant ID are checked and bound to the order"
       ],
       "id": "wh-signature-bypass",
       "missing_condition_taxonomy": [
-        "signature tidak diverifikasi sama sekali (endpoint percaya body mentah)",
-        "perbandingan == rentan timing atau tanpa timestamp window sehingga replay lolos",
-        "event dari akun/merchant lain diterima dan diterapkan ke order korban"
+        "a signature is not verified at all (the endpoint trusts the raw body)",
+        "a == comparison is vulnerable to timing, or has no timestamp window, so replays pass",
+        "an event from another account/merchant is accepted and applied to the victim's order"
       ],
       "mvdp_only": false,
-      "name": "Verifikasi signature webhook lemah (Stripe/PayPal)",
+      "name": "Weak webhook signature verification (Stripe/PayPal)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -926,7 +926,7 @@
         "ssrf"
       ],
       "category": "third-party-webhooks",
-      "description": "URL yang diberikan pengguna di-fetch server-side (oEmbed, preview link, avatar remote, feed, import-by-URL) tanpa blok IP privat, sehingga bisa mencapai layanan internal/cloud metadata atau mengikuti redirect ke alamat privat.",
+      "description": "A user-supplied URL is fetched server-side (oEmbed, link preview, remote avatar, feed, import-by-URL) without blocking private IPs, so it can reach internal services/cloud metadata or follow redirects to private addresses.",
       "grep_hints": [
         "wp_remote_get",
         "wp_safe_remote_get",
@@ -937,14 +937,14 @@
         "curl_exec"
       ],
       "guard_taxonomy": [
-        "network guard: wp_safe_remote_get memblokir IP privat dan redirect divalidasi",
-        "input guard: host di-allowlist untuk oEmbed/feed"
+        "network guard: wp_safe_remote_get blocks private IPs and redirects are validated",
+        "input guard: host is allowlisted for oEmbed/feed"
       ],
       "id": "wh-ssrf-oembed",
       "missing_condition_taxonomy": [
-        "wp_remote_get dengan URL pengguna tanpa blok IP privat",
-        "oEmbed mem-fetch URL arbitrer dan menyimpan/merender responsnya",
-        "validasi hanya di URL awal, redirect ke 169.254.169.254 tidak dicek"
+        "wp_remote_get with a user URL without blocking private IPs",
+        "oEmbed fetches an arbitrary URL and stores/renders its response",
+        "validation is only on the initial URL; a redirect to 169.254.169.254 is not checked"
       ],
       "mvdp_only": false,
       "name": "SSRF via API eksternal / oEmbed / import URL",
@@ -965,7 +965,7 @@
         "dom-xss"
       ],
       "category": "dom-client",
-      "description": "JavaScript plugin membaca location.hash atau query string lalu menyisipkannya ke innerHTML/document.write/jQuery .html() tanpa sanitasi, sehingga link berbahaya mengeksekusi script di browser korban.",
+      "description": "Plugin JavaScript reads location.hash or the query string and inserts it into innerHTML/document.write/jQuery .html() without sanitization, so a malicious link executes script in the victim's browser.",
       "grep_hints": [
         "location.hash",
         "location.search",
@@ -976,14 +976,14 @@
         "insertAdjacentHTML"
       ],
       "guard_taxonomy": [
-        "output guard: nilai hash/query di-escape sebelum dimasukkan ke DOM; pakai textContent",
-        "input guard: nilai URL hanya dipakai sebagai data, bukan sebagai HTML"
+        "output guard: hash/query values are escaped before being put into the DOM; use textContent",
+        "input guard: a URL value is only used as data, never as HTML"
       ],
       "id": "dom-hash-xss",
       "missing_condition_taxonomy": [
-        "hash/query dimasukkan ke innerHTML tanpa sanitasi",
-        "parser difference: browser menafsirkan nilai sebagai HTML padahal server menganggapnya data",
-        "victim action: korban harus membuka link dengan hash berbahaya"
+        "a hash/query inserted into innerHTML without sanitization",
+        "parser difference: the browser interprets a value as HTML while the server treats it as data",
+        "victim action: the victim must open a link with a malicious hash"
       ],
       "mvdp_only": false,
       "name": "DOM XSS via location.hash / query string",
@@ -1005,7 +1005,7 @@
         "prototype-pollution"
       ],
       "category": "dom-client",
-      "description": "Handler window.postMessage tidak memeriksa event.origin sehingga situs lain bisa memicu aksi (navigasi, pakai token, ubah state), atau deep merge/extend menerima kunci __proto__/constructor sehingga Object.prototype tercemar. Catatan: sub-kelas token-passing via postMessage direncanakan terpisah di vector dom-postmessage-token (P2, butuh pembuktian browser).",
+      "description": "A window.postMessage handler does not check event.origin, so another site can trigger actions (navigation, token use, state change), or a deep merge/extend accepts __proto__/constructor keys, polluting Object.prototype. Note: the token-passing via postMessage sub-class is planned separately in vector dom-postmessage-token (P2, needs browser proof).",
       "grep_hints": [
         "postMessage",
         "addEventListener.*message",
@@ -1016,17 +1016,17 @@
         "constructor"
       ],
       "guard_taxonomy": [
-        "input guard: event.origin divalidasi terhadap allowlist sebelum pesan diproses",
-        "input guard: merge hanya own-property dan kunci __proto__/constructor/prototype diblokir"
+        "input guard: event.origin is validated against an allowlist before the message is processed",
+        "input guard: merge is own-property only and __proto__/constructor/prototype keys are blocked"
       ],
       "id": "dom-postmessage-proto",
       "missing_condition_taxonomy": [
-        "handler message tidak memeriksa origin sehingga situs penyerang bisa mengirim pesan",
-        "deep merge menerima __proto__ sehingga Object.prototype tercemar dan memengaruhi gadget JS lain",
-        "pesan bisa memicu navigasi, pemakaian token, atau perubahan state tanpa interaksi korban selain membuka halaman"
+        "a message handler does not check origin, so an attacker site can send messages",
+        "deep merge accepts __proto__, so Object.prototype is polluted and affects other JS gadgets",
+        "a message can trigger navigation, token use, or a state change with no victim interaction beyond opening the page"
       ],
       "mvdp_only": false,
-      "name": "postMessage tanpa origin check / prototype pollution",
+      "name": "postMessage without an origin check / prototype pollution",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -1044,7 +1044,7 @@
         "broken-access-control"
       ],
       "category": "cli-cron",
-      "description": "Aksi cron terjadwal (atau pemicunya via AJAX/REST) bisa dipanggil langsung oleh anonim/peran rendah, sehingga pekerjaan sensitif (kirim massal, hapus data, sinkronisasi, tagih) berjalan di luar jadwal dan tanpa izin.",
+      "description": "A scheduled cron action (or its trigger via AJAX/REST) can be called directly by anonymous/low roles, so sensitive work (bulk sending, data deletion, sync, billing) runs off-schedule and without permission.",
       "grep_hints": [
         "wp_schedule_event",
         "wp_cron",
@@ -1054,17 +1054,17 @@
         "cron"
       ],
       "guard_taxonomy": [
-        "authorization guard: aksi cron yang dipicu via web dicek capability/nonce",
-        "configuration guard: aksi terjadwal hanya berjalan dari WP-Cron, bukan dari request web biasa"
+        "authorization guard: a web-triggered cron action checks capability/nonce",
+        "configuration guard: a scheduled action only runs from WP-Cron, not from an ordinary web request"
       ],
       "id": "cron-unauth-action",
       "missing_condition_taxonomy": [
-        "AJAX/REST handler memicu aksi cron sensitif tanpa capability check",
-        "scheduled action bisa dipicu manual oleh anonim dengan memanggil hook-nya",
-        "aksi cron melakukan efek samping (hapus/kirim) tanpa memeriksa siapa pemicunya"
+        "AJAX/REST handler triggers a sensitive cron action without a capability check",
+        "a scheduled action can be triggered manually by an anonymous user calling its hook",
+        "A cron action has side effects (delete/send) without checking who triggered it"
       ],
       "mvdp_only": false,
-      "name": "WP-Cron / scheduled action bisa dipicu tanpa auth",
+      "name": "WP-Cron / scheduled action can be triggered without auth",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -1083,7 +1083,7 @@
         "broken-access-control"
       ],
       "category": "cli-cron",
-      "description": "Endpoint web meneruskan input pengguna ke shell_exec/exec/WP_CLI::runcommand (mis. untuk backup, impor, optimasi) sehingga terjadi command injection atau argument injection lewat argumen berawalan '-'.",
+      "description": "A web endpoint passes user input to shell_exec/exec/WP_CLI::runcommand (e.g. for backup, import, optimization), causing command injection or argument injection via arguments starting with '-'.",
       "grep_hints": [
         "WP_CLI",
         "shell_exec",
@@ -1094,17 +1094,17 @@
         "popen"
       ],
       "guard_taxonomy": [
-        "input guard: pemanggilan shell tidak pernah memakai input pengguna; argumen di-allowlist",
-        "authorization guard: endpoint web tidak memanggil CLI sama sekali"
+        "input guard: shell calls never use user input; arguments are allowlisted",
+        "authorization guard: a web endpoint never calls the CLI at all"
       ],
       "id": "cron-wpcli-exposed",
       "missing_condition_taxonomy": [
-        "parameter request diteruskan ke shell_exec/WP_CLI::runcommand",
-        "argument injection: argumen diawali '-' sehingga opsi CLI berbahaya bisa disuntik",
-        "endpoint web yang memanggil CLI bisa dijangkau peran rendah atau anonim"
+        "request parameters are passed to shell_exec/WP_CLI::runcommand",
+        "argument injection: an argument starting with '-' so dangerous CLI options can be injected",
+        "a web endpoint that calls the CLI can be reached by low roles or anonymous users"
       ],
       "mvdp_only": false,
-      "name": "Perintah WP-CLI terekspos lewat web",
+      "name": "WP-CLI commands exposed via the web",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -1123,7 +1123,7 @@
         "ssrf"
       ],
       "category": "import-export",
-      "description": "Fitur impor (WXR, XML, feed) mem-parse XML dengan external entity aktif, atau impor dari URL arbitrer tanpa blok IP privat, sehingga file lokal terbaca atau layanan internal terjangkau. Varian dalam: impor WXR/XML dengan LIBXML_NOENT atau DTD aktif; pola statis ada di data/patterns.json (sink-xml-parser-upload).",
+      "description": "An import feature (WXR, XML, feed) parses XML with external entities enabled, or imports from an arbitrary URL without blocking private IPs, so local files are read or internal services reached. Inner variants: WXR/XML import with LIBXML_NOENT or active DTD; static pattern in data/patterns.json (sink-xml-parser-upload).",
       "grep_hints": [
         "simplexml_load",
         "XMLReader",
@@ -1134,14 +1134,14 @@
         "loadXML"
       ],
       "guard_taxonomy": [
-        "input guard: parser XML memakai LIBXML_NONET dan melarang DTD/external entity",
-        "network guard: URL import di-allowlist dan di-fetch dengan wp_safe_remote_get"
+        "input guard: the XML parser uses LIBXML_NONET and forbids DTD/external entities",
+        "network guard: import URLs are allowlisted and fetched with wp_safe_remote_get"
       ],
       "id": "imp-xml-xxe",
       "missing_condition_taxonomy": [
-        "parser XML memuat external entity sehingga file lokal/SSRF terbaca",
-        "impor dari URL arbitrer tanpa blok IP privat",
-        "file impor bisa diunggah peran rendah sehingga XXE bisa dipicu tanpa admin"
+        "an XML parser loads external entities, so local files/SSRF are readable",
+        "import from an arbitrary URL without blocking private IPs",
+        "an import file can be uploaded by a low role, so XXE can be triggered without an admin"
       ],
       "mvdp_only": false,
       "name": "Import XML: XXE / SSRF via URL import",
@@ -1163,7 +1163,7 @@
         "broken-access-control"
       ],
       "category": "import-export",
-      "description": "Kolom CSV/XML yang diimpor di-unserialize (object injection) atau impor menimpa post/user/objek milik orang lain lewat ID/GUID yang bisa ditebak, termasuk collision yang menimpa objek lokal.",
+      "description": "An imported CSV/XML column is unserialized (object injection) or an import overwrites another person's post/user/object via a guessable ID/GUID, including collisions that overwrite local objects.",
       "grep_hints": [
         "unserialize",
         "maybe_unserialize",
@@ -1174,14 +1174,14 @@
         "guid"
       ],
       "guard_taxonomy": [
-        "input guard: data impor tidak pernah di-unserialize",
-        "ownership guard: objek impor diikat ke pemilik dan capability dicek; ID/GUID collision ditolak"
+        "input guard: imported data is never unserialized",
+        "ownership guard: imported objects are bound to an owner and capability is checked; ID/GUID collisions are rejected"
       ],
       "id": "imp-csv-object",
       "missing_condition_taxonomy": [
-        "kolom CSV di-unserialize sehingga gadget chain bisa dipicu",
-        "impor menimpa post/user milik orang lain lewat ID yang bisa ditebak",
-        "GUID collision menimpa objek lokal yang sudah ada"
+        "a CSV column is unserialized, so a gadget chain can be triggered",
+        "an import overwrites another person's post/user via a guessable ID",
+        "GUID collision overwrites an existing local object"
       ],
       "mvdp_only": false,
       "name": "Import CSV: object injection / overwrite objek",
@@ -1202,7 +1202,7 @@
         "prompt-injection"
       ],
       "category": "ai-endpoints",
-      "description": "Input pengguna atau konten web yang diambil AI disisipkan langsung ke system prompt tanpa pembatas, sehingga instruksi suntikan bisa mengubah perilaku AI (bocorkan system prompt, abaikan aturan, hasilkan konten berbahaya). Varian dalam: indirect prompt injection — konten web/feed yang diambil AI (URL, RSS, hasil pencarian) menyuntik instruksi ke prompt.",
+      "description": "User input or AI-fetched web content is inserted directly into the system prompt without delimiters, so injected instructions can change the AI's behavior (leak the system prompt, ignore rules, produce harmful content). Inner variant: indirect prompt injection — AI-fetched web/feed content (URL, RSS, search results) injects instructions into the prompt.",
       "grep_hints": [
         "openai",
         "chat/completions",
@@ -1214,17 +1214,17 @@
         "anthropic"
       ],
       "guard_taxonomy": [
-        "input guard: input pengguna dibungkus sebagai data (delimiter jelas), bukan sebagai instruksi",
-        "output guard: output AI tidak dieksekusi sebagai perintah atau ditampilkan mentah"
+        "input guard: user input is wrapped as data (clear delimiter), not as instructions",
+        "output guard: AI output is not executed as a command or shown raw"
       ],
       "id": "ai-prompt-injection",
       "missing_condition_taxonomy": [
-        "input pengguna disisipkan langsung ke system prompt",
-        "konten web yang diambil AI (URL, feed) bisa menyuntik instruksi ke prompt",
-        "AI dipercaya untuk mengambil keputusan keamanan berdasarkan input yang bisa dikendalikan penyerang"
+        "user input is inserted directly into the system prompt",
+        "AI-fetched web content (URL, feed) can inject instructions into the prompt",
+        "AI is trusted to make security decisions based on attacker-controllable input"
       ],
       "mvdp_only": false,
-      "name": "Prompt injection di endpoint AI",
+      "name": "Prompt injection at an AI endpoint",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -1243,7 +1243,7 @@
         "ssrf"
       ],
       "category": "ai-endpoints",
-      "description": "Endpoint AI tanpa auth/kuota memanggil API berbayar (tagihan membengkak), tool AI bisa membaca file/opsi privat, atau API key terekspos ke klien sehingga disalahgunakan. Preseden: Yoast SEO 29.0 Abilities API ter-gate (Subscriber 403 / admin 200, audit 2026-12-04) dan WPForms MCP tercatat sebagai permukaan baru; enumerasi sistematis Abilities/MCP direncanakan di vector abilities-mcp (P2).",
+      "description": "An AI endpoint without auth/quota calls a paid API (bill blows up), an AI tool can read private files/options, or an API key is exposed to the client and abused. Precedent: Yoast SEO 29.0 Abilities API gated (Subscriber 403 / admin 200, audit 2026-12-04) and WPForms MCP recorded as a new surface; systematic Abilities/MCP enumeration is planned in vector abilities-mcp (P2).",
       "grep_hints": [
         "tools",
         "function_call",
@@ -1254,15 +1254,15 @@
         "rate_limit"
       ],
       "guard_taxonomy": [
-        "authorization guard: endpoint AI butuh capability dan kuota/rate limit per user",
-        "input guard: tool AI di-allowlist dan tidak bisa membaca file/opsi privat",
-        "configuration guard: API key hanya di server, tidak pernah terekspos ke klien"
+        "authorization guard: an AI endpoint needs a capability and a per-user quota/rate limit",
+        "input guard: AI tools are allowlisted and cannot read private files/options",
+        "configuration guard: the API key stays on the server, never exposed to the client"
       ],
       "id": "ai-tool-abuse",
       "missing_condition_taxonomy": [
-        "endpoint AI tanpa auth memanggil API berbayar sehingga tagihan bisa dibengkakkan",
-        "tool AI bisa membaca file/opsi privat lewat argumen yang dikendalikan penyerang",
-        "API key terekspos di JS/response sehingga bisa dipakai langsung"
+        "an AI endpoint without auth calls a paid API, so the bill can be inflated",
+        "an AI tool can read private files/options via attacker-controlled arguments",
+        "API key exposed in JS/response so it can be used directly"
       ],
       "mvdp_only": false,
       "name": "Penyalahgunaan AI tools (biaya, akses data, eksekusi)",
@@ -1284,7 +1284,7 @@
         "unknown"
       ],
       "category": "systematic-fuzzing",
-      "description": "Satu endpoint, semua parameter, semua role (unauth, Subscriber, Customer) dengan wordlist (ffuf di lab): mencari endpoint/parameter tersembunyi, respons berbeda antar role, dan perilaku tak terduga yang tidak tercakup audit manual.",
+      "description": "One endpoint, all parameters, all roles (unauth, Subscriber, Customer) with a wordlist (ffuf in the lab): looking for hidden endpoints/parameters, different responses per role, and unexpected behavior not covered by the manual audit.",
       "grep_hints": [
         "register_rest_route",
         "wp_ajax_",
@@ -1295,17 +1295,17 @@
         "$_POST"
       ],
       "guard_taxonomy": [
-        "authorization guard: semua endpoint punya permission_callback + nonce + capability yang konsisten",
-        "input guard: semua parameter divalidasi walau tidak didokumentasikan"
+        "authorization guard: every endpoint has a consistent permission_callback + nonce + capability",
+        "input guard: all parameters are validated even if undocumented"
       ],
       "id": "fuzz-systematic",
       "missing_condition_taxonomy": [
-        "endpoint/parameter tersembunyi yang tidak tercakup audit manual",
-        "parameter yang mengubah perilaku (debug, admin, override) dan tidak tervalidasi",
-        "respons berbeda antar role yang menandakan guard tidak konsisten"
+        "a hidden endpoint/parameter not covered by the manual audit",
+        "a parameter that changes behavior (debug, admin, override) and is not validated",
+        "different responses per role, signaling an inconsistent guard"
       ],
       "mvdp_only": false,
-      "name": "Fuzzing sistematis semua endpoint + parameter, semua role",
+      "name": "Systematic fuzzing of all endpoints + parameters, all roles",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -1324,7 +1324,7 @@
         "idor"
       ],
       "category": "access-control",
-      "description": "Endpoint REST/AJAX menerima ID objek (order, submission, post, tiket, appointment) tanpa memeriksa kepemilikan, sehingga Subscriber/Customer bisa membaca atau mengubah objek milik user lain. Catatan scope: bila dampaknya hanya kebocoran PII (email, alamat) tanpa dampak lain, kelas ini hanya diproses bila plugin ada di mVDP.",
+      "description": "A REST/AJAX endpoint accepts an object ID (order, submission, post, ticket, appointment) without checking ownership, so Subscriber/Customer can read or change another user's object. Scope note: if the impact is only PII leakage (email, address) with no other impact, this class is only processed if the plugin is in mVDP.",
       "grep_hints": [
         "register_rest_route",
         "get_post",
@@ -1334,17 +1334,17 @@
         "permission_callback"
       ],
       "guard_taxonomy": [
-        "ownership guard: ID objek dicek kepemilikannya terhadap current_user_id sebelum dibaca/diubah",
-        "authorization guard: permission_callback memeriksa capability, bukan hanya login"
+        "ownership guard: an object ID's ownership is checked against current_user_id before reading/changing",
+        "authorization guard: permission_callback checks capability, not just login"
       ],
       "id": "ac-bola-rest",
       "missing_condition_taxonomy": [
-        "handler memakai ID dari request tanpa membandingkan owner dengan current_user_id",
-        "guard hanya memeriksa login, bukan kepemilikan objek",
-        "ID bisa ditebak (auto-increment) sehingga objek korban bisa ditemukan"
+        "the handler uses an ID from the request without comparing the owner to current_user_id",
+        "the guard only checks login, not object ownership",
+        "ID is guessable (auto-increment), so the victim's object can be found"
       ],
       "mvdp_only": false,
-      "name": "BOLA via REST/AJAX: objek milik user lain bisa dibaca/diubah",
+      "name": "BOLA via REST/AJAX: another user's object can be read/changed",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -1363,7 +1363,7 @@
         "privilege-escalation"
       ],
       "category": "access-control",
-      "description": "Aksi yang seharusnya hanya admin/editor (hapus user, ubah status, publish, moderasi, hapus konten) bisa dipanggil Subscriber/Customer lewat AJAX/REST/admin-post karena capability check tidak ada atau salah (mis. memakai read, atau cek di layar saja).",
+      "description": "Actions that should be admin/editor-only (delete user, change status, publish, moderate, delete content) can be called by Subscriber/Customer via AJAX/REST/admin-post because the capability check is missing or wrong (e.g. using read, or checking only on the screen).",
       "grep_hints": [
         "wp_ajax_",
         "register_rest_route",
@@ -1373,17 +1373,17 @@
         "wp_delete_post"
       ],
       "guard_taxonomy": [
-        "authorization guard: capability check (edit_posts, manage_options, delete_users) di handler, bukan cuma di UI",
+        "authorization guard: a capability check (edit_posts, manage_options, delete_users) in the handler, not just in the UI",
         "intent guard: nonce terikat aksi + objek"
       ],
       "id": "ac-bfla-rest",
       "missing_condition_taxonomy": [
-        "handler tanpa current_user_can sama sekali",
-        "capability yang dicek terlalu rendah (read) untuk aksi destruktif",
-        "guard hanya ada di menu/layar admin, handler penyimpanan tidak memeriksa"
+        "a handler with no current_user_can at all",
+        "the capability checked is too low (read) for a destructive action",
+        "the guard exists only in the admin menu/screen; the storage handler does not check"
       ],
       "mvdp_only": false,
-      "name": "BFLA: fungsi admin bisa dipanggil peran rendah",
+      "name": "BFLA: admin functions callable by low roles",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -1403,7 +1403,7 @@
         "privilege-escalation"
       ],
       "category": "access-control",
-      "description": "Skema create/update REST (atau handler form) menerima field internal seperti role, status, owner, balance, verified, atau harga tanpa allowlist, sehingga Subscriber bisa mengubah field yang seharusnya hanya ditulis server/admin. Catatan pengujian sistematis: vektor pelengkap mass-assignment-extra-params mengirim parameter ekstra (role, status, author, is_admin, capabilities) ke tiap endpoint untuk menguji apakah handler memakai allowlist.",
+      "description": "A create/update REST schema (or form handler) accepts internal fields like role, status, owner, balance, verified, or price without an allowlist, so a Subscriber can change fields that only the server/admin should write. Systematic test note: the complementary mass-assignment-extra-params vector sends extra parameters (role, status, author, is_admin, capabilities) to each endpoint to test whether the handler uses an allowlist.",
       "grep_hints": [
         "register_rest_route",
         "update_post_meta",
@@ -1416,17 +1416,17 @@
         "capabilities"
       ],
       "guard_taxonomy": [
-        "input guard: allowlist field yang boleh ditulis peran rendah di skema REST",
-        "authorization guard: field sensitif (role, status, owner) hanya ditulis server-side"
+        "input guard: an allowlist of fields that low roles may write in the REST schema",
+        "authorization guard: sensitive fields (role, status, owner) are only written server-side"
       ],
       "id": "ac-mass-assignment",
       "missing_condition_taxonomy": [
-        "parameter role/status/owner/balance diteruskan langsung ke wp_update_user/update_post_meta",
-        "skema REST tidak membatasi field sehingga semua properti objek bisa ditulis",
-        "create dan update memakai skema berbeda sehingga update lebih longgar dari create"
+        "role/status/owner/balance parameters are passed directly to wp_update_user/update_post_meta",
+        "a REST schema does not limit fields, so all object properties can be written",
+        "create and update use different schemas, so update is looser than create"
       ],
       "mvdp_only": false,
-      "name": "Mass assignment via REST: field internal bisa ditulis peran rendah",
+      "name": "Mass assignment via REST: internal fields writable by low roles",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -1445,7 +1445,7 @@
         "broken-access-control"
       ],
       "category": "access-control",
-      "description": "Respons REST/AJAX mengembalikan field yang seharusnya tidak terlihat peran rendah: email user lain, hash password, token/reset key, API key, harga beli, atau data internal. Catatan scope: kebocoran PII saja tanpa dampak lain hanya diproses bila plugin ada di mVDP.",
+      "description": "A REST/AJAX response returns a field that low roles should not see: another user's email, password hash, token/reset key, API key, purchase price, or internal data. Scope note: PII leakage alone with no other impact is only processed if the plugin is in mVDP.",
       "grep_hints": [
         "register_rest_route",
         "rest_prepare_",
@@ -1456,14 +1456,14 @@
         "WP_REST_Response"
       ],
       "guard_taxonomy": [
-        "output guard: field sensitif dihapus dari respons untuk peran rendah (context/view filtering)",
+        "output guard: sensitive fields are removed from the response for low roles (context/view filtering)",
         "authorization guard: endpoint koleksi memfilter field berdasarkan capability pemanggil"
       ],
       "id": "ac-excessive-data",
       "missing_condition_taxonomy": [
-        "respons memakai to_array()/get_userdata() mentah tanpa filter field",
-        "field user_pass/api_key/reset token ikut ter-serialisasi ke JSON",
-        "endpoint koleksi mengembalikan objek lengkap padahal list publik hanya butuh sebagian field"
+        "a response uses raw to_array()/get_userdata() without field filtering",
+        "user_pass/api_key/reset token fields are also serialized into JSON",
+        "a collection endpoint returns full objects even though the public list only needs some fields"
       ],
       "mvdp_only": false,
       "name": "Excessive data exposure: REST mengembalikan field sensitif",
@@ -1485,7 +1485,7 @@
         "arbitrary-settings-change"
       ],
       "category": "access-control",
-      "description": "AJAX/REST handler memanggil update_option (atau update_site_option) dengan nama option dan nilai dari request tanpa capability check, sehingga Subscriber bisa mengubah pengaturan situs yang berdampak besar (mis. users_can_register, default_role, admin_email, atau option plugin sendiri). Patchstack mensyaratkan dampak signifikan pada opsi WordPress/pengaturan situs.",
+      "description": "AJAX/REST handler calls update_option (or update_site_option) with the option name and value from the request without a capability check, so a Subscriber can change high-impact site settings (e.g. users_can_register, default_role, admin_email, or the plugin's own option). Patchstack requires significant impact on WordPress options/site settings.",
       "grep_hints": [
         "update_option",
         "update_site_option",
@@ -1494,17 +1494,17 @@
         "register_rest_route"
       ],
       "guard_taxonomy": [
-        "authorization guard: update_option hanya untuk manage_options",
-        "input guard: nama option di-allowlist, bukan diambil dari request"
+        "authorization guard: update_option is manage_options only",
+        "input guard: the option name is allowlisted, not taken from the request"
       ],
       "id": "ac-option-update",
       "missing_condition_taxonomy": [
-        "nama option diambil langsung dari parameter request sehingga option apa pun bisa ditulis",
-        "handler update pengaturan tanpa current_user_can('manage_options')",
-        "nilai option tidak divalidasi sehingga bisa berisi payload (mis. default_role=administrator)"
+        "an option name is taken directly from a request parameter, so any option can be written",
+        "a handler updating settings without current_user_can('manage_options')",
+        "an option value is not validated, so it can contain a payload (e.g. default_role=administrator)"
       ],
       "mvdp_only": false,
-      "name": "Option update oleh peran rendah (arbitrary settings change)",
+      "name": "Option update by a low role (arbitrary settings change)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -1523,7 +1523,7 @@
         "privilege-escalation"
       ],
       "category": "access-control",
-      "description": "Subscriber/Customer bisa menulis user meta milik sendiri atau orang lain lewat REST post meta / update_user_meta tanpa auth_callback ketat. Berbahaya bila meta yang ditulis memengaruhi capability (mis. wp_capabilities, atau meta yang dibaca sebagai flag admin/premium) sehingga berujung privilege escalation.",
+      "description": "Subscriber/Customer can write their own or someone else's user meta via REST post meta / update_user_meta without a strict auth_callback. Dangerous if the meta written affects capability (e.g. wp_capabilities, or meta read as an admin/premium flag), ending in privilege escalation.",
       "grep_hints": [
         "update_user_meta",
         "register_meta",
@@ -1532,17 +1532,17 @@
         "register_rest_route"
       ],
       "guard_taxonomy": [
-        "authorization guard: meta key sensitif didaftarkan dengan auth_callback yang memeriksa capability",
-        "input guard: meta key di-allowlist dan nilai divalidasi"
+        "authorization guard: a sensitive meta key is registered with an auth_callback that checks capability",
+        "input guard: meta keys are allowlisted and values validated"
       ],
       "id": "ac-user-meta-write",
       "missing_condition_taxonomy": [
-        "register_meta tanpa auth_callback sehingga meta apa pun bisa ditulis Subscriber",
-        "meta wp_capabilities atau flag peran bisa ditulis langsung lewat REST user meta",
-        "guard hanya ada di layar profil admin, handler REST tidak memeriksa"
+        "register_meta without auth_callback, so any meta can be written by a Subscriber",
+        "wp_capabilities meta or a role flag can be written directly via REST user meta",
+        "the guard exists only on the admin profile screen; the REST handler does not check"
       ],
       "mvdp_only": false,
-      "name": "User meta write oleh peran rendah (jalur eskalasi peran)",
+      "name": "User meta write by a low role (role escalation path)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -1561,7 +1561,7 @@
         "broken-access-control"
       ],
       "category": "access-control",
-      "description": "Peran rendah bisa menentukan role saat registrasi atau pembuatan user (parameter role dari request diteruskan ke wp_insert_user), atau bisa meng-assign role ke user lain lewat AJAX/REST, sehingga akun baru langsung menjadi Administrator atau Contributor. Catatan scope: registrasi arbitrer hanya diterima bila menghasilkan akun Administrator.",
+      "description": "A low role can set the role at registration or user creation (a role parameter from the request is passed to wp_insert_user), or can assign a role to another user via AJAX/REST, so a new account immediately becomes Administrator or Contributor. Scope note: arbitrary registration is only accepted if it produces an Administrator account.",
       "grep_hints": [
         "wp_insert_user",
         "register",
@@ -1571,14 +1571,14 @@
         "grant"
       ],
       "guard_taxonomy": [
-        "input guard: role saat registrasi selalu default_role dari pengaturan situs, tidak pernah dari request",
+        "input guard: the role at registration is always the site settings' default_role, never from the request",
         "authorization guard: pemberian role butuh promote_users/create_users"
       ],
       "id": "ac-role-assignment",
       "missing_condition_taxonomy": [
-        "parameter role dari form registrasi diteruskan langsung ke wp_insert_user",
-        "endpoint pembuatan user tanpa capability check sehingga Subscriber bisa membuat admin",
-        "role assignment lewat AJAX hanya memeriksa login, bukan capability promote"
+        "a role parameter from the registration form is passed directly to wp_insert_user",
+        "a user-creation endpoint without a capability check, so a Subscriber can create an admin",
+        "role assignment via AJAX only checks login, not the promote capability"
       ],
       "mvdp_only": false,
       "name": "Privilege escalation via role assignment / registrasi",
@@ -1600,7 +1600,7 @@
         "lfi"
       ],
       "category": "access-control",
-      "description": "Parameter nama file/template/bahasa (download handler, template loader, language file) dirangkai ke path tanpa normalisasi, sehingga '../' membaca file di luar direktori yang diizinkan. Patchstack mensyaratkan kontrol penuh atas path DAN ekstensi untuk kelas file read/download.",
+      "description": "A file/template/language name parameter (download handler, template loader, language file) is concatenated into a path without normalization, so '../' reads files outside the allowed directory. Patchstack requires full control over path AND extension for the file read/download class.",
       "grep_hints": [
         "readfile",
         "include",
@@ -1611,14 +1611,14 @@
         "realpath"
       ],
       "guard_taxonomy": [
-        "input guard: nama file di-allowlist atau dipaksa basename + dicek realpath tetap di direktori tujuan",
-        "input guard: ekstensi di-allowlist dan traversal ../ ditolak"
+        "input guard: the file name is allowlisted or forced to basename + checked with realpath to stay in the destination directory",
+        "input guard: the extension is allowlisted and ../ traversal is rejected"
       ],
       "id": "ac-path-traversal",
       "missing_condition_taxonomy": [
-        "parameter file dirangkai langsung ke readfile/include tanpa basename/realpath",
-        "validasi hanya memeriksa awalan path, bukan traversal setelah normalisasi",
-        "ekstensi tidak dibatasi sehingga file konfigurasi/log bisa dibaca"
+        "a file parameter is concatenated directly into readfile/include without basename/realpath",
+        "validation only checks the path prefix, not traversal after normalization",
+        "extension not restricted, so config/log files can be read"
       ],
       "mvdp_only": false,
       "name": "Path traversal via download / template / language handler",
@@ -1640,7 +1640,7 @@
         "info-disclosure"
       ],
       "category": "access-control",
-      "description": "Handler unduhan atau media menerima path/ID file dan mengembalikan isinya tanpa memeriksa kepemilikan dan tanpa membatasi direktori, sehingga file sensitif (wp-config.php, backup, log, upload privat user lain) bisa dibaca peran rendah atau anonim.",
+      "description": "A download or media handler accepts a file path/ID and returns its contents without checking ownership and without restricting the directory, so sensitive files (wp-config.php, backups, logs, other users' private uploads) can be read by low roles or anonymous users.",
       "grep_hints": [
         "readfile",
         "fpassthru",
@@ -1650,14 +1650,14 @@
         "attachment_id"
       ],
       "guard_taxonomy": [
-        "ownership guard: file privat hanya bisa diunduh pemiliknya atau peran ber-capability",
-        "input guard: path dibatasi ke direktori upload publik dan ekstensi di-allowlist"
+        "ownership guard: a private file can only be downloaded by its owner or a capable role",
+        "input guard: the path is limited to the public upload directory and the extension is allowlisted"
       ],
       "id": "ac-file-read",
       "missing_condition_taxonomy": [
-        "ID attachment/file diteruskan ke readfile tanpa cek kepemilikan",
-        "path file dari request dipakai mentah sehingga file di luar upload bisa dibaca",
-        "file backup/log disimpan di direktori web-accessible dengan nama yang bisa ditebak"
+        "Attachment/file ID passed to readfile without an ownership check",
+        "a file path from the request is used raw, so files outside uploads can be read",
+        "backup/log files stored in a web-accessible directory under a guessable name"
       ],
       "mvdp_only": false,
       "name": "Arbitrary file read via media / download handler",
@@ -1679,7 +1679,7 @@
         "broken-access-control"
       ],
       "category": "access-control",
-      "description": "Handler hapus (media, lampiran, backup, cache) memanggil unlink() dengan path dari request tanpa capability dan ownership check, sehingga Subscriber/anonim bisa menghapus file arbitrer — termasuk file plugin/tema atau upload user lain. Patchstack mensyaratkan kontrol penuh atas path dan ekstensi.",
+      "description": "A delete handler (media, attachment, backup, cache) calls unlink() with a path from the request without capability and ownership checks, so Subscriber/anonymous can delete arbitrary files — including plugin/theme files or other users' uploads. Patchstack requires full control over path and extension.",
       "grep_hints": [
         "unlink",
         "wp_delete_file",
@@ -1689,17 +1689,17 @@
         "wp_delete_attachment"
       ],
       "guard_taxonomy": [
-        "authorization guard: hapus file butuh capability + ownership check",
-        "input guard: path dibatasi ke direktori yang diizinkan dan ekstensi di-allowlist"
+        "authorization guard: deleting a file needs a capability + ownership check",
+        "input guard: the path is limited to the allowed directory and the extension is allowlisted"
       ],
       "id": "ac-file-delete",
       "missing_condition_taxonomy": [
-        "parameter path diteruskan langsung ke unlink() tanpa validasi",
-        "handler hapus tanpa capability check sehingga bisa dipanggil peran rendah",
-        "ID file bisa ditebak sehingga file milik user lain ikut terhapus"
+        "a path parameter is passed directly to unlink() without validation",
+        "a delete handler without a capability check, so it can be called by low roles",
+        "File ID is guessable, so another user's file also gets deleted"
       ],
       "mvdp_only": false,
-      "name": "Arbitrary file deletion via handler hapus",
+      "name": "Arbitrary file deletion via a delete handler",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -1718,7 +1718,7 @@
         "rce"
       ],
       "category": "injection",
-      "description": "Data pengguna (nama, judul, field form, shortcode attribute) disisipkan sebagai sintaks template, bukan sebagai variabel, ke engine template (Twig, Blade, Mustache, atau template kustom plugin), sehingga penyerang bisa mengeksekusi ekspresi template dan — bila sandbox lemah — mencapai RCE.",
+      "description": "User data (name, title, form field, shortcode attribute) is inserted as template syntax, not as a variable, into a template engine (Twig, Blade, Mustache, or the plugin's custom template), so an attacker can execute template expressions and — if the sandbox is weak — reach RCE.",
       "grep_hints": [
         "Twig",
         "Blade",
@@ -1729,14 +1729,14 @@
         "eval"
       ],
       "guard_taxonomy": [
-        "input guard: data pengguna hanya diteruskan sebagai variabel template, bukan sebagai kode template",
-        "configuration guard: template engine berjalan dengan sandbox yang membatasi method/filter berbahaya"
+        "input guard: user data is only passed as template variables, never as template code",
+        "configuration guard: the template engine runs with a sandbox that restricts dangerous methods/filters"
       ],
       "id": "inj-ssti",
       "missing_condition_taxonomy": [
-        "input pengguna dirangkai ke string template sebelum di-render",
-        "sandbox template tidak aktif atau mengizinkan filter/method berbahaya",
-        "shortcode/block attribute menjadi nama template yang bisa dikendalikan penyerang"
+        "user input is concatenated into a template string before rendering",
+        "the template sandbox is off or allows dangerous filters/methods",
+        "a shortcode/block attribute becomes an attacker-controllable template name"
       ],
       "mvdp_only": false,
       "name": "SSTI via template engine (Twig/Blade/dll)",
@@ -1758,7 +1758,7 @@
         "deserialization"
       ],
       "category": "injection",
-      "description": "Data yang dikendalikan penyerang (cookie, field impor, meta, cache, parameter request) diteruskan ke unserialize() atau maybe_unserialize() tanpa validasi, sehingga gadget chain di WordPress/plugin bisa dipicu dan berujung penghapusan file, perubahan option, atau RCE. Termasuk deserialisasi via cookie dan via kolom impor.",
+      "description": "Attacker-controlled data (cookie, import field, meta, cache, request parameter) is passed to unserialize() or maybe_unserialize() without validation, so a gadget chain in WordPress/plugins can be triggered, ending in file deletion, option changes, or RCE. Includes deserialization via cookie and via import columns.",
       "grep_hints": [
         "unserialize",
         "maybe_unserialize",
@@ -1768,14 +1768,14 @@
         "import"
       ],
       "guard_taxonomy": [
-        "input guard: data eksternal tidak pernah di-unserialize; pakai JSON dengan allowed_classes=false",
-        "input guard: nilai serialisasi ditandatangani (HMAC) dan diverifikasi sebelum di-unserialize"
+        "input guard: external data is never unserialized; use JSON with allowed_classes=false",
+        "input guard: serialized values are signed (HMAC) and verified before unserializing"
       ],
       "id": "inj-object-injection",
       "missing_condition_taxonomy": [
-        "nilai cookie/parameter di-unserialize langsung tanpa HMAC",
-        "kolom impor atau meta tersimpan di-unserialize saat dibaca",
-        "gadget chain tersedia di core/plugin yang ter-load (mis. __destruct/__wakeup yang menghapus file)"
+        "a cookie/parameter value is unserialized directly without HMAC",
+        "an imported column or stored meta is unserialized when read",
+        "a gadget chain is available in the loaded core/plugins (e.g. __destruct/__wakeup that deletes files)"
       ],
       "mvdp_only": false,
       "name": "PHP object injection via unserialize / maybe_unserialize",
@@ -1797,7 +1797,7 @@
         "rce"
       ],
       "category": "injection",
-      "description": "Input pengguna (nama file, URL, opsi) diteruskan ke shell_exec/exec/passthru/proc_open — mis. untuk backup, konversi gambar, impor, atau optimasi — tanpa escaping, sehingga terjadi command injection atau argument injection lewat nilai berawalan '-'.",
+      "description": "User input (file name, URL, option) is passed to shell_exec/exec/passthru/proc_open — e.g. for backup, image conversion, import, or optimization — without escaping, causing command injection or argument injection via values starting with '-'.",
       "grep_hints": [
         "shell_exec",
         "exec(",
@@ -1809,14 +1809,14 @@
         "ffmpeg"
       ],
       "guard_taxonomy": [
-        "input guard: pemanggilan shell tidak pernah memakai input pengguna; argumen di-allowlist dan di-escapeshellarg",
-        "authorization guard: endpoint yang memanggil shell tidak bisa dijangkau peran rendah"
+        "input guard: shell calls never use user input; arguments are allowlisted and passed through escapeshellarg",
+        "authorization guard: an endpoint that calls the shell cannot be reached by low roles"
       ],
       "id": "inj-command",
       "missing_condition_taxonomy": [
-        "parameter request dirangkai langsung ke string perintah shell",
-        "argument injection: nilai diawali '-' sehingga opsi berbahaya (mis. --output) bisa disuntik",
-        "nama file dari upload dipakai sebagai argumen shell tanpa escaping"
+        "a request parameter is concatenated directly into a shell command string",
+        "argument injection: a value starting with '-' so dangerous options (e.g. --output) can be injected",
+        "an upload file name is used as a shell argument without escaping"
       ],
       "mvdp_only": false,
       "name": "Command injection via shell (backup, converter, importer)",
@@ -1838,7 +1838,7 @@
         "header-injection"
       ],
       "category": "injection",
-      "description": "Input pengguna yang mengandung \\r\\n disisipkan ke header respons (Location, Content-Disposition, Set-Cookie) atau nama file unduhan tanpa strip, sehingga penyerang bisa menyuntik header tambahan atau memalsukan respons. Nilai penuh bila dirangkai ke header injection atau response splitting; sendiri tanpa dampak lanjutan biasanya terlalu lemah untuk submit.",
+      "description": "User input containing \\r\\n is inserted into response headers (Location, Content-Disposition, Set-Cookie) or a download file name without stripping, so an attacker can inject extra headers or forge the response. Full value when chained to header injection or response splitting; alone without follow-on impact it is usually too weak to submit.",
       "grep_hints": [
         "header(",
         "wp_redirect",
@@ -1848,14 +1848,14 @@
         "Location"
       ],
       "guard_taxonomy": [
-        "input guard: CRLF di-strip dari semua nilai yang masuk ke header/nama file",
-        "output guard: header dibangun dari nilai tervalidasi, bukan string mentah dari request"
+        "input guard: CRLF is stripped from all values entering a header/file name",
+        "output guard: headers are built from validated values, not raw strings from the request"
       ],
       "id": "inj-crlf",
       "missing_condition_taxonomy": [
-        "nilai dari request disisipkan langsung ke header Location/Content-Disposition",
-        "nama file unduhan diambil dari input tanpa sanitasi CRLF",
-        "parser difference: server/proxy menafsirkan CRLF sebagai pemisah header baru"
+        "a value from the request is inserted directly into a Location/Content-Disposition header",
+        "a download file name is taken from input without CRLF sanitization",
+        "parser difference: a server/proxy interprets CRLF as a new header separator"
       ],
       "mvdp_only": false,
       "name": "CRLF injection via header / nama file / redirect",
@@ -1877,7 +1877,7 @@
         "blind-sqli"
       ],
       "category": "injection",
-      "description": "Parameter AJAX/REST (id, search, filter, orderby) dirangkai langsung ke query $wpdb tanpa $wpdb->prepare dan tanpa casting/allowlist, sehingga terjadi SQL injection (error-based, union-based, atau blind). Vektor ini berbeda dari rest-orderby-like karena mencakup semua parameter query, bukan hanya sort/LIKE.",
+      "description": "AJAX/REST parameters (id, search, filter, orderby) are concatenated directly into a $wpdb query without $wpdb->prepare and without casting/allowlist, causing SQL injection (error-based, union-based, or blind). This vector differs from rest-orderby-like because it covers all query parameters, not just sort/LIKE.",
       "grep_hints": [
         "$wpdb->query",
         "$wpdb->get_results",
@@ -1888,17 +1888,17 @@
         "ORDER BY"
       ],
       "guard_taxonomy": [
-        "input guard: semua nilai memakai $wpdb->prepare dengan placeholder bertipe benar",
-        "input guard: kolom sort/filter di-allowlist dan ID di-cast (int)"
+        "input guard: all values use $wpdb->prepare with correctly typed placeholders",
+        "input guard: sort/filter columns are allowlisted and IDs are cast (int)"
       ],
       "id": "inj-sql-injection",
       "missing_condition_taxonomy": [
-        "variabel request dirangkai langsung ke string SQL tanpa prepare",
-        "placeholder %s dipakai untuk nama tabel/kolom sehingga tidak melindungi",
-        "parameter search/filter diteruskan ke query mentah lewat WP_Query meta_query tanpa sanitasi"
+        "a request variable is concatenated directly into a SQL string without prepare",
+        "the %s placeholder is used for a table/column name, so it does not protect",
+        "a search/filter parameter is passed to a raw query via WP_Query meta_query without sanitization"
       ],
       "mvdp_only": false,
-      "name": "SQL injection klasik via AJAX/REST (tanpa prepare)",
+      "name": "Classic SQL injection via AJAX/REST (without prepare)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -1917,7 +1917,7 @@
         "auth-bypass"
       ],
       "category": "auth-session",
-      "description": "Endpoint login (atau verifikasi OTP/kode) milik plugin tidak membatasi percobaan: tidak ada lockout, CAPTCHA, atau jeda, sehingga kredensial atau kode bisa ditebak dengan percobaan berulang. Kuat bila dikombinasikan dengan username enumeration atau password lemah; lemah bila hanya teori tanpa bukti tidak ada batas.",
+      "description": "A plugin login endpoint (or OTP/code verification) does not limit attempts: no lockout, CAPTCHA, or delay, so credentials or codes can be guessed with repeated attempts. Strong when combined with username enumeration or weak passwords; weak when only theoretical with no proof of missing limits.",
       "grep_hints": [
         "wp_authenticate",
         "wp_signon",
@@ -1929,17 +1929,17 @@
         "transient"
       ],
       "guard_taxonomy": [
-        "rate guard: percobaan login dibatasi per user/IP dengan lockout atau jeda eksponensial",
-        "rate guard: percobaan kode OTP dibatasi dan kode hangus setelah N kali gagal"
+        "rate guard: login attempts are limited per user/IP with a lockout or exponential delay",
+        "rate guard: OTP code attempts are limited and the code expires after N failures"
       ],
       "id": "auth-bruteforce",
       "missing_condition_taxonomy": [
-        "tidak ada penghitung percobaan gagal sama sekali di endpoint login plugin",
-        "limit hanya dihitung per IP sehingga bisa di-bypass lewat rotasi IP/header X-Forwarded-For",
-        "lockout bisa di-reset dengan request biasa (mis. halaman login ulang menghapus transient)"
+        "no failed-attempt counter at all on the plugin login endpoint",
+        "a limit is only counted per IP, so it can be bypassed via IP rotation / X-Forwarded-For header",
+        "a lockout can be reset with an ordinary request (e.g. re-loading the login page clears the transient)"
       ],
       "mvdp_only": false,
-      "name": "Brute force login tanpa rate limit / lockout",
+      "name": "Brute-force login without rate limiting / lockout",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -1958,7 +1958,7 @@
         "2fa-bypass"
       ],
       "category": "auth-session",
-      "description": "Kode 2FA/OTP tidak terikat ke sesi dan tujuan (login vs reset), tidak punya batas percobaan, bisa dipakai ulang, atau bisa ditebak (kode pendek/statis), sehingga penyerang bisa melewati langkah kedua dan masuk ke akun korban.",
+      "description": "A 2FA/OTP code is not bound to session and purpose (login vs reset), has no attempt limit, can be reused, or can be guessed (short/static code), so an attacker can pass the second step and enter the victim's account.",
       "grep_hints": [
         "2fa",
         "otp",
@@ -1969,17 +1969,17 @@
         "google_authenticator"
       ],
       "guard_taxonomy": [
-        "binding guard: kode terikat ke sesi user + tujuan + expiry singkat",
-        "rate guard: percobaan kode dibatasi dan kode hangus setelah dipakai atau setelah N gagal"
+        "binding guard: the code is bound to the user session + purpose + short expiry",
+        "rate guard: code attempts are limited and the code expires after use or after N failures"
       ],
       "id": "auth-2fa-bypass",
       "missing_condition_taxonomy": [
-        "kode OTP tidak terikat ke sesi sehingga kode satu sesi bisa dipakai di sesi lain",
-        "kode bisa dipakai berulang kali atau tidak kedaluwarsa",
-        "tidak ada batas percobaan sehingga kode 6 digit bisa di-brute-force"
+        "an OTP code is not bound to a session, so one session's code can be used in another session",
+        "a code can be reused or does not expire",
+        "no attempt limit, so a 6-digit code can be brute-forced"
       ],
       "mvdp_only": false,
-      "name": "Bypass 2FA / OTP: limit, binding, atau reuse hilang",
+      "name": "2FA / OTP bypass: limit, binding, or reuse missing",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -1999,7 +1999,7 @@
         "host-header-injection"
       ],
       "category": "auth-session",
-      "description": "Link reset password (atau magic link) dibangun dari Host header request tanpa validasi, sehingga penyerang bisa meminta reset untuk akun korban dan mengarahkan link reset berisi token ke domain penyerang. Berujung account takeover bila token bocor lewat log/referer atau bila korban mengklik link di domain penyerang.",
+      "description": "A password reset link (or magic link) is built from the request's Host header without validation, so an attacker can request a reset for the victim's account and direct the reset link containing the token to the attacker's domain. Ends in account takeover if the token leaks via log/referer or if the victim clicks a link on the attacker's domain.",
       "grep_hints": [
         "get_password_reset_key",
         "resetpass",
@@ -2010,14 +2010,14 @@
         "reset_link"
       ],
       "guard_taxonomy": [
-        "input guard: host reset link diambil dari pengaturan situs (home_url), bukan dari Host header",
-        "binding guard: token reset terikat ke user + expiry + single-use"
+        "input guard: the reset-link host comes from the site settings (home_url), not from the Host header",
+        "binding guard: the reset token is bound to the user + expiry + single-use"
       ],
       "id": "auth-host-header-reset",
       "missing_condition_taxonomy": [
-        "URL reset dibangun dari $_SERVER['HTTP_HOST'] tanpa allowlist",
-        "email reset memakai host dari request sehingga token terkirim ke domain penyerang",
-        "tidak ada validasi bahwa host yang dipakai adalah domain situs sendiri"
+        "A reset URL is built from $_SERVER['HTTP_HOST'] without an allowlist",
+        "a reset email uses the host from the request, so the token is sent to the attacker's domain",
+        "no validation that the host used is the site's own domain"
       ],
       "mvdp_only": false,
       "name": "Host header injection / password reset poisoning",
@@ -2039,7 +2039,7 @@
         "info-disclosure"
       ],
       "category": "dom-client",
-      "description": "Endpoint REST/AJAX mengembalikan Access-Control-Allow-Origin: <origin penyerang> dengan Allow-Credentials: true, sehingga situs penyerang bisa membaca respons sensitif (data user, token, konten privat) dari browser korban yang sedang login.",
+      "description": "A REST/AJAX endpoint returns Access-Control-Allow-Origin: <attacker origin> with Allow-Credentials: true, so an attacker site can read sensitive responses (user data, tokens, private content) from a logged-in victim's browser.",
       "grep_hints": [
         "Access-Control-Allow-Origin",
         "HTTP_ORIGIN",
@@ -2048,14 +2048,14 @@
         "send_headers"
       ],
       "guard_taxonomy": [
-        "output guard: origin di-allowlist dan kredensial hanya untuk origin tepercaya",
-        "authorization guard: data sensitif tidak dikembalikan ke origin lintas situs"
+        "output guard: origin is allowlisted and credentials only go to trusted origins",
+        "authorization guard: sensitive data is not returned to cross-site origins"
       ],
       "id": "dom-cors",
       "missing_condition_taxonomy": [
-        "header CORS merefleksikan Origin apa pun dari request",
-        "Allow-Credentials: true dipadukan dengan origin wildcard/refleksi",
-        "endpoint sensitif bisa dibaca lintas origin tanpa token tambahan"
+        "a CORS header reflecting any Origin from the request",
+        "Allow-Credentials: true combined with a wildcard/reflected origin",
+        "a sensitive endpoint can be read cross-origin without an extra token"
       ],
       "mvdp_only": false,
       "name": "CORS misconfiguration: origin direfleksikan + kredensial",
@@ -2077,7 +2077,7 @@
         "ui-redressing"
       ],
       "category": "dom-client",
-      "description": "Halaman sensitif (pengaturan plugin, konfirmasi aksi, halaman admin yang bisa di-frame) tidak mengirim X-Frame-Options atau CSP frame-ancestors, sehingga bisa di-embed di iframe situs penyerang dan korban bisa diklik untuk melakukan aksi tanpa sadar. Patchstack tidak menerima clickjacking sendirian — hanya berguna sebagai chain ke CSRF/aksi sensitif.",
+      "description": "Sensitive pages (plugin settings, action confirmations, admin pages that can be framed) do not send X-Frame-Options or CSP frame-ancestors, so they can be embedded in an attacker site's iframe and the victim can be tricked into clicking to perform an action unknowingly. Patchstack does not accept clickjacking alone — only useful as a chain to CSRF/sensitive actions.",
       "grep_hints": [
         "X-Frame-Options",
         "frame-ancestors",
@@ -2086,18 +2086,18 @@
         "admin_init"
       ],
       "guard_taxonomy": [
-        "output guard: X-Frame-Options: SAMEORIGIN/DENY atau CSP frame-ancestors 'self' di halaman sensitif",
-        "intent guard: aksi sensitif tetap butuh nonce sehingga klik yang dibajak tidak cukup"
+        "output guard: X-Frame-Options: SAMEORIGIN/DENY or CSP frame-ancestors 'self' on sensitive pages",
+        "intent guard: a sensitive action still needs a nonce, so a hijacked click is not enough"
       ],
       "id": "dom-clickjacking",
       "missing_condition_taxonomy": [
-        "tidak ada header anti-framing di halaman pengaturan/aksi plugin",
-        "aksi sensitif bisa dipicu sekali klik tanpa nonce sehingga framing saja sudah cukup"
+        "no anti-framing header on plugin settings/action pages",
+        "A sensitive action can be triggered with a single click without a nonce, so framing alone is enough"
       ],
       "mvdp_only": false,
       "name": "Clickjacking: X-Frame-Options / frame-ancestors hilang",
       "never_submit": true,
-      "never_submit_reason": "Clickjacking saja tidak ada di daftar kelas yang diterima Patchstack 2026; hanya berguna sebagai chain ke aksi sensitif (mis. CSRF tanpa nonce) — jangan submit sendirian.",
+      "never_submit_reason": "Clickjacking alone is not on the list of classes Patchstack 2026 accepts; only useful as a chain into a sensitive action (e.g. CSRF without a nonce) — do not submit it alone.",
       "priority": 2,
       "probe_ids": [
         "p-dom-clickjacking"
@@ -2112,7 +2112,7 @@
         "broken-access-control"
       ],
       "category": "dom-client",
-      "description": "Aksi state-changing (ubah pengaturan, hapus data, ubah role, kirim sesuatu) bisa dipicu lintas situs karena handler tidak memeriksa nonce, atau nonce tidak terikat ke aksi/objek/user. Patchstack mensyaratkan CSRF berujung pada salah satu aksi tulis yang diterima (mis. arbitrary settings change, priv esc, hapus file).",
+      "description": "State-changing actions (change settings, delete data, change roles, send something) can be triggered cross-site because the handler does not check a nonce, or the nonce is not bound to the action/object/user. Patchstack requires CSRF to end in one of the accepted write actions (e.g. arbitrary settings change, priv esc, file deletion).",
       "grep_hints": [
         "wp_nonce",
         "check_admin_referer",
@@ -2122,17 +2122,17 @@
         "update_option"
       ],
       "guard_taxonomy": [
-        "intent guard: nonce wajib dan terikat ke aksi + objek + user di setiap handler state-changing",
-        "authorization guard: handler juga memeriksa capability, bukan hanya nonce"
+        "intent guard: a nonce is required and bound to action + object + user in every state-changing handler",
+        "authorization guard: the handler also checks capability, not just the nonce"
       ],
       "id": "dom-csrf",
       "missing_condition_taxonomy": [
-        "handler state-changing tanpa pemeriksaan nonce sama sekali",
-        "nonce diperiksa tapi tidak terikat ke objek sehingga nonce dari objek sendiri bisa dipakai untuk objek lain",
-        "aksi GET mengubah state sehingga bisa dipicu lewat <img> lintas situs"
+        "a state-changing handler with no nonce check at all",
+        "a nonce is checked but not bound to the object, so a nonce from your own object can be used for another object",
+        "A GET action changes state, so it can be triggered cross-site via <img>"
       ],
       "mvdp_only": false,
-      "name": "CSRF pada aksi sensitif (nonce hilang / tidak terikat)",
+      "name": "CSRF on sensitive actions (nonce missing / not bound)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -2151,7 +2151,7 @@
         "cache-poisoning"
       ],
       "category": "cache-poisoning",
-      "description": "Input pengguna (header, query, cookie) disisipkan ke respons yang mengandung tag ESI (<esi:include>) tanpa sanitasi, sehingga cache/CDN (mis. LiteSpeed/Varnish) mengeksekusi include arbitrer saat merender halaman untuk korban — termasuk include konten privat atau halaman admin.",
+      "description": "User input (header, query, cookie) is inserted into a response containing ESI tags (<esi:include>) without sanitization, so the cache/CDN (e.g. LiteSpeed/Varnish) executes arbitrary includes when rendering the page for the victim — including including private content or admin pages.",
       "grep_hints": [
         "esi:include",
         "ESI",
@@ -2161,14 +2161,14 @@
         "X-LiteSpeed"
       ],
       "guard_taxonomy": [
-        "output guard: input pengguna tidak pernah dirender sebagai tag ESI; tag ESI hanya dari template tepercaya",
-        "network guard: ESI hanya diproses dari origin tepercaya, bukan dari input request"
+        "output guard: user input is never rendered as an ESI tag; ESI tags come only from trusted templates",
+        "network guard: ESI is only processed from a trusted origin, not from request input"
       ],
       "id": "cache-esi-injection",
       "missing_condition_taxonomy": [
-        "nilai dari request dirender mentah ke halaman yang mengandung tag ESI",
-        "cache/CDN memproses tag ESI dari respons yang mengandung input penyerang",
-        "ESI include bisa mengarah ke URL/path privat sehingga konten privat bocor ke cache publik"
+        "a value from the request is rendered raw into a page containing ESI tags",
+        "the cache/CDN processes ESI tags from a response containing attacker input",
+        "An ESI include can point to a private URL/path so private content leaks into the public cache"
       ],
       "mvdp_only": false,
       "name": "ESI injection via tag Edge Side Includes",
@@ -2191,7 +2191,7 @@
         "idor"
       ],
       "category": "api",
-      "description": "Plugin mengekspos endpoint GraphQL (WPGraphQL atau kustom) tanpa mematikan introspection di produksi dan/atau tanpa field-level authorization, sehingga penyerang bisa memetakan skema, mengakses field privat (email, harga, konten draft), atau menjalankan mutasi milik peran lain lewat alias/batching.",
+      "description": "A plugin exposes a GraphQL endpoint (WPGraphQL or custom) without disabling introspection in production and/or without field-level authorization, so an attacker can map the schema, access private fields (email, price, draft content), or run another role's mutations via alias/batching.",
       "grep_hints": [
         "graphql",
         "WPGraphQL",
@@ -2201,14 +2201,14 @@
         "introspection"
       ],
       "guard_taxonomy": [
-        "authorization guard: setiap field/mutasi memeriksa capability + ownership, bukan hanya login",
-        "configuration guard: introspection dimatikan di produksi dan query depth/batching dibatasi"
+        "authorization guard: every field/mutation checks capability + ownership, not just login",
+        "configuration guard: introspection is off in production and query depth/batching is limited"
       ],
       "id": "api-graphql",
       "missing_condition_taxonomy": [
-        "introspection aktif sehingga seluruh skema + field privat bisa dipetakan anonim",
-        "resolver field privat tanpa cek capability/ownership",
-        "mutasi (update/delete) bisa dipanggil peran rendah lewat alias atau batching"
+        "introspection is active, so the whole schema + private fields can be mapped anonymously",
+        "a private-field resolver without a capability/ownership check",
+        "a mutation (update/delete) can be called by a low role via alias or batching"
       ],
       "mvdp_only": false,
       "name": "GraphQL: introspection / field-level auth hilang",
@@ -2231,7 +2231,7 @@
         "info-disclosure"
       ],
       "category": "api",
-      "description": "Plugin memakai WebSocket (notifikasi realtime, chat, live update) tanpa memeriksa autentikasi saat handshake, origin, atau binding channel ke user/tenant, sehingga penyerang bisa subscribe ke channel user lain, menerima data privat, atau mengirim pesan sebagai user lain.",
+      "description": "A plugin uses WebSocket (realtime notifications, chat, live updates) without checking authentication at handshake, origin, or channel-to-user/tenant binding, so an attacker can subscribe to another user's channel, receive private data, or send messages as another user.",
       "grep_hints": [
         "websocket",
         "socket",
@@ -2243,16 +2243,16 @@
       ],
       "guard_taxonomy": [
         "authentication guard: handshake WebSocket memeriksa sesi/token seperti endpoint HTTP",
-        "binding guard: subscription channel diikat ke user/tenant dan dicek per pesan"
+        "binding guard: a subscription channel is bound to the user/tenant and checked per message"
       ],
       "id": "api-websocket",
       "missing_condition_taxonomy": [
-        "handshake WebSocket tanpa pemeriksaan sesi sehingga siapa pun bisa terhubung",
-        "nama channel dari klien dipakai mentah tanpa cek kepemilikan",
-        "pesan tidak diperiksa per-message sehingga satu koneksi bisa menulis ke channel orang lain"
+        "a WebSocket handshake without a session check, so anyone can connect",
+        "a channel name from the client is used raw without an ownership check",
+        "messages are not checked per-message, so one connection can write to someone else's channel"
       ],
       "mvdp_only": false,
-      "name": "WebSocket: handshake / channel subscription tanpa auth",
+      "name": "WebSocket: handshake / channel subscription without auth",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
@@ -2272,7 +2272,7 @@
         "dom-xss"
       ],
       "category": "second-order",
-      "description": "Field yang disimpan peran rendah dikembalikan mentah oleh REST lalu disisipkan JS frontend ke innerHTML/document.write/jQuery .html() (atau ke blok <script> tanpa JSON_HEX_TAG), sehingga payload tereksekusi di browser pengunjung/admin yang memuat halaman tersebut. Berbeda dari so-export-rest yang fokus ke export file; vektor ini khusus jalur REST -> JS sink.",
+      "description": "A field stored by a low role is returned raw by REST and then inserted by frontend JS into innerHTML/document.write/jQuery .html() (or into a <script> block without JSON_HEX_TAG), so the payload executes in the browser of a visitor/admin loading that page. Unlike so-export-rest, which focuses on file export, this vector is specifically the REST -> JS sink path.",
       "grep_hints": [
         "register_rest_route",
         "innerHTML",
@@ -2283,17 +2283,17 @@
         "fetch("
       ],
       "guard_taxonomy": [
-        "output guard: REST mengembalikan field ter-escape atau JS memakai textContent/createElement",
-        "output guard: JSON yang disisipkan ke <script> memakai JSON_HEX_TAG"
+        "output guard: REST returns escaped fields, or JS uses textContent/createElement",
+        "output guard: JSON inserted into <script> uses JSON_HEX_TAG"
       ],
       "id": "so-rest-js-xss",
       "missing_condition_taxonomy": [
-        "REST mengembalikan field mentah yang langsung dimasukkan JS ke innerHTML",
-        "JSON disisipkan ke blok <script> tanpa JSON_HEX_TAG sehingga tag script bisa ditutup penyerang",
-        "victim action: korban cukup membuka halaman yang memuat komponen JS tersebut"
+        "REST returns a raw field that JS inserts directly into innerHTML",
+        "JSON inserted into a <script> block without JSON_HEX_TAG, so an attacker can close the script tag",
+        "victim action: the victim only needs to open the page loading that JS component"
       ],
       "mvdp_only": false,
-      "name": "Second-order XSS: REST response dimakan JS ke innerHTML",
+      "name": "Second-order XSS: a REST response consumed by JS into innerHTML",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -2313,7 +2313,7 @@
         "broken-access-control"
       ],
       "category": "auth-session",
-      "description": "Nonce WordPress (10 karakter hex) sering terekspos ke Subscriber lewat dashboard HTML, wpApiSettings, atau wp_localize_script. Nonce itu sendiri bukan rahasia, tapi bila nonce tidak terikat ke aksi + objek + user, nonce yang dipanen dari satu konteks (mis. form milik sendiri) bisa dipakai ulang untuk aksi/objek milik korban. Preseden: Instagram Feed W1 (sbi_nonce terlihat Subscriber). Uji: panen semua nonce dari halaman yang bisa dijangkau Subscriber, lalu replay tiap nonce ke aksi/objek lain.",
+      "description": "A WordPress nonce (10 hex characters) is often exposed to Subscriber via the dashboard HTML, wpApiSettings, or wp_localize_script. The nonce itself is not a secret, but if a nonce is not bound to action + object + user, a nonce harvested from one context (e.g. your own form) can be reused for a victim's action/object. Precedent: Instagram Feed W1 (sbi_nonce visible to Subscriber). Test: harvest all nonces from pages a Subscriber can reach, then replay each nonce against other actions/objects.",
       "grep_hints": [
         "wp_create_nonce",
         "wp_nonce_field",
@@ -2324,17 +2324,17 @@
         "wp_verify_nonce"
       ],
       "guard_taxonomy": [
-        "intent guard: nonce terikat ke aksi + objek + user (bukan satu nonce global)",
-        "authorization guard: handler juga memeriksa capability + ownership, bukan hanya nonce"
+        "intent guard: the nonce is bound to action + object + user (not one global nonce)",
+        "authorization guard: the handler also checks capability + ownership, not just the nonce"
       ],
       "id": "nonce-harvest",
       "missing_condition_taxonomy": [
-        "satu nonce dipakai untuk banyak aksi/objek sehingga nonce dari konteks A lolos di konteks B",
-        "nonce terlihat di halaman/JS yang bisa dibaca Subscriber (localized script, dashboard HTML)",
-        "handler hanya memeriksa nonce, tanpa capability atau ownership check"
+        "one nonce is used for many actions/objects, so a nonce from context A passes in context B",
+        "a nonce is visible on a page/JS readable by Subscriber (localized script, dashboard HTML)",
+        "the handler only checks the nonce, without a capability or ownership check"
       ],
       "mvdp_only": false,
-      "name": "Nonce harvest: kumpulkan nonce Subscriber lalu uji reuse lintas user/objek",
+      "name": "Nonce harvest: collect Subscriber nonces, then test reuse across users/objects",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -2356,7 +2356,7 @@
         "verb-confusion"
       ],
       "category": "rest-edge-cases",
-      "description": "Banyak plugin hanya mengunci GET: route yang aman di GET ternyata terbuka di POST/PUT/PATCH/DELETE, atau permission_callback berbeda per method. Vektor ini sistematis: enumerasi semua route dari /wp-json/ index, lalu uji TIAP route x TIAP method (GET/POST/PUT/PATCH/DELETE) x TIAP role (unauthenticated/subscriber/customer). Satu sel matriks yang lolos tanpa capability = temuan. Modul wpaudit/enum.py membangun rencana matriks ini dari hasil enumerate_rest_routes().",
+      "description": "Many plugins only lock GET: a route that is safe on GET turns out to be open on POST/PUT/PATCH/DELETE, or the permission_callback differs per method. This vector is systematic: enumerate all routes from the /wp-json/ index, then test EACH route x EACH method (GET/POST/PUT/PATCH/DELETE) x EACH role (unauthenticated/subscriber/customer). One matrix cell that passes without a capability = a finding. Module wpaudit/enum.py builds this matrix plan from enumerate_rest_routes().",
       "grep_hints": [
         "register_rest_route",
         "permission_callback",
@@ -2366,14 +2366,14 @@
         "rest_pre_dispatch"
       ],
       "guard_taxonomy": [
-        "authorization guard: permission_callback memeriksa capability untuk SETIAP method, bukan hanya GET",
-        "input guard: method yang tidak didaftarkan ditolak (405), bukan jatuh ke handler default"
+        "authorization guard: permission_callback checks capability for EVERY method, not just GET",
+        "input guard: an unregistered method is rejected (405), not passed to a default handler"
       ],
       "id": "rest-method-role-matrix",
       "missing_condition_taxonomy": [
-        "permission_callback hanya dipasang untuk GET; POST/PUT/DELETE memakai callback longgar/beda",
-        "route mendaftarkan beberapa method dalam satu array tapi guard hanya efektif untuk satu",
-        "handler membaca method dari request secara manual (mis. $_SERVER['REQUEST_METHOD']) dan salah cabang"
+        "permission_callback is only installed for GET; POST/PUT/DELETE use a loose/different callback",
+        "a route registers several methods in one array, but the guard is only effective for one",
+        "the handler reads the method from the request manually (e.g. $_SERVER['REQUEST_METHOD']) and takes the wrong branch"
       ],
       "mvdp_only": false,
       "name": "REST method x role matrix: tiap route diuji tiap method x tiap role",
@@ -2400,7 +2400,7 @@
         "idor"
       ],
       "category": "access-control",
-      "description": "Enumerasi SEMUA aksi wp_ajax_ (auth) dan wp_ajax_nopriv_ dari kode, lalu uji tiap aksi dengan nonce hilang dan nonce tidak valid, dikali tiap role. Aksi yang mengeksekusi tanpa nonce valid (atau tanpa capability) adalah temuan; aksi yang hanya mengembalikan -1/0/403 aman. Modul wpaudit/enum.py membangun rencana ini dari hasil enumerate_ajax_actions().",
+      "description": "Enumerate ALL wp_ajax_ (auth) and wp_ajax_nopriv_ actions from the code, then test each action with a missing nonce and an invalid nonce, times each role. An action that executes without a valid nonce (or without a capability) is a finding; an action that only returns -1/0/403 is safe. Module wpaudit/enum.py builds this plan from enumerate_ajax_actions().",
       "grep_hints": [
         "wp_ajax_",
         "wp_ajax_nopriv_",
@@ -2411,16 +2411,16 @@
       ],
       "guard_taxonomy": [
         "intent guard: tiap aksi state-changing memeriksa nonce via check_ajax_referer/wp_verify_nonce",
-        "authorization guard: aksi sensitif juga memeriksa capability, bukan hanya nonce/login"
+        "authorization guard: a sensitive action also checks capability, not just nonce/login"
       ],
       "id": "ajax-enumeration",
       "missing_condition_taxonomy": [
-        "handler tanpa pemeriksaan nonce sama sekali sehingga aksi bisa dipicu lintas situs/peran rendah",
-        "nonce diperiksa tapi aksi nopriv dan auth memakai nama aksi yang sama dengan guard berbeda",
-        "aksi terdaftar nopriv 'untuk kenyamanan' padahal mengembalikan/mengubah data sensitif"
+        "a handler with no nonce check at all, so an action can be triggered cross-site / by low roles",
+        "a nonce is checked, but the nopriv and auth actions use the same action name with different guards",
+        "A nopriv-registered action 'for convenience' that actually returns/changes sensitive data"
       ],
       "mvdp_only": false,
-      "name": "AJAX enumeration: semua aksi wp_ajax_ diuji nonce hilang/tidak valid x tiap role",
+      "name": "AJAX enumeration: all wp_ajax_ actions tested with missing/invalid nonce x each role",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -2442,7 +2442,7 @@
         "privilege-escalation"
       ],
       "category": "access-control",
-      "description": "Varian pengujian sistematis dari ac-mass-assignment: ke TIAP endpoint REST/POST dikirim parameter ekstra (role, status, author, is_admin, capabilities, owner, balance, verified) dan dicek apakah handler memakai allowlist parameter atau menyimpan mentah ke wp_update_user/update_post_meta/update_option. Handler yang menyimpan mentah = mass assignment. Modul wpaudit/enum.py membangun rencana ini lewat build_mass_assignment_plan().",
+      "description": "Systematic testing variant of ac-mass-assignment: extra parameters (role, status, author, is_admin, capabilities, owner, balance, verified) are sent to EACH REST/POST endpoint and checked for whether the handler uses a parameter allowlist or stores raw into wp_update_user/update_post_meta/update_option. A handler that stores raw = mass assignment. Module wpaudit/enum.py builds this plan via build_mass_assignment_plan().",
       "grep_hints": [
         "register_rest_route",
         "wp_update_user",
@@ -2453,17 +2453,17 @@
         "args.*role"
       ],
       "guard_taxonomy": [
-        "input guard: allowlist field yang boleh ditulis peran rendah di skema REST/handler",
-        "authorization guard: field sensitif (role, status, owner) hanya ditulis server-side"
+        "input guard: an allowlist of fields that low roles may write in the REST schema/handler",
+        "authorization guard: sensitive fields (role, status, owner) are only written server-side"
       ],
       "id": "mass-assignment-extra-params",
       "missing_condition_taxonomy": [
-        "parameter role/status/author/is_admin diteruskan langsung ke fungsi simpan tanpa allowlist",
-        "handler memakai $_REQUEST mentah atau array_merge($_POST) ke data objek",
-        "skema create ketat tapi skema update longgar (atau sebaliknya) sehingga satu jalur lolos"
+        "role/status/author/is_admin parameters are passed directly to a save function without an allowlist",
+        "the handler uses raw $_REQUEST or array_merge($_POST) into object data",
+        "a strict create schema but a loose update schema (or vice versa), so one path passes"
       ],
       "mvdp_only": false,
-      "name": "Mass assignment sistematis: kirim param ekstra ke tiap handler REST/POST",
+      "name": "Systematic mass assignment: send extra params to each REST/POST handler",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
@@ -2485,7 +2485,7 @@
         "info-disclosure"
       ],
       "category": "second-order",
-      "description": "Pelacak sistematis second-order: petakan SEMUA write sink (update_user_meta, update_option, update_post_meta, set_transient) dan SEMUA read/execution sink (render layar admin, wp_mail, export CSV/REST, do_shortcode pada nilai tersimpan), lalu rangkai chain bila write dan read memakai NAMA KEY/META YANG SAMA. Preseden: AIOSEO display_name -> breadcrumb label; Duplicate Post check-changes diff (canary PRIVATE-CANARY-789 bocor setelah post jadi privat). Modul wpaudit/second_order.py (map_write_read_sinks) melakukan pemetaan ini; chain yang ketemu masih kandidat sampai dibuktikan di lab.",
+      "description": "Systematic second-order tracker: map ALL write sinks (update_user_meta, update_option, update_post_meta, set_transient) and ALL read/execution sinks (admin screen render, wp_mail, CSV/REST export, do_shortcode on stored values), then chain them when write and read use the SAME KEY/META NAME. Precedent: AIOSEO display_name -> breadcrumb label; Duplicate Post check-changes diff (canary PRIVATE-CANARY-789 leaked after the post went private). The wpaudit/second_order.py module (map_write_read_sinks) does this mapping; any chain found is still a candidate until proven in the lab.",
       "grep_hints": [
         "update_user_meta",
         "update_option",
@@ -2498,15 +2498,15 @@
         "do_shortcode"
       ],
       "guard_taxonomy": [
-        "output guard: nilai tersimpan di-escape di SETIAP jalur baca, bukan hanya jalur tulis",
-        "input guard: field yang disimpan peran rendah disanitasi sesuai konteks baca terburuknya",
-        "authorization guard: jalur baca privat (diff/preview/admin) memeriksa capability/ownership"
+        "output guard: stored values are escaped on EVERY read path, not just the write path",
+        "input guard: a field stored by a low role is sanitized for its worst read context",
+        "authorization guard: private read paths (diff/preview/admin) check capability/ownership"
       ],
       "id": "second-order-tracker",
       "missing_condition_taxonomy": [
-        "write dan read memakai key yang sama tapi konteks render berbeda (simpan aman, baca mentah)",
-        "nilai yang ditulis Subscriber dibaca kembali di konteks admin/publik tanpa escape",
-        "jalur baca (diff, preview, export, email) tidak memeriksa status/ownership objek sumber"
+        "write and read use the same key but different render contexts (store safe, read raw)",
+        "a value written by a Subscriber is read back in an admin/public context without escaping",
+        "a read path (diff, preview, export, email) does not check the source object's status/ownership"
       ],
       "mvdp_only": false,
       "name": "Second-order tracker: petakan write sink -> read sink per nama key",
@@ -2529,7 +2529,7 @@
         "business-logic"
       ],
       "category": "business-logic-race",
-      "description": "Varian pengujian berpasangan dari bl-race-double-apply: DUA request identik dikirim bersamaan (pair) ke aksi sekali-pakai — klaim reward 2x, registrasi email yang sama 2x, pakai kupon sekali-pakai 2x, tebus kuota 2x — lalu dibandingkan efeknya (satu efek = aman, dua efek = race terbukti). Satu probe curl tidak cukup; probe memakai 'pair': true + 'pair_delay_ms' dan engine menjalankan keduanya paralel. Preseden pola: check-then-use tanpa lock/atomik.",
+      "description": "Paired-testing variant of bl-race-double-apply: TWO identical requests sent together (pair) to a single-use action — claim a reward 2x, register the same email 2x, use a single-use coupon 2x, redeem a quota 2x — then compare the effects (one effect = safe, two effects = race proven). One curl probe is not enough; the probe uses 'pair': true + 'pair_delay_ms' and the engine runs both in parallel. Pattern precedent: check-then-use without a lock/atomic operation.",
       "grep_hints": [
         "get_option.*coupon",
         "update_option",
@@ -2541,14 +2541,14 @@
         "register"
       ],
       "guard_taxonomy": [
-        "state guard: decrement atomik / transaksi DB / UNIQUE constraint pada tabel pemakaian",
-        "rate guard: konsumsi sekali-pakai dicek-dan-dipakai dalam satu operasi atomik"
+        "state guard: atomic decrement / DB transaction / UNIQUE constraint on the usage table",
+        "rate guard: single-use consumption is checked-and-used in a single atomic operation"
       ],
       "id": "race-double-submit",
       "missing_condition_taxonomy": [
-        "pola check-then-use tanpa lock: cek kupon/kuota lalu pakai di dua query terpisah",
-        "registrasi memakai cek email lalu insert tanpa UNIQUE constraint sehingga duplikat lolos",
-        "timing window: request paralel dieksekusi sebelum pemakaian pertama tercatat"
+        "check-then-use pattern without a lock: check the coupon/quota, then use it in two separate queries",
+        "registration checks email, then inserts without a UNIQUE constraint, so duplicates pass",
+        "timing window: parallel requests execute before the first use is recorded"
       ],
       "mvdp_only": false,
       "name": "Race condition: double-submit berpasangan (claim, registrasi, kupon)",
@@ -2571,7 +2571,7 @@
         "info-disclosure"
       ],
       "category": "cache-poisoning",
-      "description": "Perluasan cache-deception/cache-key-confusion: kirim header/parameter yang TIDAK masuk cache key (Host, X-Forwarded-Host, X-Forwarded-Proto, query aneh, cookie bahasa/mata uang, fragment ESI) lalu cek apakah respons beracun tersimpan dan disajikan ke korban/role lain — termasuk role-confusion: fragment yang dirender untuk Subscriber/admin ikut ter-cache lalu disajikan ke anonim. Preseden: artefak LiteSpeed ESI pada audit Duplicate Post (admin-bar 'no menu' ternyata artefak ESI, bukan temuan).",
+      "description": "Extension of cache-deception/cache-key-confusion: send headers/parameters that do NOT enter the cache key (Host, X-Forwarded-Host, X-Forwarded-Proto, odd query, language/currency cookie, ESI fragment) then check whether the poisoned response is stored and served to a victim/other role — including role-confusion: a fragment rendered for Subscriber/admin ends up cached and served to anonymous users. Precedent: the LiteSpeed ESI artifact in the Duplicate Post audit (admin-bar 'no menu' turned out to be an ESI artifact, not a finding).",
       "grep_hints": [
         "Cache-Control",
         "X-Forwarded-Host",
@@ -2583,15 +2583,15 @@
         "X-LiteSpeed"
       ],
       "guard_taxonomy": [
-        "network guard: cache key mencakup semua input yang memengaruhi respons (Host, query, cookie, bahasa, role)",
-        "output guard: respons privat memakai Cache-Control: private/no-store; fragment per-role tidak di-cache bersama",
-        "output guard: input pengguna tidak pernah dirender sebagai tag ESI"
+        "network guard: the cache key covers all inputs that affect the response (Host, query, cookie, language, role)",
+        "output guard: private responses use Cache-Control: private/no-store; per-role fragments are not cached together",
+        "output guard: user input is never rendered as an ESI tag"
       ],
       "id": "cache-poisoning-unkeyed",
       "missing_condition_taxonomy": [
-        "header/query/cookie tidak masuk cache key sehingga respons satu user tersimpan untuk user lain",
-        "fragment privat (admin-bar, menu peran) ter-cache lalu disajikan ke anonim",
-        "tag ESI dari input request dieksekusi cache/CDN saat merender untuk korban"
+        "a header/query/cookie does not enter the cache key, so one user's response is stored for another user",
+        "a private fragment (admin-bar, role menu) is cached and then served to anonymous users",
+        "an ESI tag from request input is executed by the cache/CDN when rendering for the victim"
       ],
       "mvdp_only": false,
       "name": "Cache poisoning: unkeyed headers/params, ESI, role-confusion via cached fragments",
@@ -2615,7 +2615,7 @@
         "blind-ssrf"
       ],
       "category": "third-party-webhooks",
-      "description": "Metode deteksi SSRF buta (blind): URL yang diberikan pengguna diisi dengan URL listener lab-lokal (wpaudit/collaborator.py, bind 127.0.0.1 saja) lalu dicek apakah server lab melakukan outbound request ke listener itu — dan data apa yang ikut terkirim (header, body, path). Hit di listener = SSRF terbukti, tanpa perlu menebak respons. Berbeda dari wh-ssrf-oembed (cek apakah URL internal diterima): vektor ini membuktikan request keluar benar-benar terjadi. Placeholder {collaborator_url} di probe diisi engine dari listener saat audit berjalan.",
+      "description": "Blind SSRF detection method: a user-supplied URL is filled with the local lab listener URL (wpaudit/collaborator.py, bound to 127.0.0.1 only), then check whether the lab server makes an outbound request to that listener — and what data comes with it (headers, body, path). A hit on the listener = SSRF proven, without guessing the response. Unlike wh-ssrf-oembed (checks whether an internal URL is accepted): this vector proves the outbound request really happens. The {collaborator_url} placeholder in probes is filled by the engine from the listener while the audit runs.",
       "grep_hints": [
         "wp_remote_get",
         "wp_safe_remote_get",
@@ -2627,15 +2627,15 @@
         "file_get_contents"
       ],
       "guard_taxonomy": [
-        "network guard: wp_safe_remote_get memblokir IP privat dan redirect divalidasi",
-        "input guard: host di-allowlist untuk oEmbed/feed/import-by-URL",
-        "network guard: respons fetch tidak disimpan/dirender mentah"
+        "network guard: wp_safe_remote_get blocks private IPs and redirects are validated",
+        "input guard: host is allowlisted for oEmbed/feed/import-by-URL",
+        "network guard: a fetch response is not stored/rendered raw"
       ],
       "id": "ssrf-collaborator",
       "missing_condition_taxonomy": [
-        "URL pengguna di-fetch tanpa blok IP privat sehingga listener lab menerima hit",
-        "validasi hanya di URL awal; redirect ke alamat privat/listener tidak dicek",
-        "data internal (token, path, header auth) ikut terkirim ke URL penyerang"
+        "A user-supplied URL is fetched without blocking private IPs, so the lab listener receives a hit",
+        "validation is only on the initial URL; a redirect to a private address/listener is not checked",
+        "internal data (token, path, auth header) is also sent to the attacker's URL"
       ],
       "mvdp_only": false,
       "name": "SSRF collaborator: deteksi outbound request + exfiltrasi via listener lab-lokal",
@@ -2658,7 +2658,7 @@
         "stored-xss"
       ],
       "category": "file-handling",
-      "description": "Pemisahan sub-kelas dari file-exif-csv: field yang disimpan peran rendah (nama, judul, meta) diawali karakter formula (=, +, -, @, tab, |) lalu ditulis mentah oleh fputcsv/export ke file CSV. Saat korban membuka CSV di spreadsheet, formula dieksekusi (mis. =2+5+cmd|' /C calc|'!A0). Bukti penuh: nilai formula dari Subscriber tampil mentah di sel CSV hasil export admin. Canary: data/canaries.json kelas csv-injection.",
+      "description": "Sub-class split from file-exif-csv: a field stored by a low role (name, title, meta) starting with a formula character (=, +, -, @, tab, |) is then written raw by fputcsv/export to a CSV file. When the victim opens the CSV in a spreadsheet, the formula executes (e.g. =2+5+cmd|' /C calc|'!A0). Full proof: a Subscriber's formula value appears raw in a cell of the admin-exported CSV. Canary: data/canaries.json, csv-injection class.",
       "grep_hints": [
         "fputcsv",
         "export",
@@ -2668,18 +2668,18 @@
         "display_name"
       ],
       "guard_taxonomy": [
-        "output guard: sel CSV diawali tab/apostrof bila diawali =,+,-,@,tab,|",
-        "output guard: export memakai library CSV yang meng-quote field formula",
-        "authorization guard: export butuh capability dan tidak bisa dipicu peran rendah"
+        "output guard: a CSV cell is prefixed with a tab/apostrophe when it starts with =,+,-,@,tab,|",
+        "output guard: export uses a CSV library that quotes formula fields",
+        "authorization guard: export needs a capability and cannot be triggered by low roles"
       ],
       "id": "file-csv-injection",
       "missing_condition_taxonomy": [
-        "export CSV menulis field mentah yang diawali karakter formula tanpa sanitasi",
-        "nilai formula bisa ditulis Subscriber lewat field profil/form lalu diekspor admin",
-        "victim action: korban membuka file CSV hasil export di spreadsheet"
+        "a CSV export writes raw fields starting with formula characters without sanitization",
+        "a formula value can be written by a Subscriber via a profile/form field and then exported by an admin",
+        "victim action: the victim opens the exported CSV file in a spreadsheet"
       ],
       "mvdp_only": false,
-      "name": "CSV injection mandiri: formula di sel export dieksekusi spreadsheet korban",
+      "name": "Standalone CSV injection: a formula in an export cell executed by the victim's spreadsheet",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -2699,7 +2699,7 @@
         "file-upload"
       ],
       "category": "file-handling",
-      "description": "Pemisahan sub-kelas dari file-exif-csv: metadata gambar (EXIF/IPTC: caption, title, credit, comment) yang diunggah peran rendah dibaca via exif_read_data/wp_read_image_metadata lalu dirender mentah (echo) di galeri atau layar admin sehingga jadi stored XSS. Bukti penuh: gambar dengan EXIF caption berisi canary diunggah Subscriber, lalu caption tampil mentah di halaman galeri/admin. Canary: data/canaries.json kelas file-upload.",
+      "description": "Sub-class split from file-exif-csv: image metadata (EXIF/IPTC: caption, title, credit, comment) uploaded by a low role is read via exif_read_data/wp_read_image_metadata and then rendered raw (echo) in the gallery or admin screen, becoming stored XSS. Full proof: an image with an EXIF caption containing a canary is uploaded by a Subscriber, then the caption appears raw on the gallery/admin page. Canary: data/canaries.json, file-upload class.",
       "grep_hints": [
         "exif_read_data",
         "wp_read_image_metadata",
@@ -2710,18 +2710,18 @@
         "media"
       ],
       "guard_taxonomy": [
-        "output guard: metadata gambar di-escape saat ditampilkan di galeri/admin",
-        "input guard: metadata dibersihkan saat upload (strip tag/event handler)",
-        "output guard: caption tidak pernah dirender sebagai HTML mentah"
+        "output guard: image metadata is escaped when displayed in the gallery/admin",
+        "input guard: metadata is cleaned on upload (strip tags/event handlers)",
+        "output guard: a caption is never rendered as raw HTML"
       ],
       "id": "file-exif-xss",
       "missing_condition_taxonomy": [
-        "EXIF caption/title dirender mentah di galeri atau layar admin",
-        "metadata dari file upload peran rendah langsung jadi konten halaman tanpa escape",
-        "victim action: admin/korban membuka galeri atau media library yang menampilkan metadata"
+        "EXIF caption/title rendered raw in the gallery or admin screen",
+        "metadata from a low-role upload file becomes page content directly without escaping",
+        "victim action: an admin/victim opens the gallery or media library showing the metadata"
       ],
       "mvdp_only": false,
-      "name": "EXIF XSS mandiri: metadata gambar dirender mentah di galeri/admin",
+      "name": "Standalone EXIF XSS: image metadata rendered raw in the gallery/admin",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -2741,7 +2741,7 @@
         "auth-bypass"
       ],
       "category": "auth-session",
-      "description": "STUB (planned, belum ada probe): perbandingan token/kode/password memakai == atau strcmp tanpa hash_equals, atau lookup user yang berbeda waktu antara user ada vs tidak ada, sehingga penyerang bisa menebak rahasia byte demi byte dari perbedaan waktu respons. Perlu pengukuran timing berulang di lab dengan kontrol statistik — belum diimplementasikan karena rawan false positive di lab bervariasi (Termux).",
+      "description": "STUB (planned, no probes yet): comparing a token/code/password with == or strcmp without hash_equals, or user lookup with different timing between existing vs non-existing users, so an attacker can guess the secret byte by byte from response time differences. Needs repeated timing measurement in the lab with statistical controls — not yet implemented because it is prone to false positives in a variable low-resource lab.",
       "grep_hints": [
         "hash_equals",
         "strcmp",
@@ -2751,16 +2751,16 @@
         "token"
       ],
       "guard_taxonomy": [
-        "input guard: semua perbandingan rahasia memakai hash_equals (constant-time)",
-        "input guard: respons error login/reset identik baik user ada maupun tidak"
+        "input guard: all secret comparisons use hash_equals (constant-time)",
+        "input guard: login/reset error responses are identical whether the user exists or not"
       ],
       "id": "timing-oracle",
       "missing_condition_taxonomy": [
-        "perbandingan token memakai == sehingga waktu respons bergantung posisi byte yang cocok",
-        "error 'user tidak ada' vs 'password salah' berbeda sehingga username bisa di-enumerasi lewat timing"
+        "token comparison uses ==, so response time depends on the position of the matching byte",
+        "a 'user does not exist' vs 'wrong password' error differs, so usernames can be enumerated via timing"
       ],
       "mvdp_only": false,
-      "name": "Timing oracle: perbandingan string/lookup yang membocorkan rahasia lewat waktu",
+      "name": "Timing oracle: string comparison/lookup leaking secrets via timing",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
@@ -2780,7 +2780,7 @@
         "mcp"
       ],
       "category": "api",
-      "description": "STUB (planned, belum ada probe): WordPress 7.x mengekspos Abilities API (wp/v2/abilities) dan plugin bisa mengekspos server MCP (Model Context Protocol) dengan tools yang memanggil fungsi internal. Preseden: Yoast SEO 29.0 Abilities API ter-gate (Subscriber 403 / admin 200) dan WPForms MCP tercatat di audit. Yang belum dikerjakan: enumerasi sistematis semua ability/tool, uji tiap ability x tiap role, dan cek apakah tool MCP bisa membaca/mengubah data privat atau mengeksekusi aksi admin.",
+      "description": "STUB (planned, no probes yet): WordPress 7.x exposes the Abilities API (wp/v2/abilities) and plugins can expose an MCP server (Model Context Protocol) with tools that call internal functions. Precedent: Yoast SEO 29.0 Abilities API gated (Subscriber 403 / admin 200) and WPForms MCP recorded in the audit. Not yet done: systematically enumerate all abilities/tools, test each ability x each role, and check whether MCP tools can read/change private data or execute admin actions.",
       "grep_hints": [
         "Abilities API",
         "wp/v2/abilities",
@@ -2792,12 +2792,12 @@
       ],
       "guard_taxonomy": [
         "authorization guard: tiap ability/tool memeriksa capability + ownership seperti REST",
-        "configuration guard: MCP/Abilities tidak mengekspos tool admin ke peran rendah"
+        "configuration guard: MCP/Abilities do not expose admin tools to low roles"
       ],
       "id": "abilities-mcp",
       "missing_condition_taxonomy": [
-        "ability/tool terdaftar tanpa permission_callback sehingga bisa dipanggil Subscriber",
-        "tool MCP menerima argumen arbitrer (baca file/opsi, kirim email) tanpa guard",
+        "A registered ability/tool without permission_callback, so a Subscriber can call it",
+        "an MCP tool accepts arbitrary arguments (read files/options, send email) without a guard",
         "enumerasi ability membocorkan daftar kapabilitas internal plugin"
       ],
       "mvdp_only": false,
@@ -2821,7 +2821,7 @@
         "session-fixation"
       ],
       "category": "email",
-      "description": "STUB (planned, belum ada probe): link login sekali-pakai yang dikirim lewat email (magic link, login link, link konfirmasi) diperlakukan sebagai token sesi: bila tidak terikat ke user + expiry + single-use, atau bila link bisa di-regenerasi/diprediksi, penyerang bisa memakai ulang link korban untuk masuk sebagai korban. Berbeda dari auth-reset-token (token reset bisa ditebak): vektor ini khusus daur hidup link login via email sebagai sesi.",
+      "description": "STUB (planned, no probes yet): a single-use login link sent via email (magic link, login link, confirmation link) treated as a session token: if not bound to user + expiry + single-use, or if the link can be regenerated/predicted, an attacker can reuse a victim's link to log in as the victim. Unlike auth-reset-token (guessable reset token): this vector is specifically about the lifecycle of email login links as sessions.",
       "grep_hints": [
         "wp_mail",
         "magic",
@@ -2832,17 +2832,17 @@
         "expiry"
       ],
       "guard_taxonomy": [
-        "binding guard: link login terikat ke user + expiry singkat + single-use",
-        "rate guard: link lama hangus saat link baru dibuat; percobaan dibatasi"
+        "binding guard: the login link is bound to the user + short expiry + single-use",
+        "rate guard: the old link expires when a new link is created; attempts are limited"
       ],
       "id": "email-session",
       "missing_condition_taxonomy": [
-        "magic link tidak kedaluwarsa atau bisa dipakai berulang kali",
-        "link login tidak terikat ke user sehingga link satu user bisa dipakai user lain",
-        "link bisa di-regenerasi tanpa batas sehingga token lama tetap valid berdampingan"
+        "a magic link does not expire or can be reused",
+        "a login link is not bound to a user, so one user's link can be used by another user",
+        "a link can be regenerated without limit, so the old token stays valid alongside it"
       ],
       "mvdp_only": false,
-      "name": "Email session: magic link / link login via email sebagai token sesi",
+      "name": "Email session: magic link / login link via email as a session token",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
@@ -2862,7 +2862,7 @@
         "multisite"
       ],
       "category": "multisite",
-      "description": "STUB (planned, belum ada probe): di luar ms-cross-subsite (switch_to_blog) dan ms-low-role-indirect: isolasi antar tenant di network admin, pendaftaran situs baru (signup), domain mapping, dan opsi network (network options) — apakah user subsite A bisa memengaruhi pengaturan network, membuat subsite dengan domain korban, atau membaca opsi network. Hanya relevan bila multisite aktif; perlu lab multisite terpisah, belum dibangun.",
+      "description": "STUB (planned, no probes yet): beyond ms-cross-subsite (switch_to_blog) and ms-low-role-indirect: tenant isolation in network admin, new site registration (signup), domain mapping, and network options — whether a subsite A user can affect network settings, create a subsite with a victim's domain, or read network options. Only relevant when multisite is active; needs a separate multisite lab, not yet built.",
       "grep_hints": [
         "is_multisite",
         "get_site_option",
@@ -2873,14 +2873,14 @@
         "wpmu"
       ],
       "guard_taxonomy": [
-        "authorization guard: pengaturan network hanya untuk super admin; dicek per-aksi",
-        "binding guard: signup/domain diikat ke tenant pemilik dan dicek ownership"
+        "authorization guard: network settings are super admin only; checked per action",
+        "binding guard: signup/domain is bound to the owning tenant and ownership is checked"
       ],
       "id": "multisite-tenant-isolation",
       "missing_condition_taxonomy": [
-        "user subsite bisa mengubah network option lewat handler plugin",
-        "signup subsite bisa mengklaim domain/subdomain milik tenant lain",
-        "opsi network bocor lewat REST/AJAX subsite tanpa cek super admin"
+        "a subsite user can change a network option via a plugin handler",
+        "a subsite signup can claim a domain/subdomain belonging to another tenant",
+        "network options leak via subsite REST/AJAX without a super admin check"
       ],
       "mvdp_only": false,
       "name": "Multisite tenant isolation: network admin, signup, domain mapping lintas tenant",
@@ -2903,7 +2903,7 @@
         "auth-bypass"
       ],
       "category": "dom-client",
-      "description": "STUB (planned, belum ada probe): perluasan dom-postmessage-proto khusus token: pesan postMessage yang membawa token auth, nonce, atau identifier sesi antar origin/iframe (embed, payment iframe, widget pihak ketiga). Bila origin tidak divalidasi DAN isi pesan berisi token, situs penyerang bisa menerima token korban atau menyuntik token palsu. Pembuktian butuh browser (bukan curl), belum diimplementasikan.",
+      "description": "STUB (planned, no probes yet): extension of dom-postmessage-proto specifically for tokens: postMessage messages carrying an auth token, nonce, or session identifier across origins/iframes (embed, payment iframe, third-party widget). If the origin is not validated AND the message content contains a token, an attacker site can receive a victim's token or inject a fake token. Proof needs a browser (not curl), not yet implemented.",
       "grep_hints": [
         "postMessage",
         "addEventListener.*message",
@@ -2914,17 +2914,17 @@
         "contentWindow"
       ],
       "guard_taxonomy": [
-        "input guard: event.origin divalidasi terhadap allowlist sebelum pesan diproses",
-        "binding guard: token tidak pernah dikirim lewat postMessage ke origin yang tidak tepercaya"
+        "input guard: event.origin is validated against an allowlist before the message is processed",
+        "binding guard: a token is never sent via postMessage to an untrusted origin"
       ],
       "id": "dom-postmessage-token",
       "missing_condition_taxonomy": [
-        "handler message menerima token dari origin mana pun tanpa cek origin",
-        "iframe/widget mengirim token ke parent window tanpa targetOrigin spesifik ('*')",
-        "pesan berisi nonce/token bisa di-replay oleh situs penyerang"
+        "a message handler accepts a token from any origin without checking origin",
+        "an iframe/widget sends a token to the parent window without a specific targetOrigin ('*')",
+        "a message containing a nonce/token can be replayed by an attacker site"
       ],
       "mvdp_only": false,
-      "name": "postMessage token passing: token/sesi dikirim lintas origin lewat postMessage",
+      "name": "postMessage token passing: a token/session sent cross-origin via postMessage",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
@@ -2943,7 +2943,7 @@
         "race-condition"
       ],
       "category": "business-logic-race",
-      "description": "STUB (planned, belum ada probe): alur yang melibatkan lebih dari satu aktor atau sistem eksternal — rantai approval, refund/chargeback, sinkronisasi status pembayaran dari gateway, kuota tim/organisasi. Berbeda dari bl-state-bypass (satu aktor melompati langkah): vektor ini butuh pemodelan state machine multi-aktor + pengujian manual dengan dua akun lab; belum ada probe otomatis karena tiap alur terlalu spesifik per plugin.",
+      "description": "STUB (planned, no probes yet): a flow involving more than one actor or external system — approval chains, refund/chargeback, payment status sync from a gateway, team/organization quotas. Unlike bl-state-bypass (one actor skipping steps): this vector needs multi-actor state machine modeling + manual testing with two lab accounts; no automated probe yet because each flow is too plugin-specific.",
       "grep_hints": [
         "approve",
         "refund",
@@ -2955,14 +2955,14 @@
         "sync"
       ],
       "guard_taxonomy": [
-        "state guard: transisi hanya dari state sebelumnya yang valid, dicek server-side per aktor",
-        "binding guard: status dari gateway diverifikasi (signature + idempotency key) sebelum diterapkan"
+        "state guard: transitions are only allowed from the previous valid state, checked server-side per actor",
+        "binding guard: the gateway status is verified (signature + idempotency key) before being applied"
       ],
       "id": "business-logic-workflow",
       "missing_condition_taxonomy": [
-        "approval bisa dilakukan aktor yang tidak berwenang karena guard hanya di UI",
-        "status pembayaran dari webhook diterapkan tanpa verifikasi sehingga refund palsu lolos",
-        "kuota bersama (tim/organisasi) dihitung per user sehingga batas total bisa dilampaui"
+        "Approval can be done by an unauthorized actor because the guard is only in the UI",
+        "a payment status from a webhook is applied without verification, so a fake refund passes",
+        "a shared quota (team/organization) is counted per user, so the total limit can be exceeded"
       ],
       "mvdp_only": false,
       "name": "Business logic workflow: alur multi-aktor (approval, refund, pembayaran eksternal)",

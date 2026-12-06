@@ -17,12 +17,12 @@ raw SKILL.md files at runtime.
   "id": "bug-bounty-hunt-xss",
   "name": "Bug Bounty XSS Hunting",
   "category": "bug-bounty",
-  "purpose": "1-2 kalimat: kapan skill ini dipakai.",
+  "purpose": "1-2 sentences: when this skill is used.",
   "bug_classes": ["reflected-xss", "stored-xss", "dom-xss", "..."],
-  "checklists": ["langkah/taktik kunci, satu bullet satu item", "..."],
+  "checklists": ["key steps/tactics, one bullet per item", "..."],
   "grep_patterns": ["innerHTML", "document.write", "alert(document.domain)"],
-  "probe_hints": ["petunjuk probe dinamis (payload, marker, browser)", "..."],
-  "key_rules": ["aturan keras, mis. lab-only / test-account sendiri"],
+  "probe_hints": ["dynamic probe hints (payload, marker, browser)", "..."],
+  "key_rules": ["hard rules, e.g. lab-only / own test accounts"],
   "source_file": "custom-skills/bug-bounty-hunt-xss/SKILL.md"
 }
 ```

@@ -4,7 +4,7 @@ Turns CVE history (from fetch.py: NVD + WPScan) into concrete dynamic
 probes from data/probe_library.json, so a known CVE class is re-tested
 in the lab instead of only being read about.
 
-How it works (simple English, so Arief can learn from the code):
+How it works (simple English, so the user can learn from the code):
   1. Find the CWE for each CVE. fetch.py's CVE dicts have NO "cwe"
      field (NVD/WPScan entries only carry id/description/cvss/source),
      so the CWE is extracted from the description text ("CWE-79") or,

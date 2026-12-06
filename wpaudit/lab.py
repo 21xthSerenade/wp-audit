@@ -1,15 +1,15 @@
-"""lab.py — interaksi dengan lab WordPress lokal (LAB-ONLY).
+"""lab.py — interaction with the local WordPress lab (LAB-ONLY).
 
-Semua fungsi di sini HANYA bicara dengan localhost. lab_url yang host-nya
-bukan localhost ditolak dengan ValueError — jangan pernah arahkan ke situs
-live. Akun dan password di sini semuanya dummy lab.
+All functions here ONLY talk to localhost. A lab_url whose host
+is not localhost is rejected with ValueError — never point it at a
+live site. All accounts and passwords here are lab dummies.
 
-Pola yang dipakai mengikuti audit manual sebelumnya:
-- login via POST wp-login.php; 302 dari wp-login.php = login SUKSES (bukan gagal)
-- cookie disimpan di file jar (cookies-<user>.txt), dicek isinya mengandung
+Pattern used following previous manual audits:
+- login via POST wp-login.php; 302 from wp-login.php = login SUCCESS (not failed)
+- cookies saved in a jar file (cookies-<user>.txt), checked for contents containing
   `wordpress_logged_in`
-- REST nonce diambil dari `wpApiSettings` di /wp-admin/index.php
-- fixture memakai marker unik WP-AUDIT-CANARY-* supaya gampang dilacak
+- REST nonce taken from `wpApiSettings` in /wp-admin/index.php
+- fixtures use unique WP-AUDIT-CANARY-* markers so they are easy to trace
 """
 
 import http.cookiejar
@@ -22,53 +22,53 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# LOCAL_HOSTS diambil dari config.py bila sudah ada (pemilik fetch/cli);
-# fallback lokal supaya modul ini tetap bisa diimpor/dites mandiri.
+# LOCAL_HOSTS taken from config.py once it already exists (owner: fetch/cli);
+# local fallback so that this module can still be imported/tested standalone.
 try:
     from .config import LOCAL_HOSTS
-except Exception:  # pragma: no cover - config belum ditulis subagent lain
+except Exception:  # pragma: no cover - config not yet written subagent other
     LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
-# Marker fixture — dipakai juga oleh probes sebagai canary.
+# Marker fixture — used also by probes as canary.
 CANARY_PUBLIC = "WP-AUDIT-CANARY-PUBLIC"
 CANARY_PRIVATE = "WP-AUDIT-CANARY-PRIVATE"
 CANARY_DRAFT = "WP-AUDIT-CANARY-DRAFT"
 
-# Langkah manual terakhir bila install_plugin gagal (dibaca pemanggil).
+# Last manual step if install_plugin fails (read caller).
 LAST_MANUAL_STEPS = ""
 
 
 def _require_local(lab_url):
-    """Tolak lab_url yang host-nya bukan localhost. Kembalikan (host, base).
+    """Reject a lab_url whose host is not localhost. Return (host, base).
 
-    Safety lock (spec update #5): guard ini default menolak host
-    non-localhost. Satu-satunya jalan membuka adalah flag env
-    ``WP_AUDIT_ALLOW_REMOTE_LAB=1`` — yang HANYA dipasang oleh CLI
-    setelah pengguna memberi ``--allow-remote-lab`` DAN mengonfirmasi
-    prompt interaktif. Jangan pernah pasang env itu secara manual untuk
-    target yang bukan lab milik sendiri.
+    Safety lock (spec update #5): guard this default reject host
+    non-localhost. The only one running open is flag env
+    ``WP_AUDIT_ALLOW_REMOTE_LAB=1`` — that is ONLY set by the CLI
+    after the user gives ``--allow-remote-lab`` AND confirm
+    interactive prompt. Never install the env manually for
+    a target that is not your own lab.
     """
     parsed = urllib.parse.urlparse(lab_url)
     host = (parsed.hostname or "").lower()
     if (host not in LOCAL_HOSTS
             and os.environ.get("WP_AUDIT_ALLOW_REMOTE_LAB") != "1"):
         raise ValueError(
-            "lab_url harus localhost (127.0.0.1/localhost/::1), "
-            "bukan %r — wp-audit hanya boleh menyerang lab lokal" % host
+            "lab_url must localhost (127.0.0.1/localhost/::1), "
+            "not %r — wp-audit may only attack the local lab" % host
         )
     if parsed.scheme not in ("http", "https"):
-        raise ValueError("lab_url harus http(s), bukan %r" % parsed.scheme)
+        raise ValueError("lab_url must http(s), not %r" % parsed.scheme)
     return host, lab_url.rstrip("/")
 
 
 def _opener_with_jar(jar_path=None):
-    """Opener urllib dengan cookie jar (Mozilla format, cocok untuk curl)."""
+    """Opener urllib with cookie jar (Mozilla format, match for curl)."""
     jar = http.cookiejar.MozillaCookieJar()
     if jar_path and os.path.exists(jar_path):
         try:
             jar.load(jar_path, ignore_discard=True, ignore_expires=True)
         except Exception:
-            pass  # jar rusak/kosong -> mulai dari jar kosong
+            pass  # jar broken/empty -> start from jar empty
     opener = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(jar))
     opener.addheaders = [("User-Agent", "wp-audit/0.1 (lab-only)")]
@@ -76,10 +76,10 @@ def _opener_with_jar(jar_path=None):
 
 
 def _http(opener, url, data=None, headers=None, timeout=20):
-    """GET/POST sederhana. Kembalikan (status, body_teks). 0 bila gagal total.
+    """GET/POST simple. Return (status, body_teks). 0 if it fails total.
 
-    Redirect TIDAK diikuti otomatis di sini (kita butuh melihat 302 login),
-    jadi pasang handler yang tidak mengikuti redirect.
+    Redirects are NOT followed automatically here (we need to see the 302 login),
+    so install handler that not following redirect.
     """
     req = urllib.request.Request(url, data=data)
     for key, value in (headers or {}).items():
@@ -98,7 +98,7 @@ def _http(opener, url, data=None, headers=None, timeout=20):
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Handler yang menolak mengikuti redirect — 302 tetap terlihat."""
+    """Handler that reject following redirect — 302 still visible."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -118,9 +118,9 @@ def _opener_no_redirect(jar_path=None):
 
 
 def _pgrep(pattern):
-    """True bila ada proses yang cmdline-nya cocok pola (mesin yang sama).
+    """True if a process exists whose cmdline matches the pattern (same machine).
 
-    Bila pgrep tidak tersedia/gagal -> None (unknown, bukan False).
+    If pgrep is not available/fails -> None (unknown, not False).
     """
     if shutil.which("pgrep") is None:
         return None
@@ -133,13 +133,13 @@ def _pgrep(pattern):
 
 
 def lab_status(lab_url):
-    """Cek lab. Kembalikan {"http", "wordpress", "mariadb", "php"}.
+    """Check the lab. Return {"http", "wordpress", "mariadb", "php"}.
 
-    - http: status HTTP GET ke lab_url (0 bila tidak terjangkau)
-    - wordpress: True bila GET {lab_url}/wp-json/ mengembalikan 200
-    - mariadb/php: hasil pgrep di mesin yang sama; None bila tidak bisa
-      dicek (mis. pgrep tidak ada / lab jalan di mesin lain) -> "unknown".
-    JANGAN crash bila lab mati.
+    - http: HTTP GET status to lab_url (0 if unreachable)
+    - wordpress: True if GET {lab_url}/wp-json/ return 200
+    - mariadb/php: pgrep result on the same machine; None if cannot
+      checked (e.g. pgrep not present / lab running on another machine) -> "unknown".
+    DO NOT crash if the lab is dead.
     """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
@@ -163,11 +163,11 @@ def lab_status(lab_url):
 
 
 def wp_login(lab_url, username, password, cookie_dir):
-    """Login ke wp-login.php, simpan cookie ke jar, kembalikan path jar.
+    """Login to wp-login.php, save cookie to jar, return path jar.
 
-    POST log/pwd + testcookie. 302 dari wp-login.php = login SUKSES.
-    Verifikasi: isi jar mengandung `wordpress_logged_in`, bila tidak ada
-    -> raise ValueError (password salah / lab mati).
+    POST log/pwd + testcookie. 302 from wp-login.php = login SUCCESS.
+    Verification: contents jar contain `wordpress_logged_in`, if there is none
+    -> raise ValueError (password wrong / lab dead).
     """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
@@ -185,26 +185,26 @@ def wp_login(lab_url, username, password, cookie_dir):
         opener, base + "/wp-login.php", data=payload,
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         timeout=20)
-    # Simpan jar apa pun hasilnya — berguna untuk debugging.
+    # Save the jar whatever the result — useful for debugging.
     try:
         jar.save(jar_path, ignore_discard=True, ignore_expires=True)
     except Exception:
         pass
-    # 302 = redirect ke /wp-admin/ = login sukses; 200 = form login lagi = gagal.
+    # 302 = redirect to /wp-admin/ = login success; 200 = login form again = failed.
     logged_in = False
     if os.path.exists(jar_path):
         with open(jar_path, "r", errors="replace") as handle:
             logged_in = "wordpress_logged_in" in handle.read()
     if status not in (302, 303) or not logged_in:
         raise ValueError(
-            "login gagal untuk user %r (HTTP %s, cookie wordpress_logged_in "
-            "%s ditemukan) — cek username/password dan lab" % (
-                username, status, "sudah" if logged_in else "tidak"))
+            "login failed for user %r (HTTP %s, cookie wordpress_logged_in "
+            "%s found) — check username/password and lab" % (
+                username, status, "already" if logged_in else "not"))
     return jar_path
 
 
 def _rest_nonce(lab_url, jar_path):
-    """Ambil REST nonce (X-WP-Nonce) dari wpApiSettings di /wp-admin/index.php."""
+    """Take REST nonce (X-WP-Nonce) from wpApiSettings in /wp-admin/index.php."""
     _require_local(lab_url)
     base = lab_url.rstrip("/")
     opener, _jar = _opener_with_jar(jar_path)
@@ -215,13 +215,13 @@ def _rest_nonce(lab_url, jar_path):
         match = re.search(r'"nonce"\s*:\s*"([A-Za-z0-9]+)"', body)
     if not match:
         raise ValueError(
-            "tidak bisa mengambil REST nonce dari /wp-admin/index.php — "
-            "apakah cookie admin valid dan user punya akses wp-admin?")
+            "cannot take REST nonce from /wp-admin/index.php — "
+            "whether cookie admin valid and user has access wp-admin?")
     return match.group(1)
 
 
 def _rest(lab_url, jar_path, method, path, payload=None):
-    """Satu panggilan REST WP dengan cookie + nonce. Kembalikan (status, json/dict)."""
+    """One REST WP call with cookie + nonce. Return (status, json/dict)."""
     _require_local(lab_url)
     base = lab_url.rstrip("/")
     nonce = _rest_nonce(lab_url, jar_path)
@@ -246,7 +246,7 @@ def _rest(lab_url, jar_path, method, path, payload=None):
 
 
 def _cookie_jar_path(admin_cookies):
-    """Terima cookie admin sebagai path jar (str) atau dict {role: path}."""
+    """Accept cookie admin as path jar (str) or dict {role: path}."""
     if isinstance(admin_cookies, str):
         return admin_cookies
     if isinstance(admin_cookies, dict):
@@ -255,13 +255,13 @@ def _cookie_jar_path(admin_cookies):
                 return admin_cookies[key]
         if admin_cookies:
             return next(iter(admin_cookies.values()))
-    raise ValueError("admin_cookies harus path file jar atau dict role->jar")
+    raise ValueError("admin_cookies must path file jar or dict role->jar")
 
 
 def ensure_user(lab_url, admin_cookies, username, role, password):
-    """Buat user dummy bila belum ada, reuse bila sudah ada.
+    """Create a dummy user if it does not yet exist, reuse once already exists.
 
-    Kembalikan {"username", "id", "created": bool}.
+    Return {"username", "id", "created": bool}.
     """
     _require_local(lab_url)
     jar_path = _cookie_jar_path(admin_cookies)
@@ -282,12 +282,12 @@ def ensure_user(lab_url, admin_cookies, username, role, password):
     if status in (200, 201) and isinstance(created, dict) and "id" in created:
         return {"username": username, "id": created["id"], "created": True}
     raise ValueError(
-        "gagal membuat user %r (role %s): HTTP %s %s" % (
+        "failed to create user %r (role %s): HTTP %s %s" % (
             username, role, status, created))
 
 
 def _find_post_by_marker(lab_url, jar_path, marker, post_type="posts"):
-    """Cari fixture lewat REST search. Kembalikan id atau None."""
+    """Search for a fixture via REST search. Return id or None."""
     query = urllib.parse.urlencode({"search": marker, "per_page": 10})
     status, items = _rest(lab_url, jar_path, "GET",
                           "/wp-json/wp/v2/%s?%s" % (post_type, query))
@@ -305,7 +305,7 @@ def _find_post_by_marker(lab_url, jar_path, marker, post_type="posts"):
 
 
 def ensure_fixtures(lab_url, admin_cookies):
-    """Buat (atau reuse) fixture canary. Kembalikan id tiap fixture.
+    """Create (or reuse) a canary fixture. Return id each fixture.
 
     {"public_post": id, "private_post": id, "draft_post": id, "page": id,
      "created": {"public_post": bool, ...}}
@@ -329,8 +329,8 @@ def ensure_fixtures(lab_url, admin_cookies):
         status, item = _rest(lab_url, jar_path, "POST",
                              "/wp-json/wp/v2/%s" % post_type, {
                                  "title": "wp-audit fixture %s" % marker,
-                                 "content": "<p>%s — konten dummy lab, "
-                                            "bukan data asli.</p>" % marker,
+                                 "content": "<p>%s — content dummy lab, "
+                                            "not data original.</p>" % marker,
                                  "status": status_wanted,
                              })
         if status in (200, 201) and isinstance(item, dict) and "id" in item:
@@ -338,16 +338,16 @@ def ensure_fixtures(lab_url, admin_cookies):
             created[key] = True
         else:
             raise ValueError(
-                "gagal membuat fixture %s (%s): HTTP %s %s" % (
+                "failed to create fixture %s (%s): HTTP %s %s" % (
                     key, marker, status, item))
     result["created"] = created
     return result
 
 
 def _admin_nonce_from_page(lab_url, jar_path, page_path, action):
-    """Ambil _wpnonce untuk satu action dari halaman wp-admin.
+    """Take _wpnonce for one action from page wp-admin.
 
-    Mencari tautan `...action=<action>...&_wpnonce=<hex>` di HTML halaman.
+    Search for a link `...action=<action>...&_wpnonce=<hex>` in the page HTML.
     """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
@@ -358,7 +358,7 @@ def _admin_nonce_from_page(lab_url, jar_path, page_path, action):
     match = pattern.search(body)
     if match:
         return match.group(1)
-    # fallback: nonce field umum di form halaman itu
+    # fallback: nonce field general in form page that
     match = re.search(r'name="_wpnonce"\s+value="([a-f0-9]{10,})"', body)
     if match:
         return match.group(1)
@@ -366,7 +366,7 @@ def _admin_nonce_from_page(lab_url, jar_path, page_path, action):
 
 
 def _multipart_body(fields, file_field, filename, file_bytes):
-    """Bangun body multipart/form-data manual (stdlib saja)."""
+    """Build a multipart/form-data body manually (stdlib just)."""
     boundary = "----wp-audit-boundary-7d3f9a1c"
     chunks = []
     for name, value in fields.items():
@@ -383,11 +383,11 @@ def _multipart_body(fields, file_field, filename, file_bytes):
 
 
 def install_plugin(lab_url, admin_cookies, zip_path):
-    """Upload + aktivasi plugin dari zip lokal. Kembalikan True/False.
+    """Upload + activate a plugin from a local zip. Return True/False.
 
-    Bila langkah otomatis gagal: kembalikan False dan CETAK langkah manual
-    yang harus dijalankan Arief di wp-admin (jangan crash, jangan pura-pura
-    berhasil). Langkah manual yang sama disimpan di LAST_MANUAL_STEPS.
+    If the automatic step fails: return False and PRINT the manual step
+    that must run The user in wp-admin (do not crash, do not pretend it
+    succeeded). The same manual step is saved in LAST_MANUAL_STEPS.
     """
     global LAST_MANUAL_STEPS
     _require_local(lab_url)
@@ -396,30 +396,30 @@ def install_plugin(lab_url, admin_cookies, zip_path):
     zip_name = os.path.basename(zip_path)
     slug = zip_name[:-4] if zip_name.endswith(".zip") else zip_name
     manual = (
-        "Langkah manual install plugin %s di lab %s:\n"
-        "  1. Buka %s/wp-admin/plugin-install.php?tab=upload\n"
+        "Step manual install plugin %s in lab %s:\n"
+        "  1. Open %s/wp-admin/plugin-install.php?tab=upload\n"
         "  2. Upload file %s\n"
-        "  3. Klik Install Now, lalu Activate Plugin\n"
-        "  4. Pastikan plugin muncul di %s/wp-admin/plugins.php" % (
+        "  3. Click Install Now, then Activate Plugin\n"
+        "  4. Make sure plugin appears in %s/wp-admin/plugins.php" % (
             slug, base, base, zip_path, base))
     LAST_MANUAL_STEPS = manual
     try:
         with open(zip_path, "rb") as handle:
             zip_bytes = handle.read()
     except OSError as exc:
-        print("install_plugin gagal: tidak bisa membaca %s (%s)" % (zip_path, exc))
+        print("install_plugin failed: cannot read %s (%s)" % (zip_path, exc))
         print(manual)
         return False
     try:
-        # 1. nonce upload dari halaman update.php?action=upload-plugin
+        # 1. nonce upload from page update.php?action=upload-plugin
         nonce = _admin_nonce_from_page(
             lab_url, jar_path, "/wp-admin/update.php?action=upload-plugin",
             "upload-plugin")
         if not nonce:
-            print("install_plugin gagal: nonce upload tidak ditemukan.")
+            print("install_plugin failed: nonce upload not found.")
             print(manual)
             return False
-        # 2. POST multipart ke update.php
+        # 2. POST multipart to update.php
         opener, _jar = _opener_with_jar(jar_path)
         body, content_type = _multipart_body(
             {"_wpnonce": nonce, "_wp_http_referer": "/wp-admin/update.php?action=upload-plugin"},
@@ -429,26 +429,26 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             base + "/wp-admin/update.php?action=upload-plugin&_wpnonce=" + nonce,
             data=body, headers={"Content-Type": content_type}, timeout=60)
         if status != 200 or "successfully installed" not in resp_body.lower():
-            print("install_plugin gagal di langkah upload (HTTP %s)." % status)
+            print("install_plugin failed in step upload (HTTP %s)." % status)
             print(manual)
             return False
-        # 3. cari slug plugin yang terpasang + nonce aktivasi di halaman plugins
+        # 3. search the installed plugin slug + activation nonce in the plugins page
         _status, plugins_body = _http(
             opener, base + "/wp-admin/plugins.php", timeout=20)
-        # tebak file utama: <slug>/<slug>.php dulu, bila ada di halaman
+        # guess the main file: <slug>/<slug>.php first, if present in the page
         main_file = None
         for candidate in ("%s/%s.php" % (slug, slug), "%s/plugin.php" % slug):
             if candidate in plugins_body:
                 main_file = candidate
                 break
         if main_file is None:
-            # fallback: cari pola plugin=<slug>/... di tautan aktivasi
+            # fallback: search the plugin=<slug>/... pattern in the activation link
             match = re.search(
                 r"plugin=(" + re.escape(slug) + r"/[^\"'&]+)[^\"']*?"
                 r"_wpnonce=([a-f0-9]{10,})", plugins_body)
             if not match:
-                print("install_plugin: upload OK tapi file utama %s tidak "
-                      "ditemukan di plugins.php — aktivasi manual." % slug)
+                print("install_plugin: upload OK but the main file %s was not "
+                      "found in plugins.php — manual activation." % slug)
                 print(manual)
                 return False
             main_file = urllib.parse.unquote(match.group(1))
@@ -457,22 +457,22 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             activate_nonce = _admin_nonce_from_page(
                 lab_url, jar_path, "/wp-admin/plugins.php", "activate")
         if not activate_nonce:
-            print("install_plugin: upload OK tapi nonce aktivasi tidak "
-                  "ditemukan — aktivasi manual.")
+            print("install_plugin: upload OK but the activation nonce was not "
+                  "found — activation manual.")
             print(manual)
             return False
-        # 4. aktivasi
+        # 4. activation
         activate_url = (base + "/wp-admin/plugins.php?action=activate&plugin="
                         + urllib.parse.quote(main_file, safe="/")
                         + "&_wpnonce=" + activate_nonce)
         status, _body = _http(opener, activate_url, timeout=20)
         if status in (200, 302):
             return True
-        print("install_plugin gagal di langkah aktivasi (HTTP %s)." % status)
+        print("install_plugin failed in the activation step (HTTP %s)." % status)
         print(manual)
         return False
-    except Exception as exc:  # jangan crash pemanggil
-        print("install_plugin gagal: %s" % exc)
+    except Exception as exc:  # do not crash caller
+        print("install_plugin failed: %s" % exc)
         print(manual)
         return False
 

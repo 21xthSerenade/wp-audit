@@ -1,36 +1,36 @@
-"""wp-audit — bandingkan dua target (STUB v1.1).
+"""wp-audit — compare two targets (STUB v1.1).
 
-DESAIN (belum diimplementasikan — target v1.1):
-    `wp-audit compare <slug1> <slug2>` menjawab: dari dua plugin/tema,
-    mana yang lebih "sepi" (lebih sedikit hunter yang menggarapnya) dan
-    lebih menjanjikan untuk diaudit duluan — tanpa menjalankan audit
-    penuh pada keduanya.
+DESIGN (not implemented yet — v1.1 target):
+    `wp-audit compare <slug1> <slug2>` answers: of two plugins/themes,
+    which is more "cold" (fewer hunters working on it) and
+    more promising to audit first — without running a full
+    audit on both.
 
-    Sinyal yang dipakai (semuanya dari data publik / lokal, tanpa
-    menebak):
-    - Jumlah instal aktif + tanggal update terakhir (wordpress.org).
-    - Riwayat CVE: jumlah CVE, umur CVE terakhir, dan apakah versi
-      terbaru sudah menambal semuanya (fetch_cve_history).
-    - Ada/tidaknya VDP atau program Patchstack (fetch_patchstack).
-    - Skor "kesepian": plugin besar tapi jarang dibahas di writeup /
-      sedikit laporan Patchstack publik = lebih sepi.
-    - Hasil audit lokal sebelumnya, bila ada (audits/<slug>-*/).
+    Signals used (all from public / local data, no
+    guessing):
+    - Active install count + last update date (wordpress.org).
+    - CVE history: CVE count, age of the latest CVE, and whether the
+      latest version has patched all of them (fetch_cve_history).
+    - Whether a VDP or Patchstack program exists (fetch_patchstack).
+    - "Coldness" score: a big plugin rarely discussed in writeups /
+      few public Patchstack reports = colder.
+    - Previous local audit results, if any (audits/<slug>-*/).
 
-    Output: tabel perbandingan + rekomendasi urutan ("audit X dulu,
-    karena ..."), dengan alasan tiap angka — bukan sekadar skor.
+    Output: comparison table + recommended order ("audit X first,
+    because ..."), with a reason for each number — not just a score.
 
-    cmd_compare() di bawah dengan sengaja hanya mencetak pesan v1.1 dan
-    mengembalikan exit code 2 — JANGAN pura-pura membandingkan dengan
-    angka karangan.
+    cmd_compare() below deliberately only prints the v1.1 message and
+    returns exit code 2 — DO NOT fake a comparison with
+    invented numbers.
 """
 
-# v1.1 — belum diimplementasikan.
+# v1.1 — not implemented yet.
 
 
 def cmd_compare(args):
     """Handler CLI `wp-audit compare <slug1> <slug2>` (stub v1.1)."""
-    print("v1.1 — perbandingan target (wp-audit compare) belum "
-          "diimplementasikan")
+    print("v1.1 — target comparison (wp-audit compare) not "
+          "implemented yet")
     return 2
 
 

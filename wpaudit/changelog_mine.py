@@ -12,8 +12,8 @@ Two layers:
      mention security keywords, and marks a version as a suspected
      silent fix when keywords appear but no CVE id is named.
   2. hunt_silent_fixes() — for each suspected version, diffs it
-     against the previous version (DOWNLOADS both zips — never call
-     this from VM tests, only on the phone) and runs the variant
+     against the previous version (DOWNLOADS both zips — only run
+     this in the local lab) and runs the variant
      hunter over the security-relevant hunks. Any failure (download,
      diff, variants) is recorded on the lead as a note, never raised.
 
@@ -219,8 +219,8 @@ def mine_changelog(changelog_text, version=None):
 def hunt_silent_fixes(slug, fetch_data, audit_dir=None):
     """Hunt variants of silently-fixed bugs for one plugin/theme.
 
-    WARNING: this DOWNLOADS zips (diff_versions) — run it on the
-    phone lab only, never from VM tests. Unit-test mine_changelog()
+    WARNING: this DOWNLOADS zips (diff_versions) — run it in the
+    local lab only. Unit-test mine_changelog()
     instead, or call this with stubbed diff/variants functions.
 
     fetch_data: dict from fetch_plugin()/fetch.json (needs "changelog";
@@ -450,7 +450,7 @@ def cmd_changelog(args):
             print("      snippet: %s" % entry["snippet"])
     suspected = [e for e in entries if e["silent_fix_suspected"]]
     if suspected:
-        print("Tip: run the silent-fix hunt (phone only, it downloads "
+        print("Tip: run the silent-fix hunt (local lab only, it downloads "
               "zips) to diff these versions and look for variants of "
               "the silently-fixed bug.")
     return 0
@@ -469,12 +469,12 @@ def register_parser(subparsers):
     """
     parser = subparsers.add_parser(
         "changelog", help="mine the cached changelog for silent fixes")
-    parser.add_argument("slug", help="slug plugin/tema wordpress.org")
+    parser.add_argument("slug", help="wordpress.org plugin/theme slug")
     parser.add_argument("--audit-dir", default=None,
-                        help="direktori audit (default: audit terbaru "
-                             "untuk slug itu)")
+                        help="audit directory (default: latest audit "
+                             "for that slug)")
     parser.add_argument("--audits-dir", default="audits",
-                        help="direktori riwayat audit")
+                        help="audit history directory")
     parser.set_defaults(func=cmd_changelog)
     return parser
 

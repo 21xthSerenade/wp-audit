@@ -21,10 +21,10 @@ One vector = one JSON object:
   "roles_in_scope": ["unauthenticated", "subscriber", "customer"],
   "mvdp_only": false,
   "never_submit": false,
-  "hypothesis": "Plugin mengunci GET tapi lupa PUT/DELETE pada route yang sama.",
-  "guard": "permission_callback memeriksa capability/metode.",
-  "missing_condition": "Route tanpa permission_callback atau callback yang tidak memeriksa metode.",
-  "variant": "Uji tiap route dengan GET/POST/PUT/PATCH/DELETE x tiap role.",
+  "hypothesis": "The plugin locks GET but forgets PUT/DELETE on the same route.",
+  "guard": "permission_callback checks the capability/method.",
+  "missing_condition": "A route without permission_callback, or a callback that does not check the method.",
+  "variant": "Test each route with GET/POST/PUT/PATCH/DELETE x each role.",
   "probe_ids": ["rest-matrix-get", "rest-matrix-post", "rest-matrix-put", "rest-matrix-delete"]
 }
 ```
@@ -48,7 +48,7 @@ One probe = one curl. Don't write multi-payload scripts.
 ```json
 {
   "id": "rest-matrix-put",
-  "title": "REST route: PUT sebagai Subscriber",
+  "title": "REST route: PUT as Subscriber",
   "class": "rest",
   "vector_id": "rest-method-role-matrix",
   "method": "PUT",
@@ -62,13 +62,13 @@ One probe = one curl. Don't write multi-payload scripts.
   "scope": "in-scope",
   "control": {
     "id": "rest-matrix-put-ctrl",
-    "title": "Kontrol: PUT sebagai admin harus 200",
+    "title": "Control: PUT as admin must return 200",
     "method": "PUT",
     "role": "admin",
     "url_template": "{lab}/wp-json/<route>",
     "expected_status": 200
   },
-  "notes": "Ganti <route> dengan route target. Bila admin 200 tapi Subscriber juga 200 tanpa marker, verdict inconclusive — baca body manual."
+  "notes": "Replace <route> with the target route. If admin gets 200 but Subscriber also gets 200 without a marker, the verdict is inconclusive — read the body manually."
 }
 ```
 
@@ -109,7 +109,7 @@ Test with: `semgrep --config data/semgrep-wp.yml --json <dir-plugin>`.
 ## How to add code
 
 - Python **3.8+ stdlib only** — no external dependencies.
-- Bahasa Indonesia comments in sections that explain tactics
+- English comments in sections that explain tactics
   (so readers learn from the code); the verbose log uses simple
   English.
 - One module = one responsibility (see `ARCHITECTURE.md` for
@@ -126,19 +126,19 @@ Test with: `semgrep --config data/semgrep-wp.yml --json <dir-plugin>`.
 ## How to test changes
 
 ```sh
-# Semua modul harus compile
+# All modules must compile
 python3 -m py_compile wpaudit/*.py
 
-# Static-only (tanpa lab) — plugin kecil
+# Static-only (no lab) — small plugin
 ./wp-audit --static-only hello-dolly
 
-# Diff dua versi
+# Diff two versions
 ./wp-audit diff hello-dolly 1.6 1.7.2
 
-# Selftest (lab + telegram akan SKIP/FAIL bila tidak ada — itu normal di VM)
+# Selftest (lab + telegram will SKIP/FAIL if missing — that is normal on a VM)
 ./wp-audit selftest
 
-# Queue dua target static-only
+# Queue two static-only targets
 ./wp-audit queue run hello-dolly,akismet --static-only --force
 ```
 
@@ -149,5 +149,5 @@ the finding schema / inter-stage JSON, update `ARCHITECTURE.md`.
 
 Open a GitHub issue with: the command you ran, the full output
 (including `progress.log` if any), the tool version
-(`wp-audit --version`), and the environment (proot Ubuntu / Termux / VM).
+(`wp-audit --version`), and the environment (Linux distro + version).
 Don't include tokens, passwords, or personal lab data.

@@ -1,114 +1,113 @@
 #!/usr/bin/env bash
-# install-tools.sh — instal tool pendukung WP bounty hunting gaya Kali-Linux
-# untuk wp-audit. Bash + utilitas standar saja.
+# install-tools.sh — install supporting tools for Kali-Linux-style WP bounty hunting
+# for wp-audit. Bash + standard utilities only.
 #
-# RUNTIME UTAMA (spec update #4, 2026-12-06): Ubuntu via proot-distro di HP
-# Arief (Ubuntu 26.04.1 LTS, Python 3.14.4 — terverifikasi langsung di HP).
-# Target utama script ini adalah apt Ubuntu/Debian. Termux biasa dan VM
-# Debian/Ubuntu tetap didukung sebagai fallback (deteksi otomatis di bawah).
+# MAIN RUNTIME: Linux (Ubuntu/Debian); also usable inside proot/Termux environments.
+# This script's main target is Ubuntu/Debian apt. Plain Termux and
+# Debian/Ubuntu VMs remain supported as fallbacks (auto-detected below).
 #
-# PENTING — TIDAK ADA REPO KALI: script ini TIDAK PERNAH menambahkan repo
-# Kali ke Ubuntu — repo Kali merusak dependensi Ubuntu. Tool yang tidak ada
-# di repo Ubuntu (mis. wpscan) diinstal lewat jalur lain yang sudah ada di
-# script (gem / binary release / go install / git clone), BUKAN lewat repo
-# Kali. Tool yang memang hanya ada di Kali dan tidak punya jalur instal
-# lain akan tercatat FAILED dengan alasan jelas di ringkasan akhir.
+# IMPORTANT — NO KALI REPO: this script NEVER adds the Kali repo
+# to Ubuntu — the Kali repo breaks Ubuntu dependencies. Tools not present
+# in the Ubuntu repos (e.g. wpscan) are installed via other paths already
+# in the script (gem / binary release / go install / git clone), NOT via the Kali
+# repo. Tools that only exist in Kali and have no other install path
+# will be recorded as FAILED with a clear reason in the final summary.
 #
-# PENTING — LAB-ONLY: semua tool di sini hanya dipakai melawan lab WordPress
-# lokal milik sendiri (127.0.0.1 / localhost) dengan data dummy. Jangan pernah
-# mengarahkan tool ini ke situs live, dan jangan pernah memakai tool apa pun
-# di sini dengan kredensial asli. Script ini TIDAK menginstal tool yang
-# menelepon ke server dengan kredensial asli.
+# IMPORTANT — LAB-ONLY: every tool here is only used against your own local WordPress lab
+# (127.0.0.1 / localhost) with dummy data. Never point
+# these tools at live sites, and never use any tool
+# here with real credentials. This script does NOT install any tool that
+# phones home to a server with real credentials.
 #
-# Perilaku:
-#   - Deteksi environment: proot Ubuntu (utama), Termux (Android),
-#     Debian/Ubuntu/Kali/VM lain (fallback). Di dalam proot Ubuntu,
-#     /etc/os-release = Ubuntu dan $PREFIX tidak ada, jadi terdeteksi
-#     sebagai "debian" (apt) — itu yang benar.
-#   - IDEMPOTENT: tool yang sudah ada dilewati dan dicetak "<tool> ... OK!".
-#   - Bila satu tool gagal diinstal, dicatat sebagai failed lalu lanjut ke
-#     tool berikutnya (script tidak berhenti di tengah).
-#   - Ringkasan akhir: installed / skipped / failed + daftarnya.
+# Behavior:
+#   - Environment detection: proot Ubuntu (main), Termux (Android),
+#     other Debian/Ubuntu/Kali/VMs (fallback). Inside proot Ubuntu,
+#     /etc/os-release = Ubuntu and $PREFIX is absent, so it is detected
+#     as "debian" (apt) — which is correct.
+#   - IDEMPOTENT: tools already present are skipped and printed as "<tool> ... OK!".
+#   - If one tool fails to install, it is recorded as failed and the script moves on to
+#     the next tool (the script does not stop halfway).
+#   - Final summary: installed / skipped / failed + the lists.
 #
-# Pemakaian:
-#   ./scripts/install-tools.sh                 # instal semua yang belum ada
-#   ./scripts/install-tools.sh --check         # hanya laporkan status, tanpa instal
-#   ./scripts/install-tools.sh --dry-run       # tampilkan rencana, tanpa instal
+# Usage:
+#   ./scripts/install-tools.sh                 # install everything not yet present
+#   ./scripts/install-tools.sh --check         # only report status, without installing
+#   ./scripts/install-tools.sh --dry-run       # show the plan, without installing
 #   ./scripts/install-tools.sh --dry-run --tools ffuf,nmap
 #   ./scripts/install-tools.sh --help
 #
-# Daftar tool dicerminkan dari data/tools.json — bila menambah tool, update
-# KEDUA file. Beberapa metode instal di bawah ini masih PERKIRAAN (belum
-# dites di proot Ubuntu/Termux); lihat scripts/README.md.
+# The tool list mirrors data/tools.json — when adding a tool, update
+# BOTH files. Some install methods below are still ESTIMATES (not yet
+# tested in proot Ubuntu/Termux); see scripts/README.md.
 #
-# CATATAN PASSWORD (LAB-ONLY): hashcat, john, dan hydra HANYA dipakai
-# melawan lab WordPress sendiri (hash user dummy di wp_users, dan
-# wp-login.php di 127.0.0.1). Jangan pernah mengarahkan ketiganya ke
-# situs live atau memakai hash/kredensial asli. Di HP/VM tanpa GPU,
-# hashcat jalan CPU-only (lambat) — pakai wordlist kecil.
+# PASSWORD NOTE (LAB-ONLY): hashcat, john, and hydra are ONLY used
+# against your own WordPress lab (dummy user hashes in wp_users, and
+# wp-login.php at 127.0.0.1). Never point any of the three at
+# live sites or use real hashes/credentials. On a lab machine without a GPU,
+# hashcat runs CPU-only (slow) — use a small wordlist.
 #
-# CATATAN HACKERONE-ONLY: gau dan waybackurls butuh target internet live
-# (Wayback Machine / Common Crawl / OTX) — keduanya TIDAK dipakai untuk
-# audit lab Patchstack, hanya untuk mode HackerOne. Script tetap
-# menginstal keduanya supaya tersedia, tapi wp-audit tidak memanggilnya
-# di Stage 3 lab.
+# HACKERONE-ONLY NOTE: gau and waybackurls need a live internet target
+# (Wayback Machine / Common Crawl / OTX) — neither is used for
+# Patchstack lab audits, only for HackerOne mode. The script still
+# installs both so they are available, but wp-audit does not call them
+# in lab Stage 3.
 #
-# CATATAN KALI-ONLY YANG DILEWATI: tidak ada tool di daftar ini yang
-# dilewati total — semuanya punya jalur instal di luar repo Kali
-# (apt/pkg, go install, pip, binary release GitHub, atau git clone).
-# Yang TIDAK diinstal script ini: exploitdb (dibutuhkan cmsmap untuk
-# lookup CVE lengkap — paket apt `exploitdb` hanya praktis di Kali;
-# cmsmap tetap jalan tanpanya, lihat scripts/README.md).
+# SKIPPED KALI-ONLY NOTE: no tool in this list is
+# skipped entirely — all of them have an install path outside the Kali repo
+# (apt/pkg, go install, pip, GitHub binary release, or git clone).
+# What this script does NOT install: exploitdb (needed by cmsmap for
+# full CVE lookup — the apt package `exploitdb` is only practical on Kali;
+# cmsmap still runs without it, see scripts/README.md).
 #
-# Keluar: 0 bila semua tool yang diminta sudah ada/terinstal; 1 bila ada
-# yang gagal (atau, pada --check, bila ada yang belum ada).
+# Exit: 0 if all requested tools are already present/installed; 1 if any
+# failed (or, with --check, if any are not yet present).
 
 set -u
-# Sengaja TIDAK pakai `set -e`: kegagalan satu tool tidak boleh menghentikan
-# instalasi tool berikutnya.
+# Deliberately NOT using `set -e`: one tool's failure must not stop
+# the installation of the next tool.
 
 # ---------------------------------------------------------------------------
-# Daftar tool (urutan = urutan instal; dikelompokkan per tujuan).
-# Isinya harus sama dengan data/tools.json (36 tool) — urutannya boleh
-# beda, karena tools.json mempertahankan urutan entri lama + append.
-#   dasar ......... curl jq python3 go git unzip
+# Tool list (order = install order; grouped by purpose).
+# Contents must match data/tools.json (36 tools) — the order may
+# differ, because tools.json keeps the old entry order + appends.
+#   basics ........ curl jq python3 go git unzip
 #   discovery ..... ffuf gobuster dirsearch arjun hakrawler katana httpx
 #                   gau waybackurls
 #   scanner ....... wpscan nuclei nikto nmap whatweb wafw00f cmsmap
 #   injection ..... sqlmap commix xsstrike dalfox
 #   secrets ....... trufflehog gitleaks
-#   password ...... hashcat john hydra  (LAB-ONLY — lihat catatan di bawah)
+#   password ...... hashcat john hydra  (LAB-ONLY — see the note below)
 #   static ........ semgrep phpstan psalm
 #   wordlist ...... seclists
 #   wp ............ wp-cli
-# `go` sengaja diletakkan di awal: banyak tool discovery/injection hanya
-# tersedia via `go install`, jadi go harus sudah ada sebelum mereka.
+# `go` is deliberately placed first: many discovery/injection tools are only
+# available via `go install`, so go must already exist before them.
 ALL_TOOLS="curl jq python3 go git unzip ffuf gobuster dirsearch arjun hakrawler katana httpx gau waybackurls wpscan nuclei nikto nmap whatweb wafw00f cmsmap sqlmap commix xsstrike dalfox trufflehog gitleaks hashcat john hydra semgrep phpstan psalm seclists wp-cli"
 
 # ---------------------------------------------------------------------------
-# Direktori tujuan binary & clone — beda Termux vs sistem biasa.
+# Binary & clone destination directories — Termux differs from a regular system.
 BIN_DIR="/usr/local/bin"
 TOOLS_DIR="$HOME/.local/share/wp-audit-tools"
 if [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ]; then
     BIN_DIR="$PREFIX/bin"          # Termux: $PREFIX/bin
 fi
-# TOOLS_DIR sengaja TIDAK dibuat di sini: direktori baru dibuat hanya saat
-# instal nyata (mode install), supaya --check/--dry-run tanpa efek samping.
+# TOOLS_DIR is deliberately NOT created here: the directory is only created during a
+# real install (install mode), so --check/--dry-run have no side effects.
 
-# pip --user memasang binary ke ~/.local/bin — masukkan ke PATH supaya
-# deteksi idempotency (tool_ada) menemukan tool pip seperti arjun/semgrep
-# dan console script seperti cmsmap.
+# pip --user installs binaries to ~/.local/bin — add it to PATH so that
+# idempotency detection (tool_ada) finds pip tools like arjun/semgrep
+# and console scripts like cmsmap.
 export PATH="$HOME/.local/bin:$PATH"
 
 # ---------------------------------------------------------------------------
 # State & mode
 # ---------------------------------------------------------------------------
 MODE="install"        # install | check | dry-run
-ONLY_TOOLS=""         # daftar dipisah koma dari --tools
+ONLY_TOOLS=""         # comma-separated list from --tools
 ENV="unknown"         # termux | debian | unknown
 APT_UPDATED=0
 
-INSTALLED=""          # nama tool, dipisah spasi
+INSTALLED=""          # tool names, space-separated
 SKIPPED=""
 FAILED=""
 N_INSTALLED=0
@@ -116,15 +115,15 @@ N_SKIPPED=0
 N_FAILED=0
 
 # ---------------------------------------------------------------------------
-# Utilitas kecil
+# Small utilities
 # ---------------------------------------------------------------------------
 log() { printf '%s\n' "$*"; }
 
-# ada <cmd> — cek apakah sebuah perintah tersedia di PATH.
+# ada <cmd> — check whether a command is available in PATH.
 ada() { command -v "$1" >/dev/null 2>&1; }
 
-# jalan <deskripsi> <perintah...> — jalankan perintah, atau hanya cetak bila dry-run.
-# Return 0 bila sukses (atau dry-run), 1 bila gagal.
+# jalan <description> <command...> — run the command, or only print it in dry-run.
+# Return 0 on success (or dry-run), 1 on failure.
 jalan() {
     local deskripsi="$1"; shift
     if [ "$MODE" = "dry-run" ]; then
@@ -135,12 +134,12 @@ jalan() {
     if "$@"; then
         return 0
     else
-        log "  GAGAL: $deskripsi"
+        log "  FAILED: $deskripsi"
         return 1
     fi
 }
 
-# catat_hasil <tool> <status> — status: installed | skipped | failed.
+# Record a tool result: <tool> <status> — status: installed | skipped | failed.
 catat_hasil() {
     case "$2" in
         installed) INSTALLED="$INSTALLED $1"; N_INSTALLED=$((N_INSTALLED + 1)) ;;
@@ -150,15 +149,15 @@ catat_hasil() {
 }
 
 # ---------------------------------------------------------------------------
-# Deteksi environment
+# Environment detection
 # ---------------------------------------------------------------------------
 deteksi_env() {
-    # Termux di Android: `uname -o` = Android, atau $PREFIX mengandung com.termux.
+    # Termux on Android: `uname -o` = Android, or $PREFIX contains com.termux.
     if [ "$(uname -o 2>/dev/null)" = "Android" ] || [[ "${PREFIX:-}" == *com.termux* ]]; then
         ENV="termux"
         return
     fi
-    # Kali / Debian / Ubuntu / turunan Debian: baca /etc/os-release.
+    # Kali / Debian / Ubuntu / Debian derivatives: read /etc/os-release.
     if [ -f /etc/os-release ]; then
         # shellcheck disable=SC1091
         . /etc/os-release
@@ -166,21 +165,21 @@ deteksi_env() {
             *debian*|*kali*|*ubuntu*) ENV="debian" ;;
         esac
     fi
-    log "Environment terdeteksi: $ENV"
+    log "Environment detected: $ENV"
     if [ "$ENV" = "termux" ]; then
-        log "  Termux (Android) — memakai pkg, gem, go, dan binary release."
+        log "  Termux (Android) — using pkg, gem, go, and binary releases."
     elif [ "$ENV" = "debian" ]; then
-        log "  Debian/Ubuntu/Kali — memakai apt, gem, go, pip, dan binary release."
+        log "  Debian/Ubuntu/Kali — using apt, gem, go, pip, and binary releases."
     else
-        log "  Environment tidak dikenali — hanya metode generik (go/pip/git/binary) yang dicoba."
+        log "  Environment not recognized — only generic methods (go/pip/git/binary) will be tried."
     fi
 }
 
 # ---------------------------------------------------------------------------
-# Helper instalasi per metode
+# Install helpers, one per method
 # ---------------------------------------------------------------------------
 
-# apt_update_sekali — jalankan `apt-get update` sekali saja per run.
+# apt_update_sekali — run `apt-get update` only once per run.
 apt_update_sekali() {
     [ "$APT_UPDATED" = 1 ] && return 0
     if [ "$MODE" = "dry-run" ]; then
@@ -194,12 +193,12 @@ apt_update_sekali() {
     elif ada sudo; then
         sudo apt-get update -qq && APT_UPDATED=1
     else
-        log "  GAGAL: butuh root/sudo untuk apt-get update."
+        log "  FAILED: root/sudo required for apt-get update."
         return 1
     fi
 }
 
-# apt_install <paket...> — instal paket apt (debian) atau pkg (termux).
+# apt_install <package...> — install an apt package (debian) or pkg package (termux).
 paket_install() {
     if [ "$ENV" = "termux" ]; then
         jalan "pkg install -y $*" pkg install -y "$@"
@@ -210,92 +209,92 @@ paket_install() {
         elif ada sudo; then
             jalan "sudo apt-get install -y $*" sudo apt-get install -y "$@"
         else
-            log "  GAGAL: butuh root/sudo untuk apt-get install."
+            log "  FAILED: root/sudo required for apt-get install."
             return 1
         fi
     else
-        log "  GAGAL: tidak ada package manager yang dikenal untuk paket: $*"
+        log "  FAILED: no known package manager for package: $*"
         return 1
     fi
 }
 
-# go_install <import-path> — `go install` bila go tersedia.
+# go_install <import-path> — `go install` when go is available.
 go_install() {
     if ! ada go; then
         if [ "$MODE" = "dry-run" ]; then
-            # Di dry-run ini bukan kegagalan: tunjukkan rencana, lalu biarkan
-            # pemanggil lanjut ke fallback (binary release).
-            log "  [DRY-RUN] go install $1 (go belum ada — fallback ke binary release)"
+            # In dry-run this is not a failure: show the plan, then let
+            # the caller continue to the fallback (binary release).
+            log "  [DRY-RUN] go install $1 (go not present yet — falling back to binary release)"
         else
-            log "  GAGAL: go tidak tersedia, tidak bisa go install $1"
+            log "  FAILED: go not available, cannot go install $1"
         fi
         return 1
     fi
     jalan "go install $1" env GOBIN="$BIN_DIR" go install "$1"
 }
 
-# gem_install <gem> — butuh ruby dulu (diinstal via paket bila belum ada).
+# gem_install <gem> — needs ruby first (installed via package if not present yet).
 gem_install() {
     if ! ada ruby || ! ada gem; then
-        log "  ruby belum ada, instal dulu..."
+        log "  ruby not present yet, installing it first..."
         paket_install ruby ruby-dev build-essential || return 1
     fi
     jalan "gem install $1" gem install "$1"
 }
 
-# pip_install <paket> — pip user install (tanpa sudo, tanpa venv).
-# --break-system-packages dibutuhkan di Debian 12+ / Ubuntu 24.04+ (PEP 668:
-# pip menolak instal ke sistem tanpa flag ini); di Termux flag ini diterima
-# dan tidak berpengaruh buruk.
+# pip_install <package> — pip user install (no sudo, no venv).
+# --break-system-packages is needed on Debian 12+ / Ubuntu 24.04+ (PEP 668:
+# pip refuses to install to the system without this flag); on Termux this flag is accepted
+# and has no harmful effect.
 pip_install() {
-    ada python3 || { log "  GAGAL: python3 tidak tersedia untuk pip install $1"; return 1; }
+    ada python3 || { log "  FAILED: python3 not available for pip install $1"; return 1; }
     jalan "pip install --user $1" python3 -m pip install --user --break-system-packages "$1"
 }
 
-# arsitektur CPU -> amd64 / arm64 (untuk binary release GitHub).
+# CPU architecture -> amd64 / arm64 (for GitHub binary releases).
 arsitektur() {
     case "$(uname -m)" in
         x86_64|amd64) echo "amd64" ;;
         aarch64|arm64) echo "arm64" ;;
-        *) echo "amd64" ;;   # fallback; rilis arm32 jarang tersedia
+        *) echo "amd64" ;;   # fallback; arm32 releases are rarely available
     esac
 }
 
-# github_binary <repo> <pola-asset> <nama-binary-di-dalam-arsip>
-# Unduh rilis terbaru dari GitHub (tanpa token), ekstrak binary ke $BIN_DIR.
-# Pola asset memakai placeholder {arch} yang diganti amd64/arm64.
+# github_binary <repo> <asset-pattern> <binary-name-inside-archive>
+# Download the latest release from GitHub (no token), extract the binary to $BIN_DIR.
+# The asset pattern uses the {arch} placeholder, replaced with amd64/arm64.
 github_binary() {
     local repo="$1" pola="$2" bin="$3"
     local arch asset_url tmpdir
     arch="$(arsitektur)"
     pola="${pola//\{arch\}/$arch}"
-    ada curl || { log "  GAGAL: curl tidak tersedia untuk unduh binary $bin"; return 1; }
+    ada curl || { log "  FAILED: curl not available to download binary $bin"; return 1; }
     if [ "$MODE" = "dry-run" ]; then
-        log "  [DRY-RUN] unduh rilis terbaru $repo (asset: $pola) -> $BIN_DIR/$bin"
+        log "  [DRY-RUN] download latest release $repo (asset: $pola) -> $BIN_DIR/$bin"
         return 0
     fi
-    # Cari URL asset dari API GitHub tanpa jq (grep pola .browser_download_url).
+    # Find the asset URL from the GitHub API without jq (grep the .browser_download_url pattern).
     asset_url="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" \
         | grep -o '"browser_download_url": *"[^"]*'"$pola"'[^"]*' \
         | head -n 1 | sed 's/.*"browser_download_url": *"//; s/"$//')"
     if [ -z "$asset_url" ]; then
-        log "  GAGAL: tidak menemukan asset '$pola' pada rilis terbaru $repo"
+        log "  FAILED: asset '$pola' not found in the latest release of $repo"
         return 1
     fi
     tmpdir="$(mktemp -d)"
-    log "  unduh $asset_url ..."
+    log "  downloading $asset_url ..."
     if ! curl -fsSL -o "$tmpdir/asset" "$asset_url"; then
-        log "  GAGAL: unduh $asset_url"
+        log "  FAILED: download $asset_url"
         rm -rf "$tmpdir"; return 1
     fi
     case "$asset_url" in
         *.tar.gz) tar -xzf "$tmpdir/asset" -C "$tmpdir" ;;
-        *.zip)    ada unzip || { log "  GAGAL: unzip tidak tersedia"; rm -rf "$tmpdir"; return 1; }
+        *.zip)    ada unzip || { log "  FAILED: unzip not available"; rm -rf "$tmpdir"; return 1; }
                   unzip -q -o "$tmpdir/asset" -d "$tmpdir" ;;
         *)        cp "$tmpdir/asset" "$tmpdir/$bin" ;;
     esac
     if [ ! -f "$tmpdir/$bin" ]; then
-        # Binary kadang ada di subdirektori arsip — cari satu level.
+        # The binary is sometimes in an archive subdirectory — search one level deep.
         local found
         found="$(find "$tmpdir" -type f -name "$bin" | head -n 1)"
         [ -n "$found" ] && cp "$found" "$tmpdir/$bin"
@@ -304,25 +303,25 @@ github_binary() {
         chmod +x "$tmpdir/$bin"
         cp "$tmpdir/$bin" "$BIN_DIR/$bin" && rm -rf "$tmpdir" && return 0
     fi
-    log "  GAGAL: binary '$bin' tidak ditemukan di dalam arsip $repo"
+    log "  FAILED: binary '$bin' not found inside the $repo archive"
     rm -rf "$tmpdir"; return 1
 }
 
-# git_clone_tool <url> <dir-tujuan> <wrapper: nama-binary|kosong>
-# Clone repo tool ke $TOOLS_DIR; bila wrapper diberi, buat script peluncur di $BIN_DIR.
+# git_clone_tool <url> <destination-dir> <wrapper: binary-name|empty>
+# Clone the tool repo to $TOOLS_DIR; if a wrapper is given, create a launcher script in $BIN_DIR.
 git_clone_tool() {
     local url="$1" dir="$2" wrapper="$3"
     local dest="$TOOLS_DIR/$dir"
     if [ -d "$dest/.git" ]; then
-        log "  repo sudah ada di $dest, tarik update..."
-        jalan "git pull di $dest" git -C "$dest" pull --ff-only
+        log "  repo already exists at $dest, pulling updates..."
+        jalan "git pull in $dest" git -C "$dest" pull --ff-only
         return $?
     fi
     jalan "git clone $url -> $dest" git clone --depth 1 "$url" "$dest" || return 1
     if [ -n "$wrapper" ]; then
-        # Wrapper kecil supaya tool bisa dipanggil langsung dari PATH.
+        # Small wrapper so the tool can be called directly from PATH.
         if [ "$MODE" = "dry-run" ]; then
-            log "  [DRY-RUN] buat wrapper $BIN_DIR/$(basename "$wrapper" .py) -> $dest"
+            log "  [DRY-RUN] create wrapper $BIN_DIR/$(basename "$wrapper" .py) -> $dest"
             return 0
         fi
         printf '#!/usr/bin/env bash\nexec python3 "%s" "$@"\n' "$dest/$wrapper" > "$BIN_DIR/$(basename "$wrapper" .py)"
@@ -331,99 +330,99 @@ git_clone_tool() {
     return 0
 }
 
-# pip_requirements <dir-di-TOOLS_DIR> — instal requirements.txt sebuah repo
-# tool yang sudah di-clone (mis. XSStrike).
+# pip_requirements <dir-in-TOOLS_DIR> — install the requirements.txt of a
+# tool repo that was already cloned (e.g. XSStrike).
 pip_requirements() {
     local dir="$1"
-    ada python3 || { log "  GAGAL: python3 tidak tersedia untuk pip install -r $dir/requirements.txt"; return 1; }
-    # Di dry-run repo belum benar-benar di-clone, jadi cek file dilewati
-    # (rencana tetap ditampilkan); di instal nyata file harus ada.
+    ada python3 || { log "  FAILED: python3 not available for pip install -r $dir/requirements.txt"; return 1; }
+    # In dry-run the repo has not actually been cloned yet, so the file check is skipped
+    # (the plan is still shown); in a real install the file must exist.
     if [ "$MODE" != "dry-run" ] && [ ! -f "$TOOLS_DIR/$dir/requirements.txt" ]; then
-        log "  (tidak ada requirements.txt di $dir — dilewati)"; return 0
+        log "  (no requirements.txt in $dir — skipped)"; return 0
     fi
     jalan "pip install -r $dir/requirements.txt" python3 -m pip install --user --break-system-packages -r "$TOOLS_DIR/$dir/requirements.txt"
 }
 
-# git_clone_pip_install <url> <dir-tujuan> — clone repo lalu `pip install .`
-# dari dalam repo, supaya console script-nya (mis. `cmsmap`) tersedia di
-# PATH. Dipakai tool yang tidak ada di PyPI/apt (cmsmap).
+# git_clone_pip_install <url> <destination-dir> — clone the repo then `pip install .`
+# from inside the repo, so its console script (e.g. `cmsmap`) becomes available in
+# PATH. Used for tools not on PyPI/apt (cmsmap).
 git_clone_pip_install() {
     local url="$1" dir="$2"
     git_clone_tool "$url" "$dir" "" || return 1
     if [ "$MODE" = "dry-run" ]; then
-        log "  [DRY-RUN] pip install --user $TOOLS_DIR/$dir (pasang console script)"
+        log "  [DRY-RUN] pip install --user $TOOLS_DIR/$dir (install console script)"
         return 0
     fi
     jalan "pip install --user . ($dir)" python3 -m pip install --user --break-system-packages "$TOOLS_DIR/$dir"
 }
 
-# pastikan_php — php runtime wajib untuk phpstan/psalm (keduanya .phar).
+# pastikan_php — the php runtime is required for phpstan/psalm (both are .phar).
 pastikan_php() {
     ada php && return 0
-    log "  php belum ada, instal dulu (dibutuhkan phpstan/psalm)..."
+    log "  php not present yet, installing it first (needed by phpstan/psalm)..."
     if [ "$ENV" = "termux" ]; then
         paket_install php
     elif [ "$ENV" = "debian" ]; then
         paket_install php-cli
     else
-        log "  GAGAL: php tidak tersedia dan tidak bisa diinstal di env ini"
+        log "  FAILED: php not available and cannot be installed in this environment"
         return 1
     fi
 }
 
-# phar_install <repo> <nama-phar> <nama-binary>
-# Unduh .phar dari rilis terbaru GitHub (asset harus bernama persis
-# <nama-phar> — pola di-jangkar ke akhir URL supaya `phpstan.phar` tidak
-# tertukar dengan `phpstan.phar.asc`) lalu letakkan di $BIN_DIR.
-# Phar phpstan/psalm punya shebang php jadi bisa dieksekusi langsung,
-# tapi php runtime tetap wajib (lihat pastikan_php).
+# phar_install <repo> <phar-name> <binary-name>
+# Download the .phar from the latest GitHub release (the asset must be named exactly
+# <phar-name> — the pattern is anchored to the end of the URL so `phpstan.phar` is not
+# confused with `phpstan.phar.asc`) then place it in $BIN_DIR.
+# The phpstan/psalm phars have a php shebang so they can be executed directly,
+# but the php runtime is still required (see pastikan_php).
 phar_install() {
     local repo="$1" phar="$2" bin="$3"
     local asset_url tmpphar
-    ada curl || { log "  GAGAL: curl tidak tersedia untuk unduh $bin"; return 1; }
+    ada curl || { log "  FAILED: curl not available to download $bin"; return 1; }
     if [ "$MODE" = "dry-run" ]; then
-        log "  [DRY-RUN] unduh rilis terbaru $repo (asset: $phar) -> $BIN_DIR/$bin"
+        log "  [DRY-RUN] download latest release $repo (asset: $phar) -> $BIN_DIR/$bin"
         return 0
     fi
     asset_url="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" \
         | grep -o '"browser_download_url": *"[^"]*/'"$phar"'"' \
         | head -n 1 | sed 's/.*"browser_download_url": *"//; s/"$//')"
     if [ -z "$asset_url" ]; then
-        log "  GAGAL: tidak menemukan asset '$phar' pada rilis terbaru $repo"
+        log "  FAILED: asset '$phar' not found in the latest release of $repo"
         return 1
     fi
     tmpphar="$(mktemp)"
-    log "  unduh $asset_url ..."
+    log "  downloading $asset_url ..."
     if curl -fsSL -o "$tmpphar" "$asset_url"; then
         chmod +x "$tmpphar"
         cp "$tmpphar" "$BIN_DIR/$bin" && rm -f "$tmpphar" && return 0
-        log "  GAGAL: tidak bisa menulis $BIN_DIR/$bin (butuh root/sudo?)"
+        log "  FAILED: cannot write $BIN_DIR/$bin (root/sudo needed?)"
         rm -f "$tmpphar"; return 1
     fi
-    log "  GAGAL: unduh $asset_url"
+    log "  FAILED: download $asset_url"
     rm -f "$tmpphar"; return 1
 }
 
-# go_install_only <import-path> — tool yang HANYA tersedia via `go install`
-# (tanpa binary release: hakrawler, gau, waybackurls). Di dry-run tampilkan
-# rencana (bukan gagal) walau go belum ada; di instal nyata gagal bila go
-# tidak ada — pesan gagalnya menyebut go sebagai prasyarat.
+# go_install_only <import-path> — tools ONLY available via `go install`
+# (no binary release: hakrawler, gau, waybackurls). In dry-run show
+# the plan (not a failure) even if go is not present yet; in a real install it fails if go
+# is absent — the failure message names go as a prerequisite.
 go_install_only() {
     if [ "$MODE" = "dry-run" ] && ! ada go; then
-        log "  [DRY-RUN] go install $1 (go belum ada — instal go dulu)"
+        log "  [DRY-RUN] go install $1 (go not present yet — install go first)"
         return 0
     fi
     go_install "$1"
 }
 
 # ---------------------------------------------------------------------------
-# Cek keberadaan tool (dipakai --check dan idempotency)
+# Check whether a tool exists (used by --check and idempotency)
 # ---------------------------------------------------------------------------
-# tool_ada <nama> — 0 bila tool sudah terinstal.
+# tool_ada <name> — 0 if the tool is already installed.
 tool_ada() {
     case "$1" in
         seclists)
-            # seclists bukan binary: ada bila direktori wordlist ditemukan.
+            # seclists is not a binary: present if the wordlist directory is found.
             [ -d "$HOME/seclists/Discovery/Web-Content" ] || [ -d /usr/share/seclists/Discovery/Web-Content ]
             ;;
         nuclei)
@@ -433,7 +432,7 @@ tool_ada() {
     esac
 }
 
-# tool_versi <nama> — cetak versi singkat (baris pertama) bila bisa, kalau tidak "-".
+# tool_versi <name> — print a short version (first line) if possible, otherwise "-".
 tool_versi() {
     local out
     case "$1" in
@@ -452,7 +451,7 @@ tool_versi() {
         python3)   out="$(python3 --version 2>&1 | head -n 1)" ;;
         git)       out="$(git --version 2>&1 | head -n 1)" ;;
         unzip)     out="$(unzip -v 2>&1 | head -n 1 | cut -d' ' -f1-2)" ;;
-        seclists)  out="$(ls "$HOME/seclists/Discovery/Web-Content" 2>/dev/null | head -n 1 || ls /usr/share/seclists/Discovery/Web-Content 2>/dev/null | head -n 1)"; [ -n "$out" ] && out="wordlist tersedia (contoh: $out)" ;;
+        seclists)  out="$(ls "$HOME/seclists/Discovery/Web-Content" 2>/dev/null | head -n 1 || ls /usr/share/seclists/Discovery/Web-Content 2>/dev/null | head -n 1)"; [ -n "$out" ] && out="wordlist available (example: $out)" ;;
         wp-cli)    out="$(wp --version 2>&1 | head -n 1)" ;;
         go)        out="$(go version 2>&1 | head -n 1)" ;;
         arjun)     out="$(arjun --version 2>&1 | head -n 1)" ;;
@@ -475,13 +474,13 @@ tool_versi() {
         psalm)     out="$(psalm --version 2>&1 | head -n 1)" ;;
         *)         out="" ;;
     esac
-    printf '%s' "${out:-versi tidak diketahui}"
+    printf '%s' "${out:-version unknown}"
 }
 
 # ---------------------------------------------------------------------------
-# Instalasi per tool
+# Per-tool installation
 # ---------------------------------------------------------------------------
-# instal_tool <nama> — 0 sukses, 1 gagal. Di dry-run selalu 0 (rencana saja).
+# instal_tool <name> — 0 success, 1 failure. In dry-run always 0 (plan only).
 instal_tool() {
     local t="$1"
     log "== $t =="
@@ -500,10 +499,10 @@ instal_tool() {
         nuclei)
             if [ "$ENV" = "termux" ]; then paket_install nuclei;
             else github_binary projectdiscovery/nuclei 'nuclei_[0-9.]*_linux_{arch}.zip' nuclei; fi
-            # Template nuclei selalu diupdate sesudah binary ada (best effort).
+            # The nuclei templates are always updated after the binary exists (best effort).
             if ada nuclei && [ "$MODE" != "dry-run" ]; then
-                log "  update template nuclei..."
-                nuclei -update-templates >/dev/null 2>&1 || log "  (update template nuclei gagal — bisa dijalankan manual: nuclei -update-templates)"
+                log "  updating nuclei templates..."
+                nuclei -update-templates >/dev/null 2>&1 || log "  (nuclei template update failed — can be run manually: nuclei -update-templates)"
             elif [ "$MODE" = "dry-run" ]; then
                 log "  [DRY-RUN] nuclei -update-templates"
             fi ;;
@@ -545,11 +544,11 @@ instal_tool() {
                 git_clone_tool https://github.com/danielmiessler/SecLists.git seclists ""
             fi ;;
         wp-cli)
-            # Unduh wp-cli.phar resmi lalu letakkan di $BIN_DIR sebagai `wp`.
+            # Download the official wp-cli.phar then place it in $BIN_DIR as `wp`.
             if [ "$MODE" = "dry-run" ]; then
-                log "  [DRY-RUN] unduh wp-cli.phar -> $BIN_DIR/wp"
+                log "  [DRY-RUN] download wp-cli.phar -> $BIN_DIR/wp"
             else
-                ada curl || { log "  GAGAL: curl tidak tersedia untuk unduh wp-cli"; return 1; }
+                ada curl || { log "  FAILED: curl not available to download wp-cli"; return 1; }
                 local tmpwp
                 tmpwp="$(mktemp)"
                 if curl -fsSL -o "$tmpwp" https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar; then
@@ -559,19 +558,19 @@ instal_tool() {
                     elif ada sudo; then
                         sudo mv "$tmpwp" "$BIN_DIR/wp"
                     else
-                        log "  GAGAL: $BIN_DIR tidak bisa ditulis dan sudo tidak tersedia."
+                        log "  FAILED: $BIN_DIR is not writable and sudo is not available."
                         rm -f "$tmpwp"; return 1
                     fi
                 else
-                    log "  GAGAL: unduh wp-cli.phar"
+                    log "  FAILED: download wp-cli.phar"
                     rm -f "$tmpwp"; return 1
                 fi
             fi ;;
-        # --- Dasar (go wajib untuk semua tool Go di bawah) ----------------
+        # --- Basics (go is required for all Go tools below) ----------------
         go)
             if [ "$ENV" = "termux" ]; then paket_install golang;
             elif [ "$ENV" = "debian" ]; then paket_install golang-go;
-            else log "  GAGAL: go tidak bisa diinstal di env ini (butuh apt/pkg)"; return 1; fi ;;
+            else log "  FAILED: go cannot be installed in this environment (needs apt/pkg)"; return 1; fi ;;
         # --- Discovery / fuzzing ------------------------------------------
         arjun)
             pip_install arjun ;;
@@ -584,19 +583,19 @@ instal_tool() {
             go_install github.com/projectdiscovery/httpx/cmd/httpx@latest \
             || github_binary projectdiscovery/httpx 'httpx_[0-9.]*_linux_{arch}.zip' httpx ;;
         gau)
-            # HackerOne-mode only (butuh Wayback/Common Crawl live) — tetap
-            # diinstal supaya tersedia, tapi tidak dipakai di lab Patchstack.
-            log "  CATATAN: gau HackerOne-mode only (butuh internet live) — bukan untuk lab Patchstack."
+            # HackerOne-mode only (needs live Wayback/Common Crawl) — still
+            # installed so it is available, but not used in the Patchstack lab.
+            log "  NOTE: gau is HackerOne-mode only (needs live internet) — not for the Patchstack lab."
             go_install_only github.com/lc/gau/v2/cmd/gau@latest ;;
         waybackurls)
-            # HackerOne-mode only (butuh Wayback Machine live).
-            log "  CATATAN: waybackurls HackerOne-mode only (butuh internet live) — bukan untuk lab Patchstack."
+            # HackerOne-mode only (needs the live Wayback Machine).
+            log "  NOTE: waybackurls is HackerOne-mode only (needs live internet) — not for the Patchstack lab."
             go_install_only github.com/tomnomnom/waybackurls@latest ;;
         # --- Scanner --------------------------------------------------------
         cmsmap)
-            # Tidak ada di PyPI/apt — clone + pip install . (pasang `cmsmap`).
-            # Lookup CVE lengkap butuh exploitdb (apt, praktisnya Kali-only);
-            # tanpa exploitdb cmsmap tetap jalan, hanya tanpa lookup CVE.
+            # Not on PyPI/apt — clone + pip install . (installs `cmsmap`).
+            # Full CVE lookup needs exploitdb (apt, practically Kali-only);
+            # without exploitdb cmsmap still runs, just without CVE lookup.
             git_clone_pip_install https://github.com/Dionach/CMSmap.git CMSmap ;;
         # --- Injection ------------------------------------------------------
         commix)
@@ -607,24 +606,24 @@ instal_tool() {
         dalfox)
             go_install github.com/hahwul/dalfox/v2@latest \
             || github_binary hahwul/dalfox 'dalfox_[0-9.]*_linux_{arch}.tar.gz' dalfox ;;
-        # --- Secrets (pindai kode plugin, lokal) ----------------------------
+        # --- Secrets (scan plugin code, locally) ----------------------------
         trufflehog)
             github_binary trufflesecurity/trufflehog 'trufflehog_[0-9.]*_linux_{arch}.tar.gz' trufflehog ;;
         gitleaks)
             github_binary gitleaks/gitleaks 'gitleaks_[0-9.]*_linux_{arch}.tar.gz' gitleaks ;;
-        # --- Password (LAB-ONLY: hash & login lab sendiri saja) -------------
+        # --- Password (LAB-ONLY: only your own lab's hashes & logins) -------------
         hashcat)
-            log "  CATATAN: hashcat LAB-ONLY (hash user dummy lab sendiri); tanpa GPU = CPU-only, lambat."
+            log "  NOTE: hashcat is LAB-ONLY (your own lab's dummy user hashes); without a GPU = CPU-only, slow."
             paket_install hashcat ;;
         john)
-            log "  CATATAN: john LAB-ONLY (hash user dummy lab sendiri)."
+            log "  NOTE: john is LAB-ONLY (your own lab's dummy user hashes)."
             paket_install john ;;
         hydra)
-            log "  CATATAN: hydra LAB-ONLY (hanya wp-login.php lab lokal 127.0.0.1) — jangan ke situs live."
+            log "  NOTE: hydra is LAB-ONLY (only the local lab's wp-login.php at 127.0.0.1) — never against live sites."
             paket_install hydra ;;
         # --- Static ---------------------------------------------------------
         semgrep)
-            log "  CATATAN: semgrep via pip (berat); di Termux wheel manylinux bisa gagal — bila gagal, pakai proot Ubuntu."
+            log "  NOTE: semgrep via pip (heavy); on Termux the manylinux wheel may fail — if it fails, use proot Ubuntu."
             pip_install semgrep ;;
         phpstan)
             pastikan_php || return 1
@@ -632,50 +631,50 @@ instal_tool() {
         psalm)
             pastikan_php || return 1
             phar_install vimeo/psalm psalm.phar psalm ;;
-        *) log "  GAGAL: tool tidak dikenal: $t"; return 1 ;;
+        *) log "  FAILED: unknown tool: $t"; return 1 ;;
     esac
 }
 
 # ---------------------------------------------------------------------------
-# Mode --check: hanya laporkan status, tanpa instal apa pun.
+# --check mode: only report status, without installing anything.
 # ---------------------------------------------------------------------------
 mode_check() {
     local t n_ada=0 n_tidak=0
-    log "Status tool wp-audit (environment: $ENV):"
+    log "wp-audit tool status (environment: $ENV):"
     for t in $ALL_TOOLS; do
         if tool_ada "$t"; then
-            log "  $t ... ADA ($(tool_versi "$t"))"
+            log "  $t ... PRESENT ($(tool_versi "$t"))"
             n_ada=$((n_ada + 1))
         else
-            log "  $t ... TIDAK ADA"
+            log "  $t ... NOT PRESENT"
             n_tidak=$((n_tidak + 1))
         fi
     done
-    log "Ringkasan: $n_ada ada, $n_tidak belum ada."
+    log "Summary: $n_ada present, $n_tidak not yet present."
     [ "$n_tidak" = 0 ]
 }
 
 # ---------------------------------------------------------------------------
-# Bantuan
+# Help
 # ---------------------------------------------------------------------------
 tampil_help() {
     cat <<'EOF'
-install-tools.sh — instal tool pendukung WP bounty hunting (lab-only)
+install-tools.sh — install supporting tools for WP bounty hunting (lab-only)
 
-Pemakaian:
-  install-tools.sh                 Instal semua tool yang belum ada
-  install-tools.sh --check         Hanya laporkan status tiap tool (tanpa instal)
-  install-tools.sh --dry-run       Tampilkan rencana instal (tanpa instal)
-  install-tools.sh --tools a,b,c   Hanya instal tool yang disebut (pisah koma)
-  install-tools.sh --help          Tampilkan bantuan ini
+Usage:
+  install-tools.sh                 Install all tools not yet present
+  install-tools.sh --check         Only report each tool's status (without installing)
+  install-tools.sh --dry-run       Show the install plan (without installing)
+  install-tools.sh --tools a,b,c   Only install the named tools (comma-separated)
+  install-tools.sh --help          Show this help
 
-Flag bisa digabung, mis. --dry-run --tools ffuf,nmap.
+Flags can be combined, e.g. --dry-run --tools ffuf,nmap.
 
-CATATAN LAB-ONLY: tool di sini hanya untuk lab WordPress lokal milik sendiri
-(127.0.0.1). Jangan arahkan ke situs live dan jangan pakai kredensial asli.
-Khusus hashcat/john/hydra: hanya hash & login lab sendiri (user dummy).
-gau & waybackurls HackerOne-mode only (butuh internet live) — bukan untuk
-lab Patchstack.
+LAB-ONLY NOTE: the tools here are only for your own local WordPress lab
+(127.0.0.1). Do not point them at live sites and do not use real credentials.
+For hashcat/john/hydra specifically: only your own lab's hashes & logins (dummy users).
+gau & waybackurls are HackerOne-mode only (need live internet) — not for
+the Patchstack lab.
 EOF
 }
 
@@ -684,53 +683,53 @@ EOF
 # ---------------------------------------------------------------------------
 main() {
     local t daftar=""
-    # Parse argumen.
+    # Parse arguments.
     while [ $# -gt 0 ]; do
         case "$1" in
             --check)   MODE="check" ;;
             --dry-run) MODE="dry-run" ;;
             --tools)
                 shift
-                [ $# -gt 0 ] || { log "ERROR: --tools butuh daftar, contoh: --tools ffuf,nmap"; exit 2; }
+                [ $# -gt 0 ] || { log "ERROR: --tools needs a list, e.g. --tools ffuf,nmap"; exit 2; }
                 ONLY_TOOLS="$1" ;;
             --tools=*) ONLY_TOOLS="${1#--tools=}" ;;
             --help|-h) tampil_help; exit 0 ;;
-            *) log "ERROR: argumen tidak dikenal: $1 (lihat --help)"; exit 2 ;;
+            *) log "ERROR: unknown argument: $1 (see --help)"; exit 2 ;;
         esac
         shift
     done
 
     deteksi_env
 
-    # Susun daftar tool yang diproses.
+    # Build the list of tools to process.
     if [ -n "$ONLY_TOOLS" ]; then
         daftar="$(printf '%s' "$ONLY_TOOLS" | tr ',' ' ')"
-        # Validasi nama tool.
+        # Validate tool names.
         for t in $daftar; do
             case " $ALL_TOOLS " in
                 *" $t "*) ;;
-                *) log "ERROR: tool tidak dikenal: $t"; log "Tool yang tersedia: $ALL_TOOLS"; exit 2 ;;
+                *) log "ERROR: unknown tool: $t"; log "Available tools: $ALL_TOOLS"; exit 2 ;;
             esac
         done
     else
         daftar="$ALL_TOOLS"
     fi
 
-    # Mode --check: selesai di sini (tanpa instal).
+    # --check mode: done here (no install).
     if [ "$MODE" = "check" ]; then
         mode_check
         exit $?
     fi
 
     if [ "$MODE" = "dry-run" ]; then
-        log "DRY-RUN — rencana instal (tidak ada yang diinstal):"
+        log "DRY-RUN — install plan (nothing will be installed):"
     else
         mkdir -p "$TOOLS_DIR" 2>/dev/null || true
     fi
-    log "Binary tujuan: $BIN_DIR | Repo clone: $TOOLS_DIR"
+    log "Binary destination: $BIN_DIR | Clone repos: $TOOLS_DIR"
     log ""
 
-    # Proses tiap tool: lewati bila sudah ada, instal bila belum.
+    # Process each tool: skip if already present, install if not.
     for t in $daftar; do
         if tool_ada "$t"; then
             log "$t ... OK!"
@@ -738,36 +737,36 @@ main() {
             continue
         fi
         if instal_tool "$t"; then
-            # Verifikasi ulang: binary benar-benar ada sesudah instal.
+            # Re-verify: the binary really exists after install.
             if [ "$MODE" = "dry-run" ]; then
-                log "$t ... (akan diinstal)"
+                log "$t ... (will be installed)"
                 catat_hasil "$t" installed
             elif tool_ada "$t"; then
                 log "$t ... OK!"
                 catat_hasil "$t" installed
             else
-                log "$t ... GAGAL (instal jalan tapi tool tetap tidak ditemukan)"
+                log "$t ... FAILED (install ran but the tool was still not found)"
                 catat_hasil "$t" failed
             fi
         else
-            log "$t ... GAGAL"
+            log "$t ... FAILED"
             catat_hasil "$t" failed
         fi
         log ""
     done
 
-    # Ringkasan akhir.
-    log "================ RINGKASAN ================"
-    log "Terinstal : $N_INSTALLED${INSTALLED:+  ->$INSTALLED}"
-    log "Sudah ada : $N_SKIPPED${SKIPPED:+  ->$SKIPPED}"
-    log "Gagal     : $N_FAILED${FAILED:+  ->$FAILED}"
+    # Final summary.
+    log "================ SUMMARY ================"
+    log "Installed : $N_INSTALLED${INSTALLED:+  ->$INSTALLED}"
+    log "Already present : $N_SKIPPED${SKIPPED:+  ->$SKIPPED}"
+    log "Failed    : $N_FAILED${FAILED:+  ->$FAILED}"
     if [ "$MODE" = "dry-run" ]; then
-        log "(dry-run: tidak ada yang benar-benar diinstal)"
+        log "(dry-run: nothing was actually installed)"
     fi
-    log "CATATAN LAB-ONLY: hashcat/john/hydra hanya untuk hash & login lab WordPress sendiri (127.0.0.1, user dummy) — jangan pernah ke situs live atau pakai kredensial asli."
-    log "CATATAN HACKERONE-ONLY: gau & waybackurls butuh internet live (Wayback/Common Crawl) — bukan untuk lab Patchstack."
+    log "LAB-ONLY NOTE: hashcat/john/hydra are only for your own WordPress lab's hashes & logins (127.0.0.1, dummy users) — never against live sites or with real credentials."
+    log "HACKERONE-ONLY NOTE: gau & waybackurls need live internet (Wayback/Common Crawl) — not for the Patchstack lab."
     if [ "$N_FAILED" -gt 0 ]; then
-        log "Ada tool yang gagal — cek pesan GAGAL di atas, lalu jalankan ulang hanya tool itu: --tools <nama>"
+        log "Some tools failed — check the FAILED messages above, then re-run only that tool: --tools <name>"
         exit 1
     fi
     exit 0

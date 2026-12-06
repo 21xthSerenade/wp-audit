@@ -1,14 +1,15 @@
 """wp-audit — checkpoint / resume (P0, spec update #3).
 
-Masalah yang ini perbaiki: tunnel SSH ke HP putus + Termux dimatikan
-Android di tengah audit (dua kali dalam satu malam). Tanpa checkpoint,
-audit harus diulang dari awal. Modul ini menulis checkpoint.json
-setelah tiap stage/langkah (state, probe yang sudah selesai, fixture),
-dan `wp-audit resume <slug>` melanjutkan persis dari titik berhenti.
+The problem this fixes: the connection to the remote lab drops / the lab
+process is killed mid-audit. Without checkpoints,
+the audit has to start over from the beginning. This module writes
+checkpoint.json after each stage/step (state, completed probes,
+fixtures), and `wp-audit resume <slug>` continues exactly from the
+stopping point.
 
-Checkpoint TIDAK menyimpan kredensial apa pun — hanya state audit
-(slug, versi, stage terakhir, daftar probe selesai, path fixture).
-Cookie jar lab TIDAK disimpan (login ulang saat resume).
+Checkpoints NEVER store any credentials — only audit state
+(slug, version, last stage, list of finished probes, fixture paths).
+The lab cookie jar is NOT stored (re-login on resume).
 """
 
 import json
@@ -18,7 +19,7 @@ CHECKPOINT_FILE = "checkpoint.json"
 
 
 def write_checkpoint(audit_dir, state):
-    """Tulis checkpoint.json (atomic via .tmp + os.replace)."""
+    """Write checkpoint.json (atomic via .tmp + os.replace)."""
     os.makedirs(audit_dir, exist_ok=True)
     path = os.path.join(audit_dir, CHECKPOINT_FILE)
     tmp = path + ".tmp"
@@ -31,7 +32,7 @@ def write_checkpoint(audit_dir, state):
 
 
 def load_checkpoint(audit_dir):
-    """Baca checkpoint.json; kembalikan None bila tidak ada/rusak."""
+    """Read checkpoint.json; return None when missing/broken."""
     path = os.path.join(audit_dir, CHECKPOINT_FILE)
     try:
         with open(path, "r", encoding="utf-8") as handle:
@@ -44,9 +45,9 @@ def load_checkpoint(audit_dir):
 
 
 def find_audit_dir(audits_dir, slug):
-    """Cari direktori audit terakhir untuk slug (audits/<slug>-<versi>/).
+    """Find the latest audit directory for a slug (audits/<slug>-<version>/).
 
-    Kembalikan path atau None bila belum ada audit untuk slug itu.
+    Return the path or None when no audit exists for that slug yet.
     """
     try:
         names = sorted(
@@ -63,18 +64,18 @@ def find_audit_dir(audits_dir, slug):
 def cmd_resume(args):
     """Handler CLI `wp-audit resume <slug>` (return exit code).
 
-    Membaca checkpoint terakhir lalu memanggil run_full_audit dengan
-    resume_from — tahap yang sudah selesai dilewati, sisanya jalan
-    normal. Implementasi resume-nya hidup di cli.py (fungsi ini hanya
-    menyiapkan argumen); bila dipanggil langsung tanpa cli, kembalikan
-    2 dengan pesan jelas.
+    Reads the latest checkpoint then calls run_full_audit with
+    resume_from — finished stages are skipped, the rest runs
+    normally. The resume implementation lives in cli.py (this
+    function only prepares arguments); when called directly without
+    cli, return 2 with a clear message.
     """
     slug = getattr(args, "slug", None)
     if not slug:
-        print("resume: butuh slug plugin/tema.")
+        print("resume: need a plugin/theme slug.")
         return 2
-    print("resume: lanjutkan audit %s dari checkpoint terakhir." % slug)
-    print("Jalankan lewat binary wp-audit (modul ini hanya helper state).")
+    print("resume: continue audit %s from the latest checkpoint." % slug)
+    print("Run via the wp-audit binary (this module is only a state helper).")
     return 2
 
 
@@ -84,4 +85,4 @@ if __name__ == "__main__":
         print(json.dumps(
             load_checkpoint(sys.argv[1]), indent=2, ensure_ascii=False))
     else:
-        print("checkpoint.py — helper state; pakai: wp-audit resume <slug>")
+        print("checkpoint.py — state helper; usage: wp-audit resume <slug>")

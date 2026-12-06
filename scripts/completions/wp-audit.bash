@@ -1,7 +1,7 @@
 # wp-audit — bash completion
-# Pasang: cp scripts/completions/wp-audit.bash ~/.bash_completion.d/wp-audit
-#   atau: source scripts/completions/wp-audit.bash
-#   (di Termux: mkdir -p ~/.bash_completion.d lalu copy ke sana)
+# Install: cp scripts/completions/wp-audit.bash ~/.bash_completion.d/wp-audit
+#   or: source scripts/completions/wp-audit.bash
+#   (or copy it to your bash completion directory)
 
 _wp_audit_commands="lab theme diff cvss retest cve-retest ledger hunt stats disclose watch updatedb hackerone queue wpcore list history resume notify stage3 telegram config selftest portfolio replay learn compare settings init update completions clean backup watchlist"
 _wp_audit_categories="low medium high critical"

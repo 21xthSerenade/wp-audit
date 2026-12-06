@@ -1,4 +1,4 @@
-"""Kalkulator CVSS 3.1 base score — implementasi sesuai spesifikasi FIRST.
+"""CVSS 3.1 base score calculator — implementation per the FIRST specification.
 
 Rumus resmi (FIRST CVSS v3.1 Specification, https://www.first.org/cvss/v3.1/specification-document):
 
@@ -9,32 +9,32 @@ Rumus resmi (FIRST CVSS v3.1 Specification, https://www.first.org/cvss/v3.1/spec
 
     Exploitability = 8.22 * AV * AC * PR * UI
 
-    Scope Unchanged:  skor = Roundup(min(Impact + Exploitability, 10))
-    Scope Changed:    skor = Roundup(min(1.08 * (Impact + Exploitability), 10))
-    Bila Impact <= 0, skor = 0.0.
+    Scope Unchanged:  score = Roundup(min(Impact + Exploitability, 10))
+    Scope Changed:    score = Roundup(min(1.08 * (Impact + Exploitability), 10))
+    When Impact <= 0, score = 0.0.
 
-CATATAN KOREKSI: draf tugas awal menulis Impact Scope Unchanged sebagai
-``7.52 * (ISS - 0.029) - 3.25 * (ISS - 0.029) ** 15`` — rumus itu SALAH untuk
-CVSS 3.1: untuk vektor referensi AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H rumus
-itu menghasilkan 10.0, padahal skor resminya 9.8. Modul ini memakai rumus
-resmi FIRST di atas, dan self-test di bawah membuktikan kelima vektor
-referensi cocok.
+CORRECTION NOTE: the initial task draft wrote the Scope Unchanged Impact as
+``7.52 * (ISS - 0.029) - 3.25 * (ISS - 0.029) ** 15`` — that formula is WRONG
+for CVSS 3.1: for the reference vector AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H it
+yields 10.0, while the official score is 9.8. This module uses the official
+FIRST formulas above, and the self-test below proves all five reference
+vectors match.
 
-Roundup = bilangan 1 desimal terkecil yang >= nilai masukan (mis. 4.02 -> 4.1,
-4.00 -> 4.0). Semua hitungan memakai Decimal supaya tidak ada galat float
-(bilangan biner tidak bisa mewakili 0.1 dkk. secara tepat, dan galat kecil di
-dekat batas .x bisa menggeser hasil pembulatan).
+Roundup = the smallest 1-decimal number >= the input value (e.g. 4.02 -> 4.1,
+4.00 -> 4.0). All math uses Decimal so there is no float error
+(binary numbers cannot represent 0.1 etc. exactly, and a tiny error near
+a .x boundary could shift the rounding result).
 """
 
 from decimal import Decimal, ROUND_CEILING
 
 __all__ = ["score", "severity", "explain", "parse_vector", "roundup"]
 
-# Bobot tiap metrik menurut spesifikasi FIRST (nilai Decimal eksak).
+# Weight of each metric per the FIRST specification (exact Decimal values).
 _AV = {"N": Decimal("0.85"), "A": Decimal("0.62"),
        "L": Decimal("0.55"), "P": Decimal("0.2")}
 _AC = {"L": Decimal("0.77"), "H": Decimal("0.44")}
-# PR bobotnya bergantung pada Scope.
+# PR weight depends on Scope.
 _PR_UNCHANGED = {"N": Decimal("0.85"), "L": Decimal("0.62"),
                  "H": Decimal("0.27")}
 _PR_CHANGED = {"N": Decimal("0.85"), "L": Decimal("0.68"),
@@ -42,7 +42,7 @@ _PR_CHANGED = {"N": Decimal("0.85"), "L": Decimal("0.68"),
 _UI = {"N": Decimal("0.85"), "R": Decimal("0.62")}
 _CIA = {"N": Decimal("0"), "L": Decimal("0.22"), "H": Decimal("0.56")}
 
-# Label berbahasa Indonesia untuk penjelasan (explain()).
+# Labels for explanations (explain()).
 _LABELS = {
     "AV": {"N": "Network", "A": "Adjacent", "L": "Local", "P": "Physical"},
     "AC": {"L": "Low", "H": "High"},
@@ -66,66 +66,66 @@ _TABLES = {"AV": _AV, "AC": _AC, "UI": _UI, "C": _CIA, "I": _CIA, "A": _CIA}
 
 
 def roundup(value):
-    """Roundup spesifikasi CVSS: 1 desimal terkecil yang >= value.
+    """CVSS specification Roundup: smallest 1-decimal number >= value.
 
-    Menerima Decimal (atau sesuatu yang bisa diubah ke Decimal) dan
-    mengembalikan Decimal. ROUND_CEILING pada 1 desimal persis sama
-    dengan definisi spec karena hitungan kita eksak (Decimal).
+    Accepts a Decimal (or something convertible to Decimal) and
+    returns a Decimal. ROUND_CEILING at 1 decimal is exactly the spec
+    definition because our math is exact (Decimal).
     """
     dec = value if isinstance(value, Decimal) else Decimal(str(value))
     return dec.quantize(Decimal("0.1"), rounding=ROUND_CEILING)
 
 
 def parse_vector(vector):
-    """Urai vektor CVSS 3.1 menjadi dict metrik, mis. {"AV": "N", ...}.
+    """Parse a CVSS 3.1 vector into a metrics dict, e.g. {"AV": "N", ...}.
 
-    Menerima vektor dengan prefix ``CVSS:3.1/`` maupun tanpa prefix
-    (juga menerima prefix ``CVSS:3.0/``). Melempar ValueError bila ada
-    metrik yang hilang atau nilainya tidak dikenal.
+    Accepts vectors with the ``CVSS:3.1/`` prefix or without one
+    (also accepts the ``CVSS:3.0/`` prefix). Raises ValueError when a
+    metric is missing or its value is unknown.
     """
     if not isinstance(vector, str) or not vector.strip():
-        raise ValueError("vektor CVSS kosong")
+        raise ValueError("empty CVSS vector")
     text = vector.strip()
-    # Buang prefix CVSS:x.y/ bila ada (case-insensitive).
+    # Drop the CVSS:x.y/ prefix when present (case-insensitive).
     if text.upper().startswith("CVSS:"):
         parts = text.split("/", 1)
         if len(parts) == 2:
             text = parts[1]
         else:
-            raise ValueError("vektor CVSS tidak valid: %r" % vector)
+            raise ValueError("invalid CVSS vector: %r" % vector)
     metrics = {}
     for item in text.split("/"):
         if ":" not in item:
-            raise ValueError("bagian vektor tidak valid: %r" % item)
+            raise ValueError("invalid vector part: %r" % item)
         key, val = item.split(":", 1)
         key, val = key.strip().upper(), val.strip().upper()
         if key not in _REQUIRED:
-            raise ValueError("metrik CVSS tidak dikenal: %r" % key)
+            raise ValueError("unknown CVSS metric: %r" % key)
         if key in metrics:
-            raise ValueError("metrik CVSS duplikat: %r" % key)
+            raise ValueError("duplicate CVSS metric: %r" % key)
         metrics[key] = val
     missing = [k for k in _REQUIRED if k not in metrics]
     if missing:
-        raise ValueError("vektor CVSS kehilangan metrik: %s"
+        raise ValueError("CVSS vector is missing metrics: %s"
                          % ", ".join(missing))
-    # Validasi nilai tiap metrik terhadap tabel bobot.
+    # Validate each metric value against the weight tables.
     for key in _REQUIRED:
         if key == "PR":
-            allowed = set(_PR_UNCHANGED)  # N/L/H sama di kedua Scope
+            allowed = set(_PR_UNCHANGED)  # N/L/H are the same in both Scopes
         elif key == "S":
             allowed = {"U", "C"}
         else:
             allowed = set(_TABLES[key])
         if metrics[key] not in allowed:
-            raise ValueError("nilai %s=%r tidak valid (yang dikenal: %s)"
+            raise ValueError("value %s=%r is invalid (known: %s)"
                              % (key, metrics[key], ", ".join(sorted(allowed))))
     return metrics
 
 
 def _components(metrics):
-    """Hitung ISS, Impact, dan Exploitability (semua Decimal).
+    """Compute ISS, Impact, and Exploitability (all Decimal).
 
-    Mengembalikan (iss, impact, exploitability).
+    Returns (iss, impact, exploitability).
     """
     scope_changed = metrics["S"] == "C"
     c = _CIA[metrics["C"]]
@@ -142,7 +142,7 @@ def _components(metrics):
                   * (iss * Decimal("0.9731") - Decimal("0.02")) ** 13)
         pr_table = _PR_CHANGED
     else:
-        # Impact = 6.42 * ISS (rumus resmi FIRST untuk Scope Unchanged)
+        # Impact = 6.42 * ISS (official FIRST formula for Scope Unchanged)
         impact = Decimal("6.42") * iss
         pr_table = _PR_UNCHANGED
     # Exploitability = 8.22 * AV * AC * PR * UI
@@ -153,9 +153,9 @@ def _components(metrics):
 
 
 def score(vector):
-    """Hitung CVSS 3.1 base score (float, 1 desimal) dari sebuah vektor.
+    """Compute the CVSS 3.1 base score (float, 1 decimal) from a vector.
 
-    Contoh: score("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") -> 9.8
+    Example: score("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") -> 9.8
     """
     metrics = parse_vector(vector)
     iss, impact, exploitability = _components(metrics)
@@ -170,7 +170,7 @@ def score(vector):
 
 
 def severity(score_value):
-    """Tingkat keparahan dari skor numerik (None/Low/Medium/High/Critical)."""
+    """Severity level from a numeric score (None/Low/Medium/High/Critical)."""
     s = float(score_value)
     if s == 0.0:
         return "None"
@@ -184,11 +184,11 @@ def severity(score_value):
 
 
 def explain(vector):
-    """Jelaskan skor: pecah tiap metrik + komponen + skor akhir.
+    """Explain the score: break down each metric + components + final score.
 
-    Mengembalikan dict yang bisa langsung di-json-kan (untuk verdict.json
-    atau laporan): vektor ternormalisasi, tiap metrik (nilai, label,
-    bobot), ISS, Impact, Exploitability, skor, dan severity.
+    Returns a dict that can be JSON-serialized directly (for verdict.json
+    or reports): normalized vector, each metric (value, label,
+    weight), ISS, Impact, Exploitability, score, and severity.
     """
     metrics = parse_vector(vector)
     iss, impact, exploitability = _components(metrics)
@@ -200,7 +200,7 @@ def explain(vector):
         if key == "PR":
             weight = float(pr_table[metrics[key]])
         elif key == "S":
-            weight = None  # Scope tidak punya bobot numerik
+            weight = None  # Scope has no numeric weight
         else:
             weight = float(_TABLES[key][metrics[key]])
         breakdown[key] = {
@@ -223,8 +223,8 @@ def explain(vector):
 
 
 if __name__ == "__main__":
-    # Self-test: vektor yang skornya diketahui dari kalkulator resmi FIRST.
-    # Semua harus PASS; bila ada yang FAIL, rumusnya salah — perbaiki dulu.
+    # Self-test: vectors whose scores are known from the official FIRST calculator.
+    # All must PASS; if any FAIL, the formula is wrong — fix it first.
     _TESTS = [
         ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", 9.8),
         ("AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N", 4.3),
@@ -238,16 +238,16 @@ if __name__ == "__main__":
         _ok = _got == _expected
         if not _ok:
             _failed += 1
-        print("%s  %-48s -> %.1f (diharapkan %.1f) [%s]"
+        print("%s  %-48s -> %.1f (expected %.1f) [%s]"
               % ("PASS" if _ok else "FAIL", _vec, _got, _expected,
                  severity(_got)))
-    # Satu penjelasan contoh, supaya output explain() terlihat.
+    # One example explanation, so the explain() output is visible.
     print()
-    print("Contoh explain():")
+    print("Example explain():")
     import json as _json
     print(_json.dumps(explain(_TESTS[0][0]), indent=2))
     if _failed:
-        print("\n%d dari %d self-test GAGAL — perbaiki rumusnya."
+        print("\n%d of %d CVSS self-tests FAILED — fix the formula."
               % (_failed, len(_TESTS)))
         raise SystemExit(1)
-    print("\nSemua %d self-test CVSS lolos." % len(_TESTS))
+    print("\nAll %d CVSS self-tests passed." % len(_TESTS))

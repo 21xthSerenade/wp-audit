@@ -1,31 +1,31 @@
-"""Matriks attack vector + pencatat hipotesis (attack-vector-thinking).
+"""Attack-vector matrix + hypothesis recorder (attack-vector-thinking).
 
-Memuat data/attack_matrix.json dan data/plugin_profiles.json dengan path
-relatif terhadap paket (bukan cwd), supaya bisa dipanggil dari mana saja.
+Loads data/attack_matrix.json and data/plugin_profiles.json with paths
+relative to the package (not cwd), so it can be called from anywhere.
 
-Skema hipotesis (lihat ARCHITECTURE.md + skill attack-vector-thinking):
+Hypothesis schema (see ARCHITECTURE.md + attack-vector-thinking skill):
 root problem -> guard -> why-failed -> missing condition -> variant.
-Hipotesis disimpan di <audit_dir>/hypotheses.json sebagai list JSON;
-mark_dead menandai hipotesis yang sudah terbukti buntu supaya tidak
-dites ulang membabi buta.
+Hypotheses are stored in <audit_dir>/hypotheses.json as a JSON list;
+mark_dead marks hypotheses proven to be dead ends so they are not
+blindly retested.
 """
 
 import json
 import os
 
-# Cache modul supaya file JSON tidak dibaca ulang tiap panggilan.
+# Module cache so JSON files are not re-read on every call.
 _MATRIX_CACHE = None
 _PROFILES_CACHE = None
 
 
 def _data_path(filename):
-    """Path file data relatif terhadap paket, bukan cwd."""
+    """Data file path relative to the package, not cwd."""
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(here, "..", "data", filename)
 
 
 def load_matrix():
-    """Baca data/attack_matrix.json -> dict {"vectors": [...]}."""
+    """Read data/attack_matrix.json -> dict {"vectors": [...]}."""
     global _MATRIX_CACHE
     if _MATRIX_CACHE is None:
         with open(_data_path("attack_matrix.json"), encoding="utf-8") as f:
@@ -34,7 +34,7 @@ def load_matrix():
 
 
 def load_profiles():
-    """Baca data/plugin_profiles.json -> dict {"profiles": {...}}."""
+    """Read data/plugin_profiles.json -> dict {"profiles": {...}}."""
     global _PROFILES_CACHE
     if _PROFILES_CACHE is None:
         with open(_data_path("plugin_profiles.json"), encoding="utf-8") as f:
@@ -43,17 +43,17 @@ def load_profiles():
 
 
 def _vector_ids():
-    """Set semua id vector yang ada di matriks (untuk validasi)."""
+    """Set of all vector ids in the matrix (for validation)."""
     return {v["id"] for v in load_matrix().get("vectors", [])}
 
 
 def priority_vectors(plugin_type):
-    """Kembalikan id vector terurut untuk sebuah tipe plugin.
+    """Return ordered vector ids for a plugin type.
 
-    Urutan diambil dari plugin_profiles.json; hanya id yang benar-benar
-    ada di attack_matrix.json yang dikembalikan. Bila tipe tidak dikenal
-    atau profilnya kosong, kembalikan vector prioritas tertinggi dari
-    matriks (prioritas 5 dulu, lalu 4, ...).
+    The order comes from plugin_profiles.json; only ids that actually
+    exist in attack_matrix.json are returned. When the type is unknown
+    or the profile is empty, return the highest-priority vectors from
+    the matrix (priority 5 first, then 4, ...).
     """
     profiles = load_profiles()
     known = _vector_ids()
@@ -61,14 +61,14 @@ def priority_vectors(plugin_type):
     ids = [v for v in profile.get("priority_vectors", []) if v in known]
     if ids:
         return ids
-    # Fallback: vector dengan priority tertinggi di seluruh matriks.
+    # Fallback: highest-priority vectors in the whole matrix.
     vectors = sorted(load_matrix().get("vectors", []),
                      key=lambda v: (-v.get("priority", 1), v["id"]))
     return [v["id"] for v in vectors[:8]]
 
 
 def _load_hypotheses(audit_dir):
-    """Baca hypotheses.json; toleran terhadap file belum ada / format dict."""
+    """Read hypotheses.json; tolerant of a missing file / dict format."""
     path = os.path.join(audit_dir, "hypotheses.json")
     if not os.path.exists(path):
         return [], path
@@ -88,7 +88,7 @@ def _save_hypotheses(path, hypotheses):
 
 
 def _next_hyp_id(hypotheses):
-    """Id berikutnya: H1, H2, ... berdasarkan suffix numerik terbesar."""
+    """Next id: H1, H2, ... based on the largest numeric suffix."""
     biggest = 0
     for h in hypotheses:
         hid = str(h.get("id", ""))
@@ -98,17 +98,17 @@ def _next_hyp_id(hypotheses):
 
 
 def new_hypothesis(audit_dir, hypothesis_dict):
-    """Buat hipotesis baru dan simpan/append ke <audit_dir>/hypotheses.json.
+    """Create a new hypothesis and save/append it to <audit_dir>/hypotheses.json.
 
-    hypothesis_dict memakai skema attack-vector-thinking:
-        root_problem: akar masalah (entrypoint, trust boundary, objek, sink)
-        guard: apa yang (diduga) menghalangi
-        why_failed: kenapa pendekatan pertama gagal (diisi setelah probe)
-        missing_condition: kondisi apa yang membuatnya bisa dieksploitasi
-        variant: varian / rantai berikutnya yang akan dicoba
-    Field opsional: title, entrypoint, role, status (default "candidate").
+    hypothesis_dict uses the attack-vector-thinking schema:
+        root_problem: root cause (entrypoint, trust boundary, object, sink)
+        guard: what (supposedly) blocks it
+        why_failed: why the first approach failed (filled in after probing)
+        missing_condition: what condition would make it exploitable
+        variant: next variant / chain to try
+    Optional fields: title, entrypoint, role, status (default "candidate").
 
-    Returns: dict hipotesis yang disimpan (termasuk id "H<n>" yang baru).
+    Returns: the stored hypothesis dict (including the new "H<n>" id).
     """
     hypotheses, path = _load_hypotheses(audit_dir)
     record = {
@@ -116,7 +116,7 @@ def new_hypothesis(audit_dir, hypothesis_dict):
         "title": hypothesis_dict.get("title", ""),
         "entrypoint": hypothesis_dict.get("entrypoint", ""),
         "role": hypothesis_dict.get("role", ""),
-        # Skema inti attack-vector-thinking:
+        # Core attack-vector-thinking schema:
         "root_problem": hypothesis_dict.get("root_problem", ""),
         "guard": hypothesis_dict.get("guard", ""),
         "why_failed": hypothesis_dict.get("why_failed", ""),
@@ -131,14 +131,14 @@ def new_hypothesis(audit_dir, hypothesis_dict):
 
 
 def mark_dead(audit_dir, hyp_id, guard, missing_condition):
-    """Tandai hipotesis sebagai dead beserta guard + missing condition.
+    """Mark a hypothesis as dead, with its guard + missing condition.
 
-    Tujuannya: hipotesis yang sudah terbukti buntu tidak dites ulang
-    membabi buta di audit berikutnya; guard dan missing condition yang
-    tercatat menjelaskan kenapa ia buntu.
+    Goal: hypotheses already proven to be dead ends are not blindly
+    retested in the next audit; the recorded guard and missing condition
+    explain why it is a dead end.
 
-    Returns: dict hipotesis yang sudah diperbarui.
-    Raises: ValueError bila hyp_id tidak ditemukan di hypotheses.json.
+    Returns: the updated hypothesis dict.
+    Raises: ValueError when hyp_id is not found in hypotheses.json.
     """
     hypotheses, path = _load_hypotheses(audit_dir)
     for h in hypotheses:
@@ -148,10 +148,10 @@ def mark_dead(audit_dir, hyp_id, guard, missing_condition):
             h["missing_condition"] = missing_condition
             _save_hypotheses(path, hypotheses)
             return h
-    raise ValueError("hipotesis %s tidak ditemukan di %s" % (hyp_id, path))
+    raise ValueError("hypothesis %s not found in %s" % (hyp_id, path))
 
 
 if __name__ == "__main__":
-    # Uji cepat: tampilkan 5 vector pertama untuk tipe form.
+    # Quick test: show the first 5 vectors for the form type.
     print(priority_vectors("form")[:5])
     print(priority_vectors("seo")[:5])

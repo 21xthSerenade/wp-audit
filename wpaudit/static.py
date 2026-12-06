@@ -1,14 +1,14 @@
-"""Static engine wp-audit — audit statis plugin/tema WordPress.
+"""wp-audit static engine — static audit of WordPress plugins/themes.
 
-Tugas modul ini: unduh zip plugin, petakan entry point, sapu sink,
-silangkan keduanya jadi temuan kandidat, lalu tulis static.json.
+This module's job: download the plugin zip, map entry points, sweep sinks,
+cross both into candidate findings, then write static.json.
 
-Semua pola regex hidup di data/patterns.json (bukan hardcode di sini).
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia supaya Arief bisa
-belajar dari kode.
+All regex patterns live in data/patterns.json (not hardcoded here).
+Python 3.8+ stdlib only. Comments in English so the user can
+learn from the code.
 
-Jujur soal batas: ini ANALISIS STATIS. Temuan di sini berstatus
-"candidate" — bukan bukti. Bukti hanya datang dari probe dinamis di lab.
+Honest about limits: this is STATIC ANALYSIS. Findings here have
+"candidate" status — not proof. Proof only comes from dynamic probes in the lab.
 """
 
 import hashlib
@@ -20,39 +20,39 @@ import urllib.request
 import zipfile
 
 try:
-    # utils.py milik subagent fetch/cli; kalau belum ada, fallback ke urllib.
-    # Catatan: utils.http_get mengembalikan body TEKS sehingga tidak cocok
-    # untuk mengunduh zip biner — download zip tetap pakai urllib di sini.
+    # utils.py belongs to the fetch/cli subagent; when missing, fall back to urllib.
+    # Note: utils.http_get returns a TEXT body so it does not fit
+    # downloading a binary zip — zip downloads still use urllib here.
     from .utils import sha256_file as _utils_sha256
-except Exception:  # pragma: no cover - utils belum tentu ada
+except Exception:  # pragma: no cover - utils may not exist yet
     _utils_sha256 = None
 
 
-# Direktori yang dianggap vendored (kode pihak ketiga, bukan first-party).
-# Tetap dihitung dan tetap diaudit, tapi ditandai supaya laporan bisa
-# membedakan "kode plugin sendiri" vs "library bawaan".
+# Directories treated as vendored (third-party code, not first-party).
+# Still counted and still audited, but flagged so reports can
+# distinguish "the plugin's own code" vs "bundled libraries".
 VENDORED_DIRS = {"vendor", "node_modules", "lib", "third-party", "third_party"}
 
-# Berapa baris badan fungsi yang dibaca saat memeriksa gate (nonce/capability).
-# Gate hampir selalu di awal handler; batas ini menjaga audit tetap cepat
-# di plugin besar (mis. Yoast 200rb+ baris).
+# How many lines of a function body are read when checking gates (nonce/capability).
+# Gates are almost always at the start of a handler; this limit keeps audits fast
+# on big plugins (e.g. Yoast 200k+ lines).
 MAX_BODY_LINES = 80
 
-# Blok baris setelah register_rest_route yang dibaca untuk mencari
-# permission_callback (route sering ditulis multi-baris).
+# Block of lines after register_rest_route read to find the
+# permission_callback (routes are often written multi-line).
 REST_BLOCK_LINES = 20
 
 _PATTERNS = None
 
 
 def _patterns_path():
-    """Lokasi data/patterns.json relatif terhadap file ini."""
+    """Location of data/patterns.json relative to this file."""
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(os.path.dirname(here), "data", "patterns.json")
 
 
 def load_patterns():
-    """Muat dan compile pola dari data/patterns.json (cache di memori)."""
+    """Load and compile patterns from data/patterns.json (cached in memory)."""
     global _PATTERNS
     if _PATTERNS is not None:
         return _PATTERNS
@@ -70,7 +70,7 @@ def load_patterns():
 
 
 def sha256_file(path):
-    """Hitung SHA-256 sebuah file (pakai utils bila tersedia)."""
+    """Compute a file's SHA-256 (use utils when available)."""
     if _utils_sha256 is not None:
         return _utils_sha256(path)
     digest = hashlib.sha256()
@@ -81,21 +81,21 @@ def sha256_file(path):
 
 
 def _is_vendored(rel_path):
-    """True bila path relatif melewati direktori vendored."""
+    """True when a relative path passes through a vendored directory."""
     parts = rel_path.replace(os.sep, "/").split("/")
     return any(part in VENDORED_DIRS for part in parts)
 
 
 def _read_lines(path):
-    """Baca file teks, toleran terhadap encoding rusak."""
+    """Read a text file, tolerant of broken encodings."""
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         return fh.read().splitlines()
 
 
 def _clean_callback(raw):
-    """Bersihkan ekspresi callback mentah jadi nama fungsi/metode.
+    """Clean a raw callback expression into a function/method name.
 
-    Contoh: "'my_handler'" -> "my_handler",
+    Example: "'my_handler'" -> "my_handler",
     "$this->my_method" -> "my_method",
     "My_Class::my_method" -> "My_Class::my_method".
     """
@@ -107,7 +107,7 @@ def _clean_callback(raw):
 
 
 def _extract_callback(match, pattern):
-    """Ambil nama callback dari match sesuai konfigurasi grup pola."""
+    """Take the callback name from a match per the pattern-group config."""
     if pattern.get("callback_value"):
         return pattern["callback_value"]
     groups = pattern.get("callback_groups")
@@ -121,10 +121,10 @@ def _extract_callback(match, pattern):
 
 
 def _extract_name(match, pattern):
-    """Ambil nama entry point (action/route/slug) dari match.
+    """Take the entry point name (action/route/slug) from a match.
 
-    Tiap bagian dibersihkan dari spasi dan tanda kutip, karena argumen
-    route bisa berupa string literal ('/path') maupun konstanta
+    Each part is cleaned of spaces and quotes, because route arguments
+    can be string literals ('/path') or constants
     (self::REST_NAMESPACE).
     """
     groups = pattern.get("name_groups")
@@ -140,7 +140,7 @@ def _extract_name(match, pattern):
 
 
 def _extract_capability(match, pattern):
-    """Ambil capability dari match bila pola menyediakannya."""
+    """Take the capability from a match when the pattern provides one."""
     group = pattern.get("capability_group")
     if group is not None:
         return match.group(group)
@@ -148,11 +148,11 @@ def _extract_capability(match, pattern):
 
 
 def _find_functions(php_files):
-    """Indeks semua definisi fungsi/metode: nama -> (file, baris_mulai).
+    """Index all function/method definitions: name -> (file, start_line).
 
-    Dipakai untuk menemukan badan callback. Nama metode dicatat tanpa
-    nama kelas (pencarian "function method(") karena callback array
-    Class::method tetap bisa dipetakan ke definisinya.
+    Used to find callback bodies. Method names are recorded without
+    the class name (searching "function method(") because a Class::method
+    array callback can still be mapped to its definition.
     """
     func_re = re.compile(r"\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
     index = {}
@@ -164,19 +164,19 @@ def _find_functions(php_files):
         for i, line in enumerate(lines):
             match = func_re.search(line)
             if match:
-                # Simpan definisi pertama saja; duplikat nama fungsi di PHP
-                # adalah fatal error, jadi definisi pertama sudah cukup.
+                # Keep only the first definition; duplicate function names in PHP
+                # are a fatal error, so the first definition is enough.
                 index.setdefault(match.group(1), (path, i))
     return index
 
 
 def _extract_body(lines, start_idx, max_lines=MAX_BODY_LINES):
-    """Ambil badan fungsi dari baris definisi sampai kurung tutup seimbang.
+    """Take a function body from its definition line until balanced closing braces.
 
-    Menghitung { dan } secara kasar (tanpa parser PHP penuh — string yang
-    berisi kurung bisa mengacaukan hitungan, tapi untuk mencari gate di
-    awal handler ini sudah cukup). Berhenti di max_lines bila kurung
-    tidak kunjung seimbang.
+    Counts { and } roughly (no full PHP parser — strings containing
+    braces can throw the count off, but for finding gates at the
+    start of a handler this is enough). Stop at max_lines when the
+    braces never balance.
     """
     body = []
     depth = 0
@@ -192,10 +192,10 @@ def _extract_body(lines, start_idx, max_lines=MAX_BODY_LINES):
 
 
 def _analyze_gates(body_text, patterns):
-    """Periksa gate keamanan di dalam badan handler.
+    """Check the security gates inside a handler body.
 
-    Mengembalikan: ada nonce (fungsi apa), ada capability check
-    (capability apa), ada permission_callback (apakah __return_true).
+    Returns: whether there is a nonce (which function), a capability check
+    (which capability), a permission_callback (whether __return_true).
     """
     gates = {
         "has_nonce": False,
@@ -227,39 +227,39 @@ def _analyze_gates(body_text, patterns):
 
 
 def _lowest_role(entry_kind):
-    """Peran terendah yang bisa mencapai entry point jenis ini."""
+    """The lowest role that can reach this kind of entry point."""
     if entry_kind in ("ajax-nopriv", "admin-post-nopriv", "rest"):
         return "unauthenticated"
     if entry_kind in ("ajax-auth", "admin-post", "admin-action", "init"):
         return "subscriber"
-    # shortcode/menu/cron/activation: bukan permukaan auth langsung.
+    # shortcode/menu/cron/activation: not a direct auth surface.
     return "subscriber"
 
 
 def _snippet(lines, line_idx, context=2):
-    """Kutipan kode maks 5 baris: baris temuan + 2 baris konteks."""
+    """Code quote of max 5 lines: the finding line + 2 lines of context."""
     start = max(0, line_idx - context)
     end = min(len(lines), line_idx + context + 1)
     return "\n".join(lines[start:end])
 
 
 def download_and_extract(slug, url, dest=None, sha256_expected=None):
-    """Unduh zip plugin dan extract ke dest/<slug>/, kembalikan root dir.
+    """Download a plugin zip and extract it to dest/<slug>/, return the root dir.
 
-    Tanda tangan lentur supaya cocok dengan dua pemanggil:
+    Flexible signature to fit two callers:
     - download_and_extract(slug, url, dest)
     - download_and_extract(slug, url, sha256_expected, dest)  (ARCHITECTURE.md)
-    Bila argumen ke-3 terlihat seperti hash SHA-256 (64 hex) dan argumen
-    ke-4 terlihat seperti path, keduanya ditukar otomatis.
+    When the 3rd argument looks like a SHA-256 hash (64 hex) and the 4th
+    looks like a path, the two are swapped automatically.
 
-    Catatan jujur soal hash: wordpress.org API TIDAK menyediakan hash
-    resmi untuk zip plugin. Jadi hash yang dicatat di hasil adalah hash
-    dari file yang diunduh — verifikasi berarti: hash tercatat di
-    static.json dan bisa dibandingkan saat mengunduh ulang versi yang
-    sama. Bila sha256_expected diberikan dan tidak cocok, unduhan
-    ditolak (ValueError) karena file mungkin berubah/rusak di jalan.
+    Honest note about hashes: the wordpress.org API does NOT provide an
+    official hash for plugin zips. So the hash recorded in the result is the
+    hash of the downloaded file — verification means: the hash is recorded in
+    static.json and can be compared when re-downloading the same version.
+    When sha256_expected is given and does not match, the download is
+    refused (ValueError) because the file may have changed/been corrupted in transit.
     """
-    # Tangani pemanggilan gaya ARCHITECTURE.md (hash dulu, dest belakangan).
+    # Handle ARCHITECTURE.md-style calls (hash first, dest second).
     if isinstance(dest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", dest or ""):
         dest, sha256_expected = sha256_expected, dest
     if dest is None:
@@ -267,50 +267,50 @@ def download_and_extract(slug, url, dest=None, sha256_expected=None):
     os.makedirs(dest, exist_ok=True)
 
     zip_path = os.path.join(dest, slug + ".zip")
-    # Disk-space guard (spec #8): cek ruang kosong sebelum unduh.
-    # < 50 MB -> stop (OSError); 50-200 MB -> lanjut dengan peringatan
-    # di stdout (tidak bisa log ke progress.log dari sini).
+    # Disk-space guard (spec #8): check free space before downloading.
+    # < 50 MB -> stop (OSError); 50-200 MB -> continue with a warning
+    # on stdout (cannot log to progress.log from here).
     from .utils import download_binary, check_disk_space
     _ok, _free, _key = check_disk_space(dest)
     if not _ok:
         raise OSError(
-            "ruang disk tersisa %d MB di %s (di bawah 50 MB) — unduhan "
-            "dibatalkan. Jalankan `wp-audit clean` dulu." % (_free, dest))
+            "only %d MB disk space left in %s (below 50 MB) — download "
+            "cancelled. Run `wp-audit clean` first." % (_free, dest))
     if _key == "disk_low_warn":
-        print("PERINGATAN: ruang disk tersisa %d MB di %s (di bawah "
-              "200 MB) — lanjut, tapi jalankan `wp-audit clean` bila "
-              "bisa." % (_free, dest))
-    # Unduh biner dengan retry + resume (utils.download_binary) — unduhan
-    # sekali jalan tidak stabil lewat egress proxy (IncompleteRead).
-    # Bila file zip sudah ada dan lengkap dari unduhan sebelumnya, pakai
-    # ulang (hash dicatat di bawah); hapus dulu bila ukurannya 0.
+        print("WARNING: only %d MB disk space left in %s (below "
+              "200 MB) — continuing, but run `wp-audit clean` when "
+              "you can." % (_free, dest))
+    # Download the binary with retry + resume (utils.download_binary) — a
+    # single download is unstable through the egress proxy (IncompleteRead).
+    # When the zip file already exists complete from a previous download, reuse
+    # it (the hash is recorded below); delete it first when its size is 0.
     if os.path.exists(zip_path) and os.path.getsize(zip_path) == 0:
         os.unlink(zip_path)
     download_binary(url, zip_path)
     actual_sha256 = sha256_file(zip_path)
     if sha256_expected and sha256_expected.lower() != actual_sha256.lower():
         raise ValueError(
-            "SHA-256 zip %s tidak cocok: diharapkan %s, didapat %s"
+            "SHA-256 of zip %s does not match: expected %s, got %s"
             % (slug, sha256_expected, actual_sha256)
         )
-    # Guard kedua sebelum ekstrak: ekstrak butuh ~2x ukuran zip.
+    # Second guard before extracting: extraction needs ~2x the zip size.
     _zip_mb = os.path.getsize(zip_path) // (1024 * 1024)
     _ok, _free, _key = check_disk_space(dest, min_free_mb=_zip_mb * 2 + 50,
                                         hard_min_mb=50)
     if not _ok:
         raise OSError(
-            "ruang disk tersisa %d MB di %s — ekstrak %s (%d MB) "
-            "dibatalkan. Jalankan `wp-audit clean` dulu."
+            "only %d MB disk space left in %s — extracting %s (%d MB) "
+            "cancelled. Run `wp-audit clean` first."
             % (_free, dest, slug, _zip_mb))
 
-    # Extract dengan guard zip slip: tolak anggota zip yang keluar dari
-    # direktori tujuan (path absolut atau mengandung ..).
+    # Extract with a zip-slip guard: refuse zip members that escape the
+    # target directory (absolute paths or ones containing ..).
     root_dir = os.path.join(dest, slug)
     os.makedirs(root_dir, exist_ok=True)
     with zipfile.ZipFile(zip_path, "r") as zf:
         members = [m for m in zf.infolist() if not m.is_dir()]
-        # Bila semua file berbagi satu direktori teratas (lazimnya nama
-        # slug), kupas komponen pertama itu supaya root = dest/<slug>/.
+        # When all files share one top-level directory (usually the slug
+        # name), strip that first component so root = dest/<slug>/.
         first_parts = set()
         for m in members:
             parts = m.filename.replace("\\", "/").split("/")
@@ -327,7 +327,7 @@ def download_and_extract(slug, url, dest=None, sha256_expected=None):
             target = os.path.realpath(os.path.join(root_dir, rel))
             if os.path.commonpath([target, os.path.realpath(root_dir)]) != \
                     os.path.realpath(root_dir):
-                # Zip slip: lewati anggota berbahaya, jangan extract.
+                # Zip slip: skip dangerous members, do not extract them.
                 continue
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with zf.open(member, "r") as src, open(target, "wb") as out:
@@ -336,32 +336,32 @@ def download_and_extract(slug, url, dest=None, sha256_expected=None):
 
 
 def analyze(root_dir):
-    """Analisis statis sebuah direktori plugin yang sudah di-extract.
+    """Static analysis of an already-extracted plugin directory.
 
-    Mengembalikan dict dengan counts, entry_points, sinks, findings,
-    dan daftar file terbesar. Temuan berstatus "candidate" — belum bukti.
+    Return a dict with counts, entry_points, sinks, findings,
+    and the biggest files list. Findings have "candidate" status — not proof yet.
     """
     patterns = load_patterns()
     root_dir = os.path.abspath(root_dir)
 
-    # --- Kumpulkan semua file PHP + hitung baris -------------------------
+    # --- Collect all PHP files + count lines -------------------------
     php_files = []
     for dirpath, dirnames, filenames in os.walk(root_dir):
-        # Jangan masuk ke direktori tersembunyi (.git, .svn).
+        # Do not enter hidden directories (.git, .svn).
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
             if name.lower().endswith(".php"):
                 php_files.append(os.path.join(dirpath, name))
     php_files.sort()
 
-    files_lines = {}  # path -> list baris (dipakai ulang di bawah)
+    files_lines = {}  # path -> list of lines (reused below)
     total_files = len(php_files)
     total_lines = 0
     fp_files = 0
     fp_lines = 0
     vendored_files = 0
     vendored_lines = 0
-    file_sizes = []  # (baris, path_relatif)
+    file_sizes = []  # (lines, relative_path)
     for path in php_files:
         try:
             lines = _read_lines(path)
@@ -389,8 +389,8 @@ def analyze(root_dir):
     entry_points = []
     sinks = []
     seen_entries = set()
-    # Peta hook -> callback dari semua add_action (untuk resolve cron
-    # dan callback yang didaftarkan terpisah dari penjadwalannya).
+    # Hook -> callback map from all add_action calls (to resolve cron
+    # and callbacks registered separately from their scheduling).
     hook_callbacks = {}
     add_action_re = re.compile(
         r"add_action\s*\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]?([A-Za-z0-9_\\\\:]+)['\"]?"
@@ -402,8 +402,8 @@ def analyze(root_dir):
             continue
         rel = os.path.relpath(path, root_dir)
         for i, line in enumerate(lines):
-            # Lewati baris komentar penuh (//, *, #): pola di dalam komentar
-            # bukan kode — mis. "// echo $_GET" tidak boleh jadi sink.
+            # Skip full comment lines (//, *, #): patterns inside comments
+            # are not code — e.g. "// echo $_GET" must not become a sink.
             stripped = line.strip()
             if stripped.startswith(("//", "*", "#")):
                 continue
@@ -412,8 +412,8 @@ def analyze(root_dir):
                 hook_callbacks.setdefault(hook_m.group(1),
                                           _clean_callback(hook_m.group(2)))
             for pat in patterns["entry_points"]:
-                # REST ditangani terpisah di bawah (level file) karena
-                # panggilannya sering multi-baris.
+                # REST is handled separately below (file level) because
+                # its calls are often multi-line.
                 if pat["kind"] == "rest":
                     continue
                 match = pat["_re"].search(line)
@@ -452,9 +452,9 @@ def analyze(root_dir):
                     "note": pat.get("note", ""),
                 })
 
-        # register_rest_route sering ditulis multi-baris (namespace di
-        # baris 1, route di baris 2, array argumen di baris berikut) —
-        # jadi cari di level isi file, bukan per baris.
+        # register_rest_route is often written multi-line (namespace on
+        # line 1, route on line 2, argument array on following lines) —
+        # so search at file-content level, not per line.
         rest_pat = next(
             (p for p in patterns["entry_points"] if p["kind"] == "rest"),
             None)
@@ -485,9 +485,9 @@ def analyze(root_dir):
                             r"['\"]permission_callback['\"]\s*=>\s*['\"]?"
                             r"__return_true['\"]?", block)),
                 }
-                # Callback bisa berbentuk string ('fn'), array
-                # (array('Class', 'method')) maupun short array
-                # ([ $this, 'method' ]) — coba ketiganya.
+                # A callback can be a string ('fn'), an array
+                # (array('Class', 'method')) or a short array
+                # ([ $this, 'method' ]) — try all three.
                 cb_m = re.search(
                     r"['\"]callback['\"]\s*=>\s*(?:(?:array\s*\(|\[)"
                     r"\s*[^,]*,\s*)?['\"]?"
@@ -497,11 +497,11 @@ def analyze(root_dir):
                     entry["callback"] = _clean_callback(cb_m.group(1))
                 entry_points.append(entry)
 
-    # --- Resolve callback + periksa gate tiap entry point ----------------
+    # --- Resolve callbacks + check the gate of each entry point ----------------
     for entry in entry_points:
         callback = entry.get("callback")
         if not callback and entry["type"] == "cron":
-            # Cron: callback = handler yang di-add_action-kan ke hook itu.
+            # Cron: callback = the handler add_action-ed to that hook.
             callback = hook_callbacks.get(entry["name"])
             entry["callback"] = callback
         gates = {
@@ -511,7 +511,7 @@ def analyze(root_dir):
         }
         body_found = False
         if callback == "{closure}":
-            # Closure inline: baca baris-baris setelah add_action.
+            # Inline closure: read the lines after add_action.
             path = os.path.join(root_dir, entry["file"])
             lines = files_lines.get(path, [])
             start = entry["line"] - 1
@@ -533,14 +533,14 @@ def analyze(root_dir):
         if gates["capabilities"]:
             entry["capability"] = gates["capabilities"][0]
         if entry["type"] == "rest":
-            # permission_callback dari blok route lebih akurat daripada
-            # dari badan callback (callback tidak berisi permission check).
+            # The permission_callback from the route block is more accurate than
+            # from the callback body (the callback holds no permission check).
             gates["has_permission_callback"] = entry.get(
                 "permission_callback", False)
             gates["permission_callback_true"] = entry.get(
                 "permission_callback_true", False)
 
-    # --- Silangkan entry point x gate -> temuan kandidat -----------------
+    # --- Cross entry points x gates -> candidate findings -----------------
     findings = []
 
     def _new_finding(kind, title, entry, hypothesis, guard, missing):
@@ -552,7 +552,7 @@ def analyze(root_dir):
         elif kind == "missing-cap-check":
             nonce = "none"
         return {
-            "id": "",  # diisi setelah semua temuan terkumpul
+            "id": "",  # filled in after all findings are collected
             "kind": kind,
             "title": title,
             "file": entry["file"],
@@ -570,64 +570,64 @@ def analyze(root_dir):
         kind = entry["type"]
         gates = entry["gates"]
         name = entry["name"]
-        # AJAX / admin-post / admin-action: tanpa capability check =
-        # broken access control untuk role terendah yang bisa mencapai.
+        # AJAX / admin-post / admin-action: no capability check =
+        # broken access control for the lowest role that can reach it.
         if kind in ("ajax-auth", "ajax-nopriv", "admin-post",
                     "admin-post-nopriv", "admin-action"):
             if entry["body_found"] and not gates["has_cap_check"]:
                 findings.append(_new_finding(
                     "missing-cap-check",
-                    "Handler %s tanpa capability check" % name, entry,
-                    "Handler %s (%s) tidak memanggil current_user_can(), "
-                    "jadi role %s bisa memicu logika di dalamnya."
+                    "Handler %s has no capability check" % name, entry,
+                    "Handler %s (%s) does not call current_user_can(), "
+                    "so role %s can trigger the logic inside it."
                     % (name, entry.get("callback") or "?", entry["role"]),
-                    "belum dicek dinamis",
-                    "perlu bukti curl bahwa role %s bisa memanggil %s "
-                    "dan memicu dampak (bukan sekadar 200/0)."
+                    "not checked dynamically",
+                    "curl proof needed that role %s can call %s "
+                    "and trigger an impact (not just 200/0)."
                     % (entry["role"], name)))
             if entry["body_found"] and not gates["has_nonce"]:
                 findings.append(_new_finding(
                     "missing-nonce",
-                    "Handler %s tanpa nonce check" % name, entry,
-                    "Handler %s tidak memverifikasi nonce "
-                    "(check_ajax_referer/wp_verify_nonce), jadi rentan "
-                    "CSRF bila aksinya mengubah state." % name,
-                    "belum dicek dinamis",
-                    "perlu bukti curl: satu request lintas-situs tanpa "
-                    "nonce tetap mengubah state (single-step, dampak "
-                    "signifikan)."))
-        # REST tanpa permission_callback (atau __return_true) = publik.
+                    "Handler %s has no nonce check" % name, entry,
+                    "Handler %s does not verify a nonce "
+                    "(check_ajax_referer/wp_verify_nonce), so it is vulnerable to "
+                    "CSRF when its action changes state." % name,
+                    "not checked dynamically",
+                    "curl proof needed: one cross-site request without a "
+                    "nonce still changes state (single-step, significant "
+                    "impact)."))
+        # REST without permission_callback (or __return_true) = public.
         if kind == "rest":
             if (not gates["has_permission_callback"]
                     or gates["permission_callback_true"]):
                 why = ("permission_callback = __return_true"
                        if gates["permission_callback_true"]
-                       else "tanpa permission_callback")
+                       else "no permission_callback")
                 findings.append(_new_finding(
                     "rest-no-perm",
-                    "REST route %s publik (%s)" % (name, why), entry,
-                    "Route %s tidak punya permission_callback yang "
-                    "membatasi, jadi siapa pun (tanpa login) bisa "
-                    "memanggil callback %s."
+                    "REST route %s public (%s)" % (name, why), entry,
+                    "Route %s has no permission_callback that "
+                    "restricts it, so anyone (without login) can "
+                    "call callback %s."
                     % (name, entry.get("callback") or "?"),
-                    "belum dicek dinamis",
-                    "perlu bukti curl: GET/POST tanpa login ke route ini "
-                    "mengembalikan data / mengubah state."))
+                    "not checked dynamically",
+                    "curl proof needed: GET/POST without login to this route "
+                    "returns data / changes state."))
 
-    # --- Sink dengan input user langsung -> temuan kandidat ---------------
-    # Hanya pola bertanda user_input (data/patterns.json) yang naik jadi
-    # temuan; sink lain tetap tercatat di daftar sinks untuk dibaca manual.
+    # --- Sinks with direct user input -> candidate findings ---------------
+    # Only patterns flagged user_input (data/patterns.json) rise to
+    # findings; other sinks stay recorded in the sinks list for manual reading.
     sink_patterns = {p["name"]: p for p in patterns["sinks"]}
     for sink in sinks:
         pat = sink_patterns.get(sink["pattern"], {})
         if not pat.get("user_input"):
             continue
-        # Sink di kode vendored (mis. include di Composer ClassLoader)
-        # bukan permukaan plugin sendiri — tetap tercatat di daftar sinks,
-        # tapi jangan naik jadi temuan.
+        # A sink in vendored code (e.g. an include in Composer ClassLoader)
+        # is not the plugin's own surface — still recorded in the sinks list,
+        # but must not rise to a finding.
         if _is_vendored(sink["file"]):
             continue
-        # Echo yang sudah di-escape di baris yang sama bukan temuan.
+        # An echo already escaped on the same line is not a finding.
         if sink["kind"] == "sink-echo":
             line_text = sink["snippet"]
             if re.search(r"\b(esc_html|esc_attr|esc_url|wp_kses)\s*\(",
@@ -636,7 +636,7 @@ def analyze(root_dir):
         findings.append({
             "id": "",
             "kind": sink["kind"],
-            "title": "Sink %s dengan input user di %s:%d"
+            "title": "Sink %s with user input at %s:%d"
                      % (sink["pattern"], sink["file"], sink["line"]),
             "file": sink["file"],
             "line": sink["line"],
@@ -644,15 +644,15 @@ def analyze(root_dir):
             "role": "unauthenticated",
             "nonce": "n/a",
             "hypothesis": pat.get("note", ""),
-            "guard": "belum dicek dinamis",
-            "missing_condition": "perlu dipetakan entry point mana yang "
-                                 "mencapai sink ini dan dibuktikan dengan "
-                                 "curl dari role terendah; peran di sini "
-                                 "masih asumsi awal, bukan hasil penelusuran.",
+            "guard": "not checked dynamically",
+            "missing_condition": "the entry point reaching this sink still "
+                                 "needs mapping and proving with "
+                                 "curl from the lowest role; the role here "
+                                 "is still an initial assumption, not a traced result.",
             "status": "candidate",
         })
 
-    # Deduplikasi (kind + file + line yang sama) lalu beri ID S1, S2, ...
+    # Dedup (same kind + file + line) then assign IDs S1, S2, ...
     deduped = []
     seen = set()
     for finding in findings:
@@ -681,9 +681,9 @@ def analyze(root_dir):
     }
 
 
-# Peta kata kunci deskripsi CVE -> jenis sink yang dicari di kode.
-# Dipakai verify_cve_history. Ini HEURISTIK, bukan bukti: tidak
-# ditemukannya pola sink hanya berarti "kemungkinan sudah diperbaiki".
+# Map of CVE description keywords -> sink type searched for in the code.
+# Used by verify_cve_history. This is a HEURISTIC, not proof: a sink
+# pattern not being found only means "possibly already fixed".
 _CVE_KEYWORDS = [
     (("cross-site scripting", "xss", "stored xss", "reflected xss"),
      ("sink-echo",)),
@@ -704,20 +704,20 @@ _CVE_KEYWORDS = [
 
 
 def verify_cve_history(root_dir, cve_list):
-    """Verifikasi kasar riwayat CVE: apakah pola sink-nya masih ada.
+    """Rough verification of CVE history: whether the sink pattern is still there.
 
-    Untuk tiap CVE ({id, description}), cari kata kunci kelas bug di
-    deskripsi, lalu cek apakah sink terkait masih ditemukan di kode.
-    - Pola sink TIDAK ditemukan -> "likely-fixed (pattern not found)"
-    - Pola sink ditemukan -> "needs-manual-review"
-    - Kelas bug tanpa pemetaan sink (mis. privilege escalation murni
-      soal gate, bukan sink) -> "needs-manual-review" dengan alasan jujur.
-    Bila cve_list kosong, kembalikan [].
+    For each CVE ({id, description}), look for the bug-class keywords in the
+    description, then check whether the related sink is still found in the code.
+    - Sink pattern NOT found -> "likely-fixed (pattern not found)"
+    - Sink pattern found -> "needs-manual-review"
+    - Bug class with no sink mapping (e.g. pure privilege escalation
+      about gates, not sinks) -> "needs-manual-review" with an honest reason.
+    When cve_list is empty, return [].
     """
     if not cve_list:
         return []
     patterns = load_patterns()
-    # Sapu sink sekali saja, kumpulkan jenis sink yang ditemukan.
+    # Sweep sinks once, collecting the sink types found.
     found_kinds = set()
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
@@ -747,20 +747,20 @@ def verify_cve_history(root_dir, cve_list):
         present = sorted(matched_kinds & found_kinds)
         if not matched_kinds:
             verdict = "needs-manual-review"
-            reason = ("Kelas bug tidak terpetakan ke pola sink "
-                      "(biasanya soal gate/role, bukan sink) — cek manual "
-                      "di changelog dan diff versi.")
+            reason = ("Bug class not mapped to a sink pattern "
+                      "(usually a gate/role issue, not a sink) — check manually "
+                      "in the changelog and version diff.")
         elif present:
             verdict = "needs-manual-review"
-            reason = ("Pola sink terkait masih ada di kode: %s — cek manual "
-                      "apakah sink itu benar-benar dari CVE ini atau sudah "
-                      "diamankan (sanitasi/escape/prepare) di sekitarnya."
+            reason = ("The related sink pattern is still in the code: %s — check manually "
+                      "whether that sink really comes from this CVE or has already "
+                      "been secured (sanitisation/escape/prepare) around it."
                       % ", ".join(present))
         else:
             verdict = "likely-fixed (pattern not found)"
-            reason = ("Pola sink untuk kelas ini (%s) tidak ditemukan lagi "
-                      "di kode — kemungkinan sudah diperbaiki, tapi ini "
-                      "heuristik: pastikan lewat changelog/diff versi."
+            reason = ("The sink pattern for this class (%s) is no longer found "
+                      "in the code — it may have been fixed already, but this is "
+                      "a heuristic: confirm via the changelog/version diff."
                       % ", ".join(sorted(matched_kinds)))
         results.append({
             "id": cve_id,
@@ -775,10 +775,10 @@ def verify_cve_history(root_dir, cve_list):
 
 
 def run_static(audit_dir, slug, zip_url, cve_list=None):
-    """Orkestrasi statis: download -> analyze -> (opsional) CVE -> static.json.
+    """Static orchestration: download -> analyze -> (optional) CVE -> static.json.
 
-    Menulis static.json ke audit_dir dan mengembalikan dict hasil yang
-    sama (plus slug, zip_url, sha256, root_dir, cve_verification).
+    Writes static.json to audit_dir and returns the same result dict
+    (plus slug, zip_url, sha256, root_dir, cve_verification).
     """
     audit_dir = os.path.abspath(audit_dir)
     os.makedirs(audit_dir, exist_ok=True)
@@ -789,11 +789,11 @@ def run_static(audit_dir, slug, zip_url, cve_list=None):
     result["slug"] = slug
     result["zip_url"] = zip_url
     result["sha256"] = sha256_file(zip_path) if os.path.exists(zip_path) else ""
-    # Catatan jujur: wordpress.org tidak menyediakan hash resmi, jadi
-    # hash ini adalah hash file yang diunduh (lihat download_and_extract).
+    # Honest note: wordpress.org provides no official hash, so
+    # this hash is the downloaded file's hash (see download_and_extract).
     result["sha256_note"] = (
-        "Hash dari file yang diunduh; wordpress.org tidak menyediakan "
-        "hash resmi. Bandingkan saat unduh ulang untuk verifikasi.")
+        "Hash of the downloaded file; wordpress.org does not provide an "
+        "official hash. Compare when re-downloading to verify.")
     result["root_dir"] = os.path.relpath(root_dir, audit_dir)
     result["cve_verification"] = verify_cve_history(
         root_dir, cve_list or [])

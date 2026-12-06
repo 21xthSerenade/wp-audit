@@ -344,11 +344,11 @@ class TestResources(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("free_ram_mb", report)
         self.assertIn("free_disk_mb", report)
-        self.assertEqual(report["phone_ram_mb"], 3584)
+        self.assertEqual(report["low_ram_mb"], 3584)
         print("resources report: %s" % (report,))
 
-    def test_phone_ram_constant(self):
-        self.assertEqual(resources.PHONE_RAM_MB, 3584)
+    def test_low_ram_constant(self):
+        self.assertEqual(resources.LOW_RAM_MB, 3584)
 
 
 class TestResultsDb(unittest.TestCase):

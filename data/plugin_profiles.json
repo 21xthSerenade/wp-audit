@@ -1,5 +1,5 @@
 {
-  "_notes": "Profil tipe plugin untuk profiler.py. keywords dicocokkan (case-insensitive, whole-word) terhadap slug, nama, dan deskripsi dari fetch.py. priority_vectors adalah id vector dari attack_matrix.json, terurut dari yang paling sering menghasilkan temuan di tipe ini. typical_entry_points dipakai profiler untuk bonus skor dari static_summary.",
+  "_notes": "Plugin-type profiles for profiler.py. keywords are matched (case-insensitive, whole-word) against the slug, name, and description from fetch.py. priority_vectors are vector ids from attack_matrix.json, ordered from most often producing findings for this type. typical_entry_points is used by the profiler for score bonuses from static_summary.",
   "profiles": {
     "analytics": {
       "keywords": [
@@ -13,7 +13,7 @@
         "pageview",
         "counter"
       ],
-      "notes": "Temuan paling sering: stored XSS lewat data pelacak yang dirender di dashboard admin, dan IDOR/REST tanpa permission di endpoint statistik.",
+      "notes": "Most common findings: stored XSS via tracker data rendered on the admin dashboard, and IDOR/REST without permission on statistics endpoints.",
       "priority_vectors": [
         "so-admin-render",
         "rest-orderby-like",
@@ -44,7 +44,7 @@
         "staging",
         "snapshot"
       ],
-      "notes": "Temuan paling sering: download backup tanpa auth, ZIP slip saat restore, dan path traversal di nama file backup.",
+      "notes": "Most common findings: backup download without auth, ZIP slip on restore, and path traversal in backup file names.",
       "priority_vectors": [
         "file-zip-slip",
         "file-phar",
@@ -79,7 +79,7 @@
         "rocket",
         "purge"
       ],
-      "notes": "Temuan paling sering: cache poisoning/deception dan endpoint purge tanpa capability sehingga cache bisa diracuni atau dikosongkan.",
+      "notes": "Most common findings: cache poisoning/deception and purge endpoints without a capability, so the cache can be poisoned or emptied.",
       "priority_vectors": [
         "cache-deception",
         "cache-key-confusion",
@@ -107,7 +107,7 @@
         "duplicate post",
         "replicate"
       ],
-      "notes": "Temuan paling sering: duplikasi post privat/draft oleh peran rendah tanpa cap check, dan rewrite slug yang menembus status privat.",
+      "notes": "Most common findings: duplication of private/draft posts by low roles without a cap check, and slug rewrites that break through private status.",
       "priority_vectors": [
         "rest-batch",
         "ms-low-role-indirect",
@@ -140,7 +140,7 @@
         "e-commerce",
         "woo"
       ],
-      "notes": "Temuan paling sering: manipulasi harga/kupon, webhook pembayaran tanpa verifikasi signature, dan IDOR antar order pelanggan.",
+      "notes": "Most common findings: price/coupon manipulation, payment webhooks without signature verification, and IDOR between customer orders.",
       "priority_vectors": [
         "bl-price-tamper",
         "bl-race-double-apply",
@@ -174,7 +174,7 @@
         "submission",
         "lead form"
       ],
-      "notes": "Temuan paling sering: stored XSS second-order lewat field form yang dirender di admin/email, dan header injection lewat email notifikasi.",
+      "notes": "Most common findings: second-order stored XSS via form fields rendered in admin/email, and header injection via email notifications.",
       "priority_vectors": [
         "so-admin-render",
         "so-email-xss",
@@ -209,7 +209,7 @@
         "portfolio",
         "video gallery"
       ],
-      "notes": "Temuan paling sering: upload SVG tanpa sanitasi (stored XSS/XXE) dan EXIF metadata yang dirender mentah.",
+      "notes": "Most common findings: SVG upload without sanitization (stored XSS/XXE) and EXIF metadata rendered raw.",
       "priority_vectors": [
         "file-svg-xxe",
         "file-exif-csv",
@@ -244,7 +244,7 @@
         "elearning",
         "e-learning"
       ],
-      "notes": "Temuan paling sering: IDOR antar course (konten berbayar bocor ke Subscriber), bypass state machine kuis/trial, dan ekspor jawaban tanpa guard.",
+      "notes": "Most common findings: IDOR between courses (paid content leaked to Subscriber), quiz/trial state machine bypass, and answer export without a guard.",
       "priority_vectors": [
         "bl-state-bypass",
         "rest-batch",
@@ -276,7 +276,7 @@
         "paywall",
         "premium content"
       ],
-      "notes": "Temuan paling sering: bypass pembatasan konten lewat REST/feed/sibling route, dan eskalasi peran lewat meta/block.",
+      "notes": "Most common findings: content restriction bypass via REST/feed/sibling route, and role escalation via meta/block.",
       "priority_vectors": [
         "bl-state-bypass",
         "ms-low-role-indirect",
@@ -300,7 +300,7 @@
     },
     "other": {
       "keywords": [],
-      "notes": "Tipe tidak dikenali: jalankan matriks umum — fuzzing sistematis dulu, lalu REST dan second-order, karena endpoint tersembunyi paling sering jadi sumber temuan.",
+      "notes": "Unrecognized type: run the general matrix — systematic fuzzing first, then REST and second-order, because hidden endpoints are the most common source of findings.",
       "priority_vectors": [
         "fuzz-systematic",
         "rest-batch",
@@ -332,7 +332,7 @@
         "divi",
         "bricks"
       ],
-      "notes": "Temuan paling sering: peran rendah menyimpan template/block berisi HTML/JS yang dirender ke pengunjung, dan meta update tanpa cap check.",
+      "notes": "Most common findings: low roles storing templates/blocks containing HTML/JS that render to visitors, and meta updates without a cap check.",
       "priority_vectors": [
         "ms-low-role-indirect",
         "so-admin-render",
@@ -362,7 +362,7 @@
         "shortlink",
         "pretty link"
       ],
-      "notes": "Temuan paling sering: open redirect lewat parameter target, impor CSV redirect tanpa validasi, dan cache poisoning pada aturan redirect.",
+      "notes": "Most common findings: open redirect via a target parameter, CSV import redirect without validation, and cache poisoning on redirect rules.",
       "priority_vectors": [
         "rest-param-pollution",
         "imp-csv-object",
@@ -393,7 +393,7 @@
         "hide login",
         "limit login"
       ],
-      "notes": "Temuan paling sering: justru di fitur keamanannya sendiri — token reset/session lemah, dan bypass lewat jalur yang tidak dijaga plugin.",
+      "notes": "Most common findings: in its security features themselves — weak reset/session tokens, and bypasses via paths the plugin does not guard.",
       "priority_vectors": [
         "auth-reset-token",
         "auth-session-fixation",
@@ -427,7 +427,7 @@
         "og",
         "search engine"
       ],
-      "notes": "Temuan paling sering: stored XSS lewat display_name/judul yang dirender mentah di breadcrumb/label, dan REST meta update tanpa cap check.",
+      "notes": "Most common findings: stored XSS via display_name/title rendered raw in breadcrumbs/labels, and REST meta update without a cap check.",
       "priority_vectors": [
         "so-admin-render",
         "rest-orderby-like",
@@ -458,7 +458,7 @@
         "mailer",
         "postman"
       ],
-      "notes": "Temuan paling sering: header injection dan spoofing pengirim lewat form, serta smartcode notifikasi yang membocorkan data privat.",
+      "notes": "Most common findings: header injection and sender spoofing via forms, plus notification smartcodes leaking private data.",
       "priority_vectors": [
         "email-header-injection",
         "email-smartcode-leak",
@@ -489,7 +489,7 @@
         "social feed",
         "embed"
       ],
-      "notes": "Temuan paling sering: SSRF/oEmbed lewat URL feed eksternal, dan stored XSS lewat caption/konten feed yang dirender mentah.",
+      "notes": "Most common findings: SSRF/oEmbed via an external feed URL, and stored XSS via captions/feed content rendered raw.",
       "priority_vectors": [
         "wh-ssrf-oembed",
         "so-admin-render",

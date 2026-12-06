@@ -584,7 +584,7 @@ def order_tactics(tactics, plugin_type, history=None):
 
 class BloomFilter:
     """Small Bloom filter for dedup when a run holds tens of thousands
-    of payloads and an exact hash set would waste phone RAM.
+    of payloads and an exact hash set would waste RAM on a low-resource machine.
 
     Sizing: m bits and k hash functions from the classic formulas for
     the requested capacity and error rate. Membership is probabilistic:
@@ -649,7 +649,7 @@ class BloomFilter:
 
 # Dedup strategy for the streaming generator (spec #11):
 # - budget <= 10,000 -> exact hash set (cheap, zero false positives).
-# - budget > 10,000 -> Bloom filter (bounded RAM on the phone; a rare
+# - budget > 10,000 -> Bloom filter (bounded RAM on a low-resource machine; a rare
 #   false positive only skips a duplicate-looking payload).
 EXACT_DEDUP_MAX = 10000
 

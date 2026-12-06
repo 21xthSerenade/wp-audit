@@ -4,8 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/21xthSerenade/wp-audit/main/scripts/install.sh | bash
 #
 # What it does:
-#   1. Detects the environment: proot Ubuntu (phone, primary), Termux,
-#      or a Debian/Ubuntu VM (fallback).
+#   1. Detects the environment: Linux (Ubuntu/Debian), with proot/Termux
+#      environments supported, or another Linux host (fallback).
 #   2. Checks python3 (>= 3.8) and git are present; tells you how to
 #      install them when they are missing (it never installs them
 #      silently — package installs need your sudo / pkg decision).
@@ -63,7 +63,7 @@ done
 # --- 1. Detect environment -----------------------------------------------
 detect_env() {
     if [ -n "${PROOT_DISTRO:-}" ] || [ -f /.proot-info ] || grep -qs "proot" /proc/self/mountinfo 2>/dev/null; then
-        echo "proot Ubuntu (phone)"
+        echo "proot Ubuntu"
         return 0
     fi
     if [ -n "${TERMUX_VERSION:-}" ] || [ -d "${PREFIX:-/nonexistent}/lib" ] && [ "${PREFIX:-}" != "" ] && [ -f "$PREFIX/bin/pkg" ]; then

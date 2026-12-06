@@ -1,20 +1,20 @@
 """replay.py — `wp-audit replay <finding-folder>`.
 
-Menjalankan ulang perintah curl dari folder/poc.md (atau
-folder/manual-test.md) SATU PER SATU, untuk membuktikan apakah sebuah
-finding masih bisa direproduksi di lab saat ini.
+Re-run the curl commands from folder/poc.md (or
+folder/manual-test.md) ONE BY ONE, to prove whether a
+finding can still be reproduced in the lab right now.
 
-- parse_poc_commands(folder): ambil perintah `curl ...` dari blok
-  ```sh/```bash maupun dari baris bernomor dengan perintah dalam backtick
-  (format _render_poc_md di report.py).
-- replay_finding(folder, lab_url=None): jalankan tiap perintah via
-  utils.run_curl (parse dengan shlex — TANPA shell=True), bandingkan
-  status/marker dengan yang tercatat di poc.md.
-- cmd_replay(args): entry CLI — cetak per langkah + REPRODUCED /
-  NOT REPRODUCED, return 0 bila reproduced, 1 bila tidak.
+- parse_poc_commands(folder): take the `curl ...` commands from
+  ```sh/```bash blocks or from numbered lines with the command in backticks
+  (the _render_poc_md format in report.py).
+- replay_finding(folder, lab_url=None): run each command via
+  utils.run_curl (parsed with shlex — WITHOUT shell=True), compare
+  status/marker against what poc.md records.
+- cmd_replay(args): CLI entry — print per step + REPRODUCED /
+  NOT REPRODUCED, return 0 when reproduced, 1 when not.
 
-Lab-only: lab_url non-localhost ditolak (guard yang sama seperti
-probes._require_local), dan URL di tiap perintah juga harus localhost.
+Lab-only: a non-localhost lab_url is refused (the same guard as
+probes._require_local), and the URL in each command must be localhost too.
 """
 
 import os
@@ -25,11 +25,11 @@ import urllib.parse
 
 try:
     from .utils import run_curl
-except Exception:  # pragma: no cover - utils belum ditulis subagent lain
+except Exception:  # pragma: no cover - utils not written yet by another subagent
     import subprocess
 
     def run_curl(args, timeout=30):
-        """Jalankan curl (args tanpa "curl" di depan). (rc, stdout, stderr)."""
+        """Run curl (args without a leading "curl"). (rc, stdout, stderr)."""
         cmd = ["curl", "-sS", "--max-time", str(timeout)] + list(args)
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True,
@@ -50,12 +50,12 @@ except Exception:  # pragma: no cover
         host = urllib.parse.urlparse(lab_url).hostname or ""
         if (host.lower() not in LOCAL_HOSTS
                 and os.environ.get("WP_AUDIT_ALLOW_REMOTE_LAB") != "1"):
-            raise ValueError("lab_url harus localhost, bukan %r" % host)
+            raise ValueError("lab_url must be localhost, not %r" % host)
 
 
 def _read_first_existing(folder, names):
-    """Baca file pertama yang ada dari daftar nama. Kembalikan
-    (nama_file, isi) atau (None, '')."""
+    """Read the first file that exists from the name list. Return
+    (file_name, contents) or (None, '')."""
     for name in names:
         path = os.path.join(folder, name)
         if os.path.exists(path):
@@ -69,20 +69,20 @@ def _read_first_existing(folder, names):
 
 
 def _commands_from_text(text):
-    """Ekstrak perintah `curl ...` dari teks markdown.
+    """Extract `curl ...` commands from markdown text.
 
-    Sumber yang dikenali:
-    - blok fence ```sh / ```bash / ```shell (satu perintah per baris,
-      baris lanjutan diakhiri backslash digabung),
-    - baris bernomor dengan perintah dalam backtick: 1. `curl ...`
-      (format poc.md dari report.py),
-    - baris polos yang diawali `curl `.
-    Urutan perintah dipertahankan; duplikat TIDAK dibuang (langkah bisa
-    mengulang perintah yang sama dengan data berbeda).
+    Recognised sources:
+    - ```sh / ```bash / ```shell fence blocks (one command per line,
+      continuation lines ending in backslash are joined),
+    - numbered lines with the command in backticks: 1. `curl ...`
+      (the poc.md format from report.py),
+    - plain lines starting with `curl `.
+    Command order is preserved; duplicates are NOT dropped (a step may
+    repeat the same command with different data).
     """
     commands = []
     in_fence = False
-    pending = None  # list baris perintah multi-baris yang sedang digabung
+    pending = None  # list of multi-line command lines currently being joined
 
     def flush_pending():
         nonlocal pending
@@ -111,7 +111,7 @@ def _commands_from_text(text):
                 else:
                     commands.append(stripped)
             continue
-        # di luar fence: perintah inline dalam backtick
+        # outside a fence: inline command in backticks
         for match in re.finditer(r"`(curl [^`]+)`", raw_line):
             commands.append(match.group(1).strip())
         if line.startswith("curl "):
@@ -121,10 +121,10 @@ def _commands_from_text(text):
 
 
 def parse_poc_commands(folder):
-    """List perintah curl dari folder finding.
+    """List the curl commands from a finding folder.
 
-    Cari dulu di poc.md; bila tidak ada perintah di sana, cari di
-    manual-test.md. Kembalikan list string perintah (diawali "curl ").
+    Look in poc.md first; when there is no command there, look in
+    manual-test.md. Return a list of command strings (starting with "curl ").
     """
     _name, text = _read_first_existing(folder, ("poc.md",))
     commands = _commands_from_text(text) if text else []
@@ -135,22 +135,22 @@ def parse_poc_commands(folder):
 
 
 def _parse_expected(folder):
-    """Baca ekspektasi yang tercatat di poc.md/manual-test.md.
+    """Read the expectations recorded in poc.md/manual-test.md.
 
-    Kembalikan {"statuses": [...], "markers": [...]}:
-    - statuses: angka dari baris "Expected: HTTP <n>" (berurutan, satu
-      per langkah bila jumlahnya cocok dengan jumlah perintah).
-    - markers: token dalam backtick di baris yang menyebut "marker" di
-      bagian "Hasil yang diharapkan" (bila ada).
-    Bila tidak ada ekspektasi tercatat, kedua list kosong — reproduced
-    lalu berarti "semua langkah returncode 0".
+    Return {"statuses": [...], "markers": [...]}:
+    - statuses: numbers from "Expected: HTTP <n>" lines (in order, one
+      per step when the count matches the command count).
+    - markers: tokens in backticks on lines mentioning "marker" in
+      the "Expected results" section (when present).
+    When no expectations are recorded, both lists are empty — reproduced
+    then means "every step returned returncode 0".
     """
     _name, text = _read_first_existing(folder, ("poc.md", "manual-test.md"))
     statuses = [int(n) for n in
                 re.findall(r"Expected:\s*HTTP\s*(\d+)", text)]
     markers = []
     expected_section = ""
-    match = re.search(r"## Hasil yang diharapkan(.*?)(?:\n## |\Z)", text,
+    match = re.search(r"## (?:Expected result|Hasil yang diharapkan)(.*?)(?:\n## |\Z)", text,
                       re.DOTALL)
     if match:
         expected_section = match.group(1)
@@ -161,7 +161,7 @@ def _parse_expected(folder):
 
 
 def _urls_in_args(args):
-    """URL http(s) yang muncul di argumen curl."""
+    """http(s) URLs appearing in curl arguments."""
     urls = []
     for arg in args:
         if arg.startswith("http://") or arg.startswith("https://"):
@@ -170,22 +170,22 @@ def _urls_in_args(args):
 
 
 def replay_finding(folder, lab_url=None):
-    """Jalankan ulang semua perintah curl dari folder finding, SATU PER SATU.
+    """Re-run all curl commands from a finding folder, ONE BY ONE.
 
-    Kembalikan {"steps": [{command, returncode, status, marker_found,
+    Return {"steps": [{command, returncode, status, marker_found,
     expected_status, expected_marker, note}], "reproduced": bool, ...}.
-    reproduced True bila semua langkah menghasilkan status/marker yang
-    sama seperti yang tercatat di poc.md; bila poc.md tidak mencatat
-    expected apa pun, reproduced = semua langkah returncode 0.
-    Lab-only: lab_url non-localhost ditolak; URL perintah yang bukan
-    localhost juga ditolak (langkah dicatat gagal, bukan dijalankan).
+    reproduced is True when every step produces the status/marker
+    recorded in poc.md; when poc.md records no expectations,
+    reproduced = every step has returncode 0.
+    Lab-only: a non-localhost lab_url is refused; a command URL that is
+    not localhost is refused too (the step is recorded as failed, not run).
     """
     if lab_url:
         _require_local(lab_url)
     commands = parse_poc_commands(folder)
     if not commands:
         return {"steps": [], "reproduced": False,
-                "note": ("tidak ada perintah curl di %s/poc.md atau "
+                "note": ("no curl commands in %s/poc.md or "
                          "manual-test.md" % folder)}
     expected = _parse_expected(folder)
     exp_statuses = expected["statuses"]
@@ -196,15 +196,15 @@ def replay_finding(folder, lab_url=None):
         step = {"command": command, "returncode": None, "status": None,
                 "marker_found": None, "expected_status": None,
                 "expected_marker": None, "note": ""}
-        # ekspektasi per langkah: cocokkan berurutan bila jumlahnya pas;
-        # satu marker tunggal berlaku untuk semua langkah.
+        # per-step expectations: match in order when the counts line up;
+        # a single marker applies to all steps.
         if len(exp_statuses) == len(commands):
             step["expected_status"] = exp_statuses[index]
         if len(exp_markers) == len(commands):
             step["expected_marker"] = exp_markers[index]
         elif len(exp_markers) == 1:
             step["expected_marker"] = exp_markers[0]
-        # substitusi placeholder {lab} bila lab_url diberikan
+        # substitute the {lab} placeholder when lab_url is given
         cmd_text = command.replace("{lab}", (lab_url or "").rstrip("/")) \
             if lab_url else command
         step["command"] = cmd_text
@@ -212,11 +212,11 @@ def replay_finding(folder, lab_url=None):
             args = shlex.split(cmd_text[5:].strip()) \
                 if cmd_text.startswith("curl ") else shlex.split(cmd_text)
         except ValueError as exc:
-            step["note"] = "perintah tidak bisa diparse (shlex): %s" % exc
+            step["note"] = "command cannot be parsed (shlex): %s" % exc
             steps.append(step)
             all_ok = False
             continue
-        # guard lab-only untuk URL di perintah ini
+        # lab-only guard for the URL in this command
         bad_host = None
         for url in _urls_in_args(args):
             host = (urllib.parse.urlparse(url).hostname or "").lower()
@@ -224,13 +224,13 @@ def replay_finding(folder, lab_url=None):
                 bad_host = host
                 break
         if bad_host:
-            step["note"] = ("URL bukan localhost (%s) — ditolak, replay "
-                            "hanya untuk lab lokal" % bad_host)
+            step["note"] = ("URL is not localhost (%s) — refused, replay "
+                            "is for the local lab only" % bad_host)
             steps.append(step)
             all_ok = False
             continue
-        # tangkap body + status seperti probes.py (tanpa mengubah perintah
-        # asli selain menambahkan -o/-w bila belum ada)
+        # capture body + status like probes.py (without changing the
+        # original command except adding -o/-w when missing)
         tmp_fd, tmp_path = tempfile.mkstemp(prefix="wp-audit-replay-",
                                             suffix=".body")
         os.close(tmp_fd)
@@ -274,32 +274,32 @@ def replay_finding(folder, lab_url=None):
 
 
 def cmd_replay(args):
-    """Entry CLI `wp-audit replay <finding-folder>`.
+    """CLI entry `wp-audit replay <finding-folder>`.
 
-    args: dict atau argparse.Namespace dengan folder dan lab_url (opsional).
-    Cetak tiap langkah + REPRODUCED / NOT REPRODUCED. Kembalikan 0 bila
-    reproduced, 1 bila tidak (termasuk bila folder tidak punya perintah).
+    args: dict or argparse.Namespace with folder and lab_url (optional).
+    Print each step + REPRODUCED / NOT REPRODUCED. Return 0 when
+    reproduced, 1 when not (including when the folder has no commands).
     """
     folder = args.get("folder") if isinstance(args, dict) else getattr(args, "folder", None)
     lab_url = args.get("lab_url") if isinstance(args, dict) else getattr(args, "lab_url", None)
     if not folder:
-        print("replay: folder finding harus diisi")
-        print("  contoh: wp-audit replay results-contoh-plugin/low/finding-1")
+        print("replay: finding folder is required")
+        print("  example: wp-audit replay results-example-plugin/low/finding-1")
         return 1
     try:
         result = replay_finding(folder, lab_url=lab_url)
     except ValueError as exc:
-        print("replay ditolak: %s" % exc)
+        print("replay rejected: %s" % exc)
         return 1
     print("Replay: %s" % folder)
     for number, step in enumerate(result.get("steps") or [], 1):
         exp = ("expected HTTP %s" % step["expected_status"]
-               if step["expected_status"] is not None else "tanpa expected")
+               if step["expected_status"] is not None else "without expected")
         marker = ""
         if step["expected_marker"]:
             marker = ", marker %r: %s" % (
                 step["expected_marker"],
-                "ketemu" if step["marker_found"] else "TIDAK ketemu")
+                "found" if step["marker_found"] else "NOT found")
         print("  [%d] %s" % (number, step["command"]))
         print("      -> HTTP %s (%s), returncode %s%s"
               % (step["status"], exp, step["returncode"], marker))

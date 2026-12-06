@@ -1,31 +1,31 @@
-"""toolconfig.py — file konfigurasi tool wp-audit (~/.config/wp-audit/config.yaml).
+"""toolconfig.py — wp-audit tool config file (~/.config/wp-audit/config.yaml).
 
-- `CONFIG_PATH` — path default file config.
-- `DEFAULT_CONFIG` — nilai bawaan tool.
-- `parse_simple_yaml(text)` — parser subset YAML (tanpa PyYAML, stdlib saja).
-- `load_tool_config(path=None)` — DEFAULT di-merge dengan isi file.
-- `effective_config(cli_overrides=None)` — DEFAULT + file + override CLI.
-- `ensure_config_file(path=None)` — buat file config bila belum ada (0600).
-- `cmd_config(args)` — handler CLI `wp-audit config`.
+- `CONFIG_PATH` — default config file path.
+- `DEFAULT_CONFIG` — tool default values.
+- `parse_simple_yaml(text)` — subset YAML parser (no PyYAML, stdlib only).
+- `load_tool_config(path=None)` — DEFAULT merged with the file contents.
+- `effective_config(cli_overrides=None)` — DEFAULT + file + CLI overrides.
+- `ensure_config_file(path=None)` — create the config file when missing (0600).
+- `cmd_config(args)` — CLI handler for `wp-audit config`.
 
-PERINGATAN KEAMANAN: file config bisa berisi `wpscan_token`. Token TIDAK
-PERNAH dicetak ke stdout/log — cmd_config menampilkannya sebagai `***`.
-File config yang dibuat tool ini selalu mode 0600.
+SECURITY WARNING: the config file may hold a `wpscan_token`. The token
+is NEVER printed to stdout/log — cmd_config shows it as `***`.
+Config files created by this tool are always mode 0600.
 """
 
 import copy
 import os
 
-# Path default file config tool.
+# Default tool config file path.
 CONFIG_PATH = os.path.expanduser("~/.config/wp-audit/config.yaml")
 
-# Nilai bawaan. `wpscan_token` kosong = WPScan tidak dipakai (opsional).
-# `severity_focus` default repo (spec #9): SEMUA ON. Arief mematikan
-# Low di config pribadinya (bukan di repo).
-# `language` bahasa tool (en default | id); `lang` lama tetap dibaca
-# sebagai alias. `no_rate_limit` true = tanpa throttling (lab
-# localhost); `telegram_autodelete_seconds` 60 = notifikasi non-finding
-# auto-hapus setelah 60 detik.
+# Default values. An empty `wpscan_token` = WPScan is not used (optional).
+# `severity_focus` repo default (spec #9): ALL ON. The personal config
+# turns Low off (not in the repo).
+# `language` is the tool language (en default | id); the old `lang` is
+# still read as an alias. `no_rate_limit` true = no throttling (local
+# lab); `telegram_autodelete_seconds` 60 = non-finding notifications
+# auto-delete after 60 seconds.
 DEFAULT_CONFIG = {
     "lab_url": "http://127.0.0.1:8080",
     "default_roles": ["unauthenticated", "subscriber", "customer"],
@@ -40,14 +40,14 @@ DEFAULT_CONFIG = {
     "queue": {"static_only": False},
 }
 
-# Kunci khusus di hasil parse_simple_yaml: daftar peringatan parse.
+# Special key in parse_simple_yaml results: the parse-warning list.
 _WARNINGS_KEY = "_parse_warnings"
 
 
 def _strip_comment(line):
-    """Buang komentar `# ...` di luar string ber-quote.
+    """Strip a `# ...` comment outside quoted strings.
 
-    `#` di dalam "..." atau '...' (mis. URL dengan fragment) dipertahankan.
+    A `#` inside "..." or '...' (e.g. a URL with a fragment) is kept.
     """
     in_single = False
     in_double = False
@@ -57,19 +57,19 @@ def _strip_comment(line):
         elif ch == '"' and not in_single:
             in_double = not in_double
         elif ch == "#" and not in_single and not in_double:
-            # Komentar dimulai di sini (boleh di awal atau setelah spasi).
+            # The comment starts here (at the start or after spaces).
             return line[:i].rstrip()
     return line.rstrip()
 
 
 def _parse_scalar(raw):
-    """Parse satu nilai skalar YAML sederhana.
+    """Parse one simple YAML scalar value.
 
-    - "..." / '...' -> string tanpa quote
-    - true/false (apa pun kapitalnya) -> bool
-    - angka bulat / desimal -> int / float
-    - kosong -> None (artinya: nilai belum tentu, atau container di bawahnya)
-    - selain itu -> string apa adanya
+    - "..." / '...' -> string without quotes
+    - true/false (any capitalisation) -> bool
+    - whole / decimal number -> int / float
+    - empty -> None (meaning: value not set yet, or a container below)
+    - otherwise -> string as-is
     """
     text = raw.strip()
     if text == "":
@@ -93,7 +93,7 @@ def _parse_scalar(raw):
 
 
 def _indent_of(line):
-    """Jumlah spasi di awal baris (tab dihitung 1 spasi per tab)."""
+    """Number of spaces at the start of a line (a tab counts as 1 space)."""
     count = 0
     for ch in line:
         if ch == " ":
@@ -106,25 +106,26 @@ def _indent_of(line):
 
 
 def parse_simple_yaml(text):
-    """Parse subset YAML yang dipakai file config wp-audit.
+    """Parse the YAML subset used by the wp-audit config file.
 
-    Yang didukung:
-    - baris `kunci: nilai` di top-level
-    - satu level nesting via indent 2 spasi
-      (`notifications:` lalu `  telegram: true`)
-    - list dengan `- item` di bawah kunci tanpa nilai
-    - komentar `#`, string ber-quote / tanpa quote, boolean, angka
+    Supported:
+    - top-level `key: value` lines
+    - one level of nesting via 2-space indent
+      (`notifications:` then `  telegram: true`)
+    - lists with `- item` under a key without a value
+    - `#` comments, quoted / unquoted strings, booleans, numbers
 
-    Baris yang tidak bisa diparse TIDAK membuat crash: baris itu dilewati
-    dan dicatat di kunci khusus `_parse_warnings` (list string).
-    Mengembalikan dict (termasuk `_parse_warnings`, selalu ada).
+    Lines that cannot be parsed do NOT crash: the line is skipped
+    and recorded under the special `_parse_warnings` key (a list of
+    strings). Returns a dict (including `_parse_warnings`, always
+    present).
     """
     result = {_WARNINGS_KEY: []}
     warnings = result[_WARNINGS_KEY]
     if text is None:
         return result
-    # Kumpulkan baris yang bermakna (buang komentar + baris kosong),
-    # tapi simpan indent aslinya.
+    # Collect meaningful lines (drop comments + blank lines),
+    # but keep their original indent.
     lines = []
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         line = _strip_comment(raw_line)
@@ -138,36 +139,36 @@ def parse_simple_yaml(text):
         indent = _indent_of(line)
         content = line.strip()
         if indent != 0:
-            # Baris ber-indent tanpa induk yang dikenali -> lewati.
-            warnings.append("baris %d: indent tanpa induk, dilewati: %r"
+            # Indented line without a recognised parent -> skip.
+            warnings.append("line %d: indent without parent, skipped: %r"
                             % (lineno, content))
             i += 1
             continue
         if content.startswith("- "):
-            warnings.append("baris %d: item list di top-level tanpa kunci, "
-                            "dilewati: %r" % (lineno, content))
+            warnings.append("line %d: list item at top level without a key, "
+                            "skipped: %r" % (lineno, content))
             i += 1
             continue
         if ":" not in content:
-            warnings.append("baris %d: tidak ada ':', dilewati: %r"
+            warnings.append("line %d: no ':', skipped: %r"
                             % (lineno, content))
             i += 1
             continue
         key, _, raw_value = content.partition(":")
         key = key.strip()
         if not key:
-            warnings.append("baris %d: kunci kosong, dilewati: %r"
+            warnings.append("line %d: empty key, skipped: %r"
                             % (lineno, content))
             i += 1
             continue
         value = _parse_scalar(raw_value)
         if value is not None:
-            # Nilai skalar biasa. Peringatan bila baris berikut ber-indent
-            # (blok anak di bawah kunci yang sudah punya nilai) — dilewati.
+            # Plain scalar value. Warn when the next line is indented
+            # (a child block under a key that already has a value) — skipped.
             result[key] = value
             i += 1
             continue
-        # Nilai kosong -> cari blok anak ber-indent di bawahnya.
+        # Empty value -> look for an indented child block below it.
         children = []
         j = i + 1
         while j < len(lines):
@@ -177,40 +178,40 @@ def parse_simple_yaml(text):
             children.append((child_lineno, child_line))
             j += 1
         if not children:
-            # Kunci tanpa nilai dan tanpa anak -> None (tidak menimpa
-            # default saat merge).
+            # Key without a value and without children -> None (does
+            # not override the default during merge).
             result[key] = None
             i += 1
             continue
         first = children[0][1].strip()
         if first.startswith("- ") or first == "-":
-            # List: `- item` (item boleh skalar saja di subset ini).
+            # List: `- item` (items may only be scalars in this subset).
             items = []
             for child_lineno, child_line in children:
                 item_text = child_line.strip()
                 if not (item_text.startswith("- ") or item_text == "-"):
                     warnings.append(
-                        "baris %d: bukan item list di bawah %r, dilewati: %r"
+                        "line %d: not a list item under %r, skipped: %r"
                         % (child_lineno, key, item_text))
                     continue
                 item_raw = item_text[1:].strip()
                 items.append(_parse_scalar(item_raw))
             result[key] = items
         else:
-            # Dict bersarang satu level: `  kunci: nilai`.
+            # One-level nested dict: `  key: value`.
             nested = {}
             for child_lineno, child_line in children:
                 child_text = child_line.strip()
                 if ":" not in child_text:
                     warnings.append(
-                        "baris %d: tidak ada ':' di bawah %r, dilewati: %r"
+                        "line %d: no ':' under %r, skipped: %r"
                         % (child_lineno, key, child_text))
                     continue
                 child_key, _, child_raw = child_text.partition(":")
                 child_key = child_key.strip()
                 if not child_key:
                     warnings.append(
-                        "baris %d: kunci kosong di bawah %r, dilewati"
+                        "line %d: empty key under %r, skipped"
                         % (child_lineno, key))
                     continue
                 nested[child_key] = _parse_scalar(child_raw)
@@ -220,12 +221,12 @@ def parse_simple_yaml(text):
 
 
 def _deep_merge(base, override):
-    """Merge `override` ke atas `base` (nested dict di-merge per kunci).
+    """Merge `override` on top of `base` (nested dicts merge per key).
 
-    - dict + dict -> merge rekursif per kunci
-    - nilai None di override -> tidak menimpa (dianggap "tidak diisi")
-    - selain itu -> override menang
-    Mengembalikan dict baru; argumen tidak diubah.
+    - dict + dict -> recursive merge per key
+    - None value in override -> does not override (treated as "unset")
+    - otherwise -> override wins
+    Returns a new dict; arguments are not modified.
     """
     merged = copy.deepcopy(base)
     if not isinstance(override, dict):
@@ -244,11 +245,11 @@ def _deep_merge(base, override):
 
 
 def load_tool_config(path=None):
-    """Muat config efektif: DEFAULT di-merge dengan isi file bila ada.
+    """Load the effective config: DEFAULT merged with the file contents when present.
 
-    File tidak ada -> DEFAULT saja. File rusak / baris tidak bisa diparse
-    -> baris itu dilewati (lihat parse_simple_yaml), sisanya tetap dipakai.
-    TIDAK PERNAH mencetak nilai wpscan_token.
+    Missing file -> DEFAULT only. Broken file / unparsable lines
+    -> those lines are skipped (see parse_simple_yaml), the rest is
+    still used. NEVER prints the wpscan_token value.
     """
     path = path or CONFIG_PATH
     config = copy.deepcopy(DEFAULT_CONFIG)
@@ -256,20 +257,21 @@ def load_tool_config(path=None):
         with open(path, "r", encoding="utf-8") as handle:
             parsed = parse_simple_yaml(handle.read())
     except OSError:
-        return config  # file tidak ada / tidak bisa dibaca -> DEFAULT
+        return config  # file missing / unreadable -> DEFAULT
     config = _deep_merge(config, parsed)
-    # Alias lama: kunci `lang` (spec #8) tetap dibaca bila `language`
-    # (spec #9) tidak ada di file — tapi `language` menang bila ada.
+    # Old alias: the `lang` key (spec #8) is still read when
+    # `language` (spec #9) is not in the file — but `language` wins
+    # when present.
     if "language" not in parsed and "lang" in parsed:
         config["language"] = parsed.get("lang")
     return config
 
 
 def effective_config(cli_overrides=None):
-    """Config efektif: DEFAULT + file + cli_overrides (CLI menang).
+    """Effective config: DEFAULT + file + cli_overrides (CLI wins).
 
-    `cli_overrides` dict biasa (mis. {"lab_url": "..."}); nested dict
-    di-merge per kunci, bukan ditimpa utuh.
+    `cli_overrides` is a plain dict (e.g. {"lab_url": "..."}); nested
+    dicts merge per key instead of being replaced wholesale.
     """
     config = load_tool_config()
     if cli_overrides:
@@ -278,9 +280,9 @@ def effective_config(cli_overrides=None):
 
 
 def _dump_simple_yaml(config, indent=0):
-    """Serialisasi dict sederhana ke YAML (subset yang bisa diparse ulang).
+    """Serialise a simple dict to YAML (a subset that can be re-parsed).
 
-    Token TIDAK PERNAH ditulis di sini — pemanggil harus menyamarkan dulu.
+    The token is NEVER written here — the caller must mask it first.
     """
     lines = []
     pad = " " * indent
@@ -298,7 +300,7 @@ def _dump_simple_yaml(config, indent=0):
 
 
 def _dump_scalar(value):
-    """Satu nilai skalar ke bentuk YAML."""
+    """One scalar value to YAML form."""
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -306,18 +308,19 @@ def _dump_scalar(value):
     if isinstance(value, (int, float)):
         return str(value)
     text = str(value)
-    # Quote bila mengandung karakter yang membingungkan parser subset.
+    # Quote when it holds characters that confuse the subset parser.
     if any(ch in text for ch in (":", "#", "'", '"', "\n")) or text == "":
         return '"%s"' % text.replace('"', '\\"')
     return text
 
 
 def ensure_config_file(path=None):
-    """Buat file config bila belum ada; kembalikan path-nya.
+    """Create the config file when missing; return its path.
 
-    File dibuat berisi DEFAULT_CONFIG dalam format YAML + komentar
-    penjelasan, dengan mode file 0600 (bisa berisi token). Bila file
-    sudah ada, JANGAN ditimpa — kembalikan path apa adanya.
+    The file is created holding DEFAULT_CONFIG in YAML format + an
+    explanatory comment, with file mode 0600 (it may hold a token).
+    When the file already exists, do NOT overwrite it — return the
+    path as-is.
     """
     path = path or CONFIG_PATH
     if os.path.exists(path):
@@ -326,36 +329,36 @@ def ensure_config_file(path=None):
     if parent:
         os.makedirs(parent, exist_ok=True)
     header = (
-        "# wp-audit — konfigurasi tool (YAML sederhana)\n"
+        "# wp-audit — tool configuration (simple YAML)\n"
         "#\n"
-        "# lab_url: URL lab WordPress lokal. HARUS localhost — wp-audit\n"
-        "#   hanya menyerang lab lokal, jangan pernah isi host live.\n"
-        "# default_roles: peran yang dipakai probe dinamis (urutan terendah\n"
-        "#   dulu). Jangan tambahkan peran editor/admin di sini.\n"
-        "# notifications.telegram: kirim notifikasi via bot Telegram\n"
-        "#   (token + chat id diatur TERPISAH di telegram.conf / env,\n"
-        "#   BUKAN di file ini).\n"
-        "# notifications.termux: fallback termux-notification (best-effort).\n"
-        "# wpscan_token: token WPScan API (opsional). Bila diisi, JAGA file\n"
-        "#   ini tetap mode 0600 dan jangan pernah commit ke repo.\n"
-        "# severity_focus: severity apa yang jadi FOKUS tool (ON/OFF).\n"
-        "#   Default repo (spec #9): SEMUA ON. Setup pribadi Arief:\n"
-        "#   low OFF, medium/high/critical/zero-day ON (di config\n"
-        "#   pribadinya, bukan di repo). Fokus mengatur ranking hunt,\n"
-        "#   urutan probe, dan label in-focus vs parked — BUKAN blokir\n"
-        "#   (temuan tetap dicatat).\n"
-        "# language: bahasa tool (en default | id). \"en\" = semuanya\n"
-        "#   English. \"id\" = HANYA verbose log + menu + manual-test.md\n"
-        "#   yang jadi Indonesia; report/dokumentasi/PoC/technique dan\n"
-        "#   pesan finding tetap English.\n"
-        "# no_rate_limit: true = tanpa throttling (default; lab\n"
-        "#   localhost). false = rate limit menyala. Dipaksa false\n"
-        "#   bila --allow-remote-lab dipakai.\n"
-        "# telegram_autodelete_seconds: notifikasi Telegram non-finding\n"
-        "#   (tes, ringkasan antrean, digest) auto-hapus setelah N detik\n"
-        "#   (default 60; 0 = jangan hapus). Finding PERMANEN.\n"
-        "# queue.static_only: bila true, antrean hanya menjalankan fase\n"
-        "#   statis (tanpa probe dinamis / tanpa lab).\n"
+        "# lab_url: local lab WordPress URL. MUST be localhost — wp-audit\n"
+        "#   only attacks the local lab, never put a live host here.\n"
+        "# default_roles: roles used by dynamic probes (lowest order\n"
+        "#   first). Do not add editor/admin roles here.\n"
+        "# notifications.telegram: send notifications via the Telegram bot\n"
+        "#   (token + chat id are set SEPARATELY in telegram.conf / env,\n"
+        "#   NOT in this file).\n"
+        "# notifications.termux: system-notification fallback (best-effort).\n"
+        "# wpscan_token: WPScan API token (optional). When set, KEEP this\n"
+        "#   file at mode 0600 and never commit it to the repo.\n"
+        "# severity_focus: which severities the tool FOCUSES on (ON/OFF).\n"
+        "#   Repo default (spec #9): ALL ON. Personal setup:\n"
+        "#   low OFF, medium/high/critical/zero-day ON (in the personal\n"
+        "#   config, not in the repo). Focus drives hunt ranking,\n"
+        "#   probe order, and in-focus vs parked labels — NOT blocking\n"
+        "#   (findings are still recorded).\n"
+        "# language: tool language (en default | id). \"en\" = everything\n"
+        "#   English. \"id\" = ONLY the verbose log + menu + manual-test.md\n"
+        "#   become Indonesian; report/documentation/PoC/technique and\n"
+        "#   finding messages stay English.\n"
+        "# no_rate_limit: true = no throttling (default; local\n"
+        "#   lab). false = rate limit on. Forced false when\n"
+        "#   --allow-remote-lab is used.\n"
+        "# telegram_autodelete_seconds: non-finding Telegram notifications\n"
+        "#   (test, queue summary, digest) auto-delete after N seconds\n"
+        "#   (default 60; 0 = do not delete). Findings are PERMANENT.\n"
+        "# queue.static_only: when true, the queue only runs the static\n"
+        "#   phase (no dynamic probes / no lab).\n"
         "\n")
     body = "\n".join(_dump_simple_yaml(DEFAULT_CONFIG)) + "\n"
     with open(path, "w", encoding="utf-8") as handle:
@@ -363,12 +366,12 @@ def ensure_config_file(path=None):
     try:
         os.chmod(path, 0o600)
     except OSError:
-        pass  # chmod gagal (mis. FS tidak mendukung) -> file tetap dibuat
+        pass  # chmod failed (e.g. FS does not support it) -> file is still created
     return path
 
 
 def _mask_token(config):
-    """Salinan config dengan wpscan_token disamarkan (untuk dicetak)."""
+    """A copy of the config with wpscan_token masked (for printing)."""
     masked = copy.deepcopy(config)
     if masked.get("wpscan_token"):
         masked["wpscan_token"] = "***"
@@ -376,27 +379,27 @@ def _mask_token(config):
 
 
 def cmd_config(args):
-    """Handler CLI `wp-audit config`.
+    """CLI handler for `wp-audit config`.
 
-    `args` punya `show` (bool) dan `init` (bool):
-    - init -> ensure_config_file + cetak path
-    - show (atau tanpa flag) -> cetak config efektif sebagai YAML
-      sederhana; token ditampilkan sebagai `***` bila ada.
-    Mengembalikan 0.
+    `args` has `show` (bool) and `init` (bool):
+    - init -> ensure_config_file + print the path
+    - show (or no flag) -> print the effective config as simple YAML;
+      the token is shown as `***` when present.
+    Returns 0.
     """
     if getattr(args, "init", False):
         path = ensure_config_file()
-        print("config dibuat: %s" % path)
-        print("Config efektif:")
+        print("config created: %s" % path)
+        print("Effective config:")
         print("\n".join(_dump_simple_yaml(_mask_token(effective_config()))))
         return 0
-    # show, atau tanpa flag -> cetak config efektif.
+    # show, or no flag -> print the effective config.
     print("\n".join(_dump_simple_yaml(_mask_token(effective_config()))))
     return 0
 
 
 if __name__ == "__main__":
-    # Pemakaian manual: python3 -m wpaudit.toolconfig [--init] [--show]
+    # Manual use: python3 -m wpaudit.toolconfig [--init] [--show]
     import sys
 
     class _Args(object):

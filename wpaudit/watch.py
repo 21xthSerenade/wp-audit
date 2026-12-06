@@ -1,16 +1,15 @@
-"""wp-audit — watch mode (P2 STUB untuk v1.1).
+"""wp-audit — watch mode (P2 STUB for v1.1).
 
-Rencana v1.1: pantau target yang diawasi — bila versi baru rilis atau
-ada disclosure baru (Patchstack/CVE) untuk slug itu, beri tahu Arief
-supaya audit ulang / cek apakah temuannya yang diparkir sudah di-fix
-vendor (atau malah sudah dilaporkan orang lain).
+v1.1 plan: monitor watched targets — when a new version is released
+or there is a new disclosure (Patchstack/CVE) for that slug, notify
+the user so they can re-audit / check whether their parked findings
+have been fixed by the vendor (or have been reported by someone else).
 
-STATUS: STUB. Fungsi inti ``watch()`` sengaja melempar
-NotImplementedError("v1.1") — JANGAN pura-pura selesai. Yang sudah
-nyata di v1 ini: pengelolaan watchlist berbasis JSON
-(``load_watchlist`` / ``save_watchlist`` / ``add_target`` /
-``remove_target``), supaya daftar pantauan bisa dibangun dari sekarang
-dan dipakai v1.1 nanti tanpa migrasi.
+STATUS: STUB. The core function ``watch()`` deliberately raises
+NotImplementedError("v1.1") — do NOT pretend it is done. What is real
+in v1: JSON-based watchlist management (``load_watchlist`` /
+``save_watchlist`` / ``add_target`` / ``remove_target``), so the
+watch list can be built now and used by v1.1 later without migration.
 
 Format watchlist.json: {"targets": [{"slug": "...", "kind": "plugin",
 "added": "YYYY-MM-DD", "last_seen_version": "1.2.3",
@@ -25,13 +24,13 @@ __all__ = ["default_watchlist_path", "load_watchlist", "save_watchlist",
 
 
 def default_watchlist_path():
-    """Path watchlist default (state user, di data/ repo)."""
+    """Default watchlist path (user state, in the repo data/)."""
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(here, "..", "data", "watchlist.json")
 
 
 def load_watchlist(path=None):
-    """Muat watchlist JSON; bila file belum ada, kembalikan {"targets": []}."""
+    """Load the watchlist JSON; when the file does not exist yet, return {"targets": []}."""
     path = path or default_watchlist_path()
     if not os.path.isfile(path):
         return {"targets": []}
@@ -44,7 +43,7 @@ def load_watchlist(path=None):
 
 
 def save_watchlist(data, path=None):
-    """Simpan watchlist JSON (buat direktori bila perlu); kembalikan path."""
+    """Save the watchlist JSON (create the directory when needed); return the path."""
     path = path or default_watchlist_path()
     directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
@@ -55,7 +54,7 @@ def save_watchlist(data, path=None):
 
 
 def add_target(slug, kind="plugin", path=None):
-    """Tambah slug ke watchlist (idempotent); kembalikan watchlist."""
+    """Add a slug to the watchlist (idempotent); return the watchlist."""
     from datetime import date
     data = load_watchlist(path)
     if not any(t.get("slug") == slug for t in data["targets"]):
@@ -68,7 +67,7 @@ def add_target(slug, kind="plugin", path=None):
 
 
 def remove_target(slug, path=None):
-    """Hapus slug dari watchlist; kembalikan True bila ada yang dihapus."""
+    """Remove a slug from the watchlist; return True when something was removed."""
     data = load_watchlist(path)
     before = len(data["targets"])
     data["targets"] = [t for t in data["targets"]
@@ -80,72 +79,72 @@ def remove_target(slug, path=None):
 
 
 def watch(slug, watchlist_path=None):
-    """STUB v1.1 — cek versi baru / disclosure baru untuk satu target.
+    """STUB v1.1 — check for a new version / new disclosures for one target.
 
-    Desain (belum diimplementasi): ambil metadata terbaru lewat
+    Design (not implemented yet): fetch the latest metadata via
     wpaudit.fetch (fetch_plugin/fetch_patchstack/fetch_cve_history),
-    bandingkan ``last_seen_version`` di watchlist dengan versi terbaru,
-    dan bandingkan tanggal disclosure terbaru dengan ``last_checked``.
-    Bila ada yang baru: update watchlist + kembalikan dict
-    {"slug", "new_version": bool, "new_disclosures": [...]}.
-    Bila tidak ada yang baru: {"slug", "new_version": False,
-    "new_disclosures": []}.
+    compare the watchlist ``last_seen_version`` against the newest
+    version, and compare the newest disclosure date against
+    ``last_checked``. When something is new: update the watchlist +
+    return a dict {"slug", "new_version": bool,
+    "new_disclosures": [...]}. When nothing is new: {"slug",
+    "new_version": False, "new_disclosures": []}.
 
-    Saat ini selalu melempar NotImplementedError("v1.1").
+    Currently always raises NotImplementedError("v1.1").
     """
     raise NotImplementedError(
-        "watch() adalah fitur v1.1 (watch mode) — belum diimplementasi. "
-        "Yang sudah bisa dipakai sekarang: add_target/remove_target/ "
-        "load_watchlist untuk membangun daftar pantauan.")
+        "watch() is a v1.1 feature (watch mode) — not implemented yet. "
+        "What works now: add_target/remove_target/ "
+        "load_watchlist to build the watch list.")
 
 
 def cmd_watch(args):
-    """Handler CLI `wp-audit watch ...` (return exit code).
+    """CLI handler for `wp-audit watch ...` (returns an exit code).
 
-    Sub-perintah yang sudah nyata: `watch add <slug>`, `watch remove
-    <slug>`, `watch list`. `watch check <slug>` (dan `watch check`
-    tanpa slug = semua target) masih STUB v1.1 dan mengembalikan 3
-    dengan pesan yang jelas — bukan crash misterius.
+    Sub-commands that are already real: `watch add <slug>`, `watch
+    remove <slug>`, `watch list`. `watch check <slug>` (and `watch
+    check` without a slug = all targets) is still a v1.1 STUB and
+    returns 3 with a clear message — not a mysterious crash.
     """
     path = getattr(args, "watchlist", None) or default_watchlist_path()
     action = getattr(args, "watch_action", None)
     if action == "add":
         data = add_target(args.slug, path=path)
-        print("Ditambahkan ke watchlist (%s): %s"
+        print("Added to watchlist (%s): %s"
               % (path, args.slug))
-        print("Target terpantau: %d"
+        print("Watched targets: %d"
               % len(data["targets"]))
         return 0
     if action == "remove":
         if remove_target(args.slug, path=path):
-            print("Dihapus dari watchlist: %s" % args.slug)
+            print("Removed from watchlist: %s" % args.slug)
             return 0
-        print("watch: %s tidak ada di watchlist." % args.slug)
+        print("watch: %s is not in the watchlist." % args.slug)
         return 1
     if action == "list":
         data = load_watchlist(path)
         if not data["targets"]:
-            print("Watchlist kosong (%s)." % path)
+            print("Watchlist is empty (%s)." % path)
             return 0
         for target in data["targets"]:
-            print("- %s (%s), terakhir terlihat v%s, dicek %s"
+            print("- %s (%s), last seen v%s, checked %s"
                   % (target.get("slug"), target.get("kind", "plugin"),
                      target.get("last_seen_version") or "?",
-                     target.get("last_checked") or "belum pernah"))
+                     target.get("last_checked") or "never"))
         return 0
     if action == "check":
-        # Inti v1.1 — belum ada.
-        print("watch check: STUB v1.1 — belum diimplementasi.")
-        print("Yang sudah bisa dipakai: `watch add/remove/list` untuk "
-              "mengelola daftar pantauan.")
+        # v1.1 core — not there yet.
+        print("watch check: STUB v1.1 — not implemented yet.")
+        print("What works now: `watch add/remove/list` to "
+              "manage the watch list.")
         return 3
-    print("watch: sub-perintah tidak dikenal (add/remove/list/check).")
+    print("watch: unknown sub-command (add/remove/list/check).")
     return 2
 
 
 if __name__ == "__main__":
-    print("watch.py — STUB v1.1. load/save watchlist sudah nyata; "
-          "watch() melempar NotImplementedError('v1.1').")
+    print("watch.py — STUB v1.1. load/save watchlist is real; "
+          "watch() raises NotImplementedError('v1.1').")
     try:
         watch("duplicate-post")
     except NotImplementedError as exc:

@@ -1,112 +1,111 @@
-"""CVSS builder wp-audit — susun vektor CVSS 3.1 dan nilai strict gate.
+"""CVSS builder wp-audit — build CVSS 3.1 vectors and score the strict gate.
 
-Dua mode:
-  - Interaktif (interactive_builder): menu bernomor per metrik, cocok
-    untuk Arief yang menilai temuan sambil membaca kode — tidak perlu
-    menghafal singkatan vektor.
-  - Non-interaktif (build_from_vector): diberi vektor lengkap, hitung
-    skor lewat wpaudit.cvss.score, lalu cek strict gate Patchstack
-    (skor >= 6.5 DAN Attack Complexity = Low, atau flag zero-day).
+Two modes:
+  - Interactive (interactive_builder): numbered menu per metric, suitable
+    for the user scoring a finding while reading code — no need to
+    memorize vector abbreviations.
+  - Non-interactive (build_from_vector): given a full vector, compute
+    the score via wpaudit.cvss.score, then check the Patchstack strict
+    gate (score >= 6.5 AND Attack Complexity = Low, or the zero-day flag).
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia supaya Arief bisa
-belajar dari kode.
+Python 3.8+ stdlib only. English comments so the user can learn from the code.
 """
 
 from .cvss import parse_vector, score, severity
 
-# Ambang strict gate (lihat data/strict_gate.json: min_cvss 6.5, min_ac L).
+# Strict gate threshold (see data/strict_gate.json: min_cvss 6.5, min_ac L).
 GATE_MIN_SCORE = 6.5
 GATE_MIN_AC = "L"
 
-# Menu tiap metrik: (kode, label Indonesia, [(nilai, label), ...]).
-# Urutan menu mengikuti urutan vektor CVSS 3.1.
+# Menu per metric: (code, label, [(value, label), ...]).
+# Menu order follows the CVSS 3.1 vector order.
 _METRICS = [
-    ("AV", "Attack Vector — dari mana penyerang menyerang?",
-     [("N", "Network — lewat jaringan/internet"),
-      ("A", "Adjacent — jaringan lokal yang sama"),
-      ("L", "Local — akses lokal ke mesin"),
-      ("P", "Physical — akses fisik ke perangkat")]),
-    ("AC", "Attack Complexity — seberapa sulit serangannya?",
-     [("L", "Low — bisa diulang kapan saja, tanpa syarat khusus"),
-      ("H", "High — butuh kondisi khusus / persiapan di luar kendali "
-            "penyerang")]),
-    ("PR", "Privileges Required — hak akses apa yang dibutuhkan?",
-     [("N", "None — tanpa login"),
-      ("L", "Low — butuh akun biasa (Subscriber/Customer)"),
-      ("H", "High — butuh akun berhak tinggi (Admin/Editor)")]),
-    ("UI", "User Interaction — butuh korban mengklik sesuatu?",
-     [("N", "None — tidak butuh interaksi korban"),
-      ("R", "Required — korban harus mengklik / membuka sesuatu")]),
-    ("S", "Scope — apakah dampaknya keluar dari komponen yang diserang?",
-     [("U", "Unchanged — dampak tetap di komponen yang sama"),
-      ("C", "Changed — dampak merembet ke komponen lain (mis. sandbox "
-            "escape, ambil alih situs lewat plugin)")]),
-    ("C", "Confidentiality — seberapa besar data yang bocor?",
-     [("N", "None — tidak ada data yang bocor"),
-      ("L", "Low — sebagian data bocor"),
-      ("H", "High — semua data / data kritis bocor")]),
-    ("I", "Integrity — seberapa besar data bisa diubah?",
-     [("N", "None — tidak ada yang bisa diubah"),
-      ("L", "Low — sebagian data bisa diubah"),
-      ("H", "High — semua data / data kritis bisa diubah")]),
-    ("A", "Availability — seberapa besar layanan bisa dilumpuhkan?",
-     [("N", "None — layanan tetap jalan"),
-      ("L", "Low — layanan terganggu sebagian"),
-      ("H", "High — layanan lumpuh total")]),
+    ("AV", "Attack Vector — where does the attacker attack from?",
+     [("N", "Network — over the network/internet"),
+      ("A", "Adjacent — same local network"),
+      ("L", "Local — local access to the machine"),
+      ("P", "Physical — physical access to the device")]),
+    ("AC", "Attack Complexity — how hard is the attack?",
+     [("L", "Low — repeatable any time, no special conditions"),
+      ("H", "High — needs special conditions / preparation outside "
+            "the attacker's control")]),
+    ("PR", "Privileges Required — what access rights are needed?",
+     [("N", "None — no login"),
+      ("L", "Low — needs a normal account (Subscriber/Customer)"),
+      ("H", "High — needs a high-privilege account (Admin/Editor)")]),
+    ("UI", "User Interaction — does the victim need to click something?",
+     [("N", "None — no victim interaction needed"),
+      ("R", "Required — victim must click / open something")]),
+    ("S", "Scope — does the impact escape the attacked component?",
+     [("U", "Unchanged — impact stays in the same component"),
+      ("C", "Changed — impact spreads to other components (e.g. sandbox "
+            "escape, site takeover via plugin)")]),
+    ("C", "Confidentiality — how much data leaks?",
+     [("N", "None — no data leaks"),
+      ("L", "Low — some data leaks"),
+      ("H", "High — all data / critical data leaks")]),
+    ("I", "Integrity — how much data can be changed?",
+     [("N", "None — nothing can be changed"),
+      ("L", "Low — some data can be changed"),
+      ("H", "High — all data / critical data can be changed")]),
+    ("A", "Availability — how much can the service be disrupted?",
+     [("N", "None — service keeps running"),
+      ("L", "Low — service partly disrupted"),
+      ("H", "High — service totally down")]),
 ]
 
 _METRIC_ORDER = ("AV", "AC", "PR", "UI", "S", "C", "I", "A")
 
 
 def build_vector(metrics):
-    """Susun vektor CVSS 3.1 dari dict metrik -> "CVSS:3.1/AV:N/...".
+    """Build a CVSS 3.1 vector from a metrics dict -> "CVSS:3.1/AV:N/...".
 
-    Melempar ValueError bila ada metrik yang hilang atau nilainya tidak
-    dikenal (validasi lewat cvss.parse_vector).
+    Raises ValueError when a metric is missing or its value is unknown
+    (validated via cvss.parse_vector).
     """
     normalized = {k: str(v).strip().upper() for k, v in metrics.items()}
     text = "/".join("%s:%s" % (k, normalized[k]) for k in _METRIC_ORDER
                     if k in normalized)
-    # parse_vector memvalidasi kelengkapan + nilai tiap metrik.
+    # parse_vector validates completeness + each metric value.
     parsed = parse_vector(text)
     return "CVSS:3.1/" + "/".join(
         "%s:%s" % (k, parsed[k]) for k in _METRIC_ORDER)
 
 
 def check_gate(vector, zero_day=False):
-    """Cek strict gate untuk satu vektor.
+    """Check the strict gate for one vector.
 
-    Mengembalikan dict {score, severity, gate_pass, gate_reason}:
-      - PASS bila skor >= 6.5 DAN AC = L, ATAU flag zero_day True.
-      - Selain itu FAIL, dengan alasan yang menjelaskan syarat mana
-        yang tidak terpenuhi.
+    Returns a dict {score, severity, gate_pass, gate_reason}:
+      - PASS when score >= 6.5 AND AC = L, OR the zero_day flag is True.
+      - Otherwise FAIL, with a reason explaining which requirement
+        was not met.
     """
     metrics = parse_vector(vector)
     value = score(vector)
     sev = severity(value)
     if zero_day:
         return {"score": value, "severity": sev, "gate_pass": True,
-                "gate_reason": "zero-day: lolos gate walau skor %.1f "
+                "gate_reason": "zero-day: passes gate even with score %.1f "
                                "(AC=%s)" % (value, metrics["AC"])}
     if value >= GATE_MIN_SCORE and metrics["AC"] == GATE_MIN_AC:
         return {"score": value, "severity": sev, "gate_pass": True,
-                "gate_reason": "skor %.1f >= %.1f dan AC=L"
+                "gate_reason": "score %.1f >= %.1f and AC=L"
                                % (value, GATE_MIN_SCORE)}
     reasons = []
     if value < GATE_MIN_SCORE:
-        reasons.append("skor %.1f < %.1f" % (value, GATE_MIN_SCORE))
+        reasons.append("score %.1f < %.1f" % (value, GATE_MIN_SCORE))
     if metrics["AC"] != GATE_MIN_AC:
-        reasons.append("AC=%s (gate minta AC=L)" % metrics["AC"])
+        reasons.append("AC=%s (gate requires AC=L)" % metrics["AC"])
     return {"score": value, "severity": sev, "gate_pass": False,
-            "gate_reason": "gagal gate: " + "; ".join(reasons)}
+            "gate_reason": "gate failed: " + "; ".join(reasons)}
 
 
 def build_from_vector(vector, zero_day=False):
-    """Mode non-interaktif: nilai satu vektor lengkap.
+    """Non-interactive mode: score one full vector.
 
-    Mengembalikan dict {vector, score, severity, gate_pass,
-    gate_reason} dan MENCETAK ringkasannya ke stdout. Melempar
-    ValueError bila vektor tidak valid.
+    Returns a dict {vector, score, severity, gate_pass,
+    gate_reason} and PRINTS its summary to stdout. Raises
+    ValueError when the vector is invalid.
     """
     normalized = build_vector(parse_vector(vector))
     gate = check_gate(normalized, zero_day=zero_day)
@@ -114,68 +113,68 @@ def build_from_vector(vector, zero_day=False):
               "score": gate["score"], "severity": gate["severity"],
               "gate_pass": gate["gate_pass"],
               "gate_reason": gate["gate_reason"]}
-    print("Vektor  : %s" % normalized)
-    print("Skor    : %.1f (%s)" % (gate["score"], gate["severity"]))
+    print("Vector  : %s" % normalized)
+    print("Score   : %.1f (%s)" % (gate["score"], gate["severity"]))
     print("Gate    : %s — %s"
           % ("PASS" if gate["gate_pass"] else "FAIL", gate["gate_reason"]))
     return result
 
 
 def _ask_metric(code, question, options):
-    """Tampilkan satu menu bernomor, kembalikan kode nilai yang dipilih.
+    """Show one numbered menu, return the chosen value code.
 
-    Mengembalikan None bila pengguna menekan Enter kosong (pakai nilai
-    default = opsi pertama) — supaya builder tetap jalan cepat.
-    Melempar EOFError/KeyboardInterrupt ke pemanggil (ditangani di
+    Returns None when the user presses empty Enter (uses the default
+    value = first option) — so the builder stays fast.
+    Raises EOFError/KeyboardInterrupt to the caller (handled in
     interactive_builder).
     """
     print("\n%s" % question)
     for idx, (value, label) in enumerate(options, start=1):
         print("  %d) [%s] %s" % (idx, value, label))
     while True:
-        raw = input("Pilih %s [1-%d, Enter = %s]: "
+        raw = input("Choose %s [1-%d, Enter = %s]: "
                     % (code, len(options), options[0][0])).strip()
         if raw == "":
             return options[0][0]
         if raw.isdigit() and 1 <= int(raw) <= len(options):
             return options[int(raw) - 1][0]
-        print("  Pilihan tidak dikenal — ketik angka 1-%d atau Enter."
+        print("  Unknown choice — type a number 1-%d or Enter."
               % len(options))
 
 
 def interactive_builder():
-    """Mode interaktif: tanya tiap metrik lewat menu bernomor, lalu nilai.
+    """Interactive mode: ask each metric via a numbered menu, then score.
 
-    Menangani EOF (Ctrl-D) dan KeyboardInterrupt (Ctrl-C) dengan pesan
-    bersih dan mengembalikan None — bukan traceback. Bila selesai,
-    mengembalikan dict yang sama seperti build_from_vector().
+    Handles EOF (Ctrl-D) and KeyboardInterrupt (Ctrl-C) with a clean
+    message and returns None — not a traceback. When done, returns
+    the same dict as build_from_vector().
     """
-    print("== CVSS builder — jawab 8 pertanyaan berikut ==")
-    print("(Ctrl-C / Ctrl-D kapan saja untuk batal; Enter = pilihan "
-          "pertama)")
+    print("== CVSS builder — answer the 8 questions below ==")
+    print("(Ctrl-C / Ctrl-D any time to cancel; Enter = first "
+          "choice)")
     metrics = {}
     try:
         for code, question, options in _METRICS:
             metrics[code] = _ask_metric(code, question, options)
     except (EOFError, KeyboardInterrupt):
-        print("\nCVSS builder dibatalkan — tidak ada vektor yang dibuat.")
+        print("\nCVSS builder cancelled — no vector was created.")
         return None
     vector = build_vector(metrics)
     zero_day = False
     try:
-        raw = input("\nApakah ini temuan zero-day? [y/N]: ").strip().lower()
-        zero_day = raw in ("y", "ya", "yes")
+        raw = input("\nIs this a zero-day finding? [y/N]: ").strip().lower()
+        zero_day = raw in ("y", "yes")
     except (EOFError, KeyboardInterrupt):
-        print("\n(Jawaban zero-day dibatalkan — dianggap bukan zero-day.)")
+        print("\n(Zero-day answer cancelled — treated as not a zero-day.)")
     print()
     return build_from_vector(vector, zero_day=zero_day)
 
 
 def cmd_cvss(args):
-    """Titik masuk CLI: wp-audit cvss [--vector V] [--zero-day].
+    """CLI entry point: wp-audit cvss [--vector V] [--zero-day].
 
-    Tanpa --vector, masuk mode interaktif. Mengembalikan kode keluar
-    (0 = selesai, 1 = vektor tidak valid).
+    Without --vector, enter interactive mode. Returns an exit code
+    (0 = done, 1 = invalid vector).
     """
     vector = getattr(args, "vector", None)
     zero_day = bool(getattr(args, "zero_day", False))
@@ -183,7 +182,7 @@ def cmd_cvss(args):
         try:
             build_from_vector(vector, zero_day=zero_day)
         except ValueError as exc:
-            print("Vektor tidak valid: %s" % exc)
+            print("Invalid vector: %s" % exc)
             return 1
         return 0
     result = interactive_builder()
@@ -191,9 +190,9 @@ def cmd_cvss(args):
 
 
 def register_parser(subparsers):
-    """Daftarkan subcommand `cvss` ke parser argparse milik koordinator.
+    """Register the `cvss` subcommand on the coordinator argparse parser.
 
-    Snippet wiring (di cli.py, di dalam build_parser atau main):
+    Wiring snippet (in cli.py, inside build_parser or main):
         sub = parser.add_subparsers(dest="command")
         from .cvss_builder import register_parser as _reg_cvss
         _reg_cvss(sub)
@@ -202,22 +201,22 @@ def register_parser(subparsers):
             return cvss_builder_mod.cmd_cvss(opts)
     """
     parser = subparsers.add_parser(
-        "cvss", help="susun & nilai vektor CVSS 3.1 + cek strict gate")
+        "cvss", help="build & score a CVSS 3.1 vector + check the strict gate")
     parser.add_argument("--vector", metavar="VECTOR", default=None,
-                        help="vektor lengkap, mis. "
+                        help="full vector, e.g. "
                              "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H "
-                             "(tanpa ini: mode interaktif)")
+                             "(without this: interactive mode)")
     parser.add_argument("--zero-day", action="store_true",
-                        help="temuan zero-day: lolos gate walau skor "
-                             "di bawah ambang")
+                        help="zero-day finding: passes gate even with a "
+                             "score below the threshold")
     parser.set_defaults(func=cmd_cvss)
     return parser
 
 
 if __name__ == "__main__":
-    # Pemakaian manual:
+    # Manual usage:
     #   python -m wpaudit.cvss_builder --vector AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H
-    #   python -m wpaudit.cvss_builder            (mode interaktif)
+    #   python -m wpaudit.cvss_builder            (interactive mode)
     import argparse as _argparse
     _p = _argparse.ArgumentParser(description=__doc__)
     _p.add_argument("--vector", default=None)

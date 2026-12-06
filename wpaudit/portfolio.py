@@ -1,28 +1,28 @@
-"""portfolio.py — `wp-audit portfolio`: rangkuman temuan + credit.
+"""portfolio.py — `wp-audit portfolio`: findings summary + credits.
 
 - `build_portfolio(audits_dir="audits", out=None, credits_file=None)`
-  -> path file PORTFOLIO.md yang ditulis.
-- `cmd_portfolio(args)` -> panggil build_portfolio, cetak path +
-  ringkasan, return 0.
+  -> path of the PORTFOLIO.md file written.
+- `cmd_portfolio(args)` -> call build_portfolio, print path +
+  summary, return 0.
 
-Sumber temuan LAB-CONFIRMED (salah satu cukup):
-  1. verdict.json berisi decision SUBMIT-CANDIDATE / DISCLOSE-TO-VENDOR
-     (keduanya mensyaratkan lab confirmation), ATAU PARK dengan
-     lab_confirmed True secara eksplisit (lab-confirmed tapi diparkir
-     karena alasan lain, mis. CVSS di bawah gate).
-  2. folder hasil `results-<slug>/` di samping direktori audit —
-     TAPI hanya untuk finding yang sama (by id, mis. S1) yang
-     lab-confirmed menurut verdict.json audit itu. Folder results
-     saja TIDAK membuktikan lab confirmation: folder dibuat untuk
-     SEMUA finding, termasuk static-only PARK.
+Sources of LAB-CONFIRMED findings (either one is enough):
+  1. verdict.json contains a SUBMIT-CANDIDATE / DISCLOSE-TO-VENDOR
+     decision (both require lab confirmation), OR PARK with
+     lab_confirmed True explicitly (lab-confirmed but parked
+     for another reason, e.g. CVSS below the gate).
+  2. the results folder `results-<slug>/` next to the audit directory —
+     BUT only for the same finding (by id, e.g. S1) that is
+     lab-confirmed according to that audit's verdict.json. The results
+     folder alone does NOT prove lab confirmation: the folder is created
+     for ALL findings, including static-only PARK.
 
-Changelog credits dibaca dari `credits_file` (JSON list {project,
-version, credit, date} atau file teks satu credit per baris).
+Changelog credits are read from `credits_file` (JSON list {project,
+version, credit, date} or a text file with one credit per line).
 
-Changelog credits dibaca dari `credits_file` (JSON list {project,
-version, credit, date} atau file teks satu credit per baris).
+Changelog credits are read from `credits_file` (JSON list {project,
+version, credit, date} or a text file with one credit per line).
 
-Default output: audits/PORTFOLIO.md — BUKAN di repo root (data personal).
+Default output: audits/PORTFOLIO.md — NOT in the repo root (personal data).
 """
 
 import datetime
@@ -30,20 +30,20 @@ import glob
 import json
 import os
 
-# Decision verdict yang mensyaratkan lab confirmation (PARK TIDAK
-# termasuk — PARK berarti static-only / di bawah gate, kecuali bila
-# lab_confirmed True secara eksplisit; lihat _is_lab_confirmed).
+# Verdict decisions that require lab confirmation (PARK NOT
+# included — PARK means static-only / below the gate, unless
+# lab_confirmed is True explicitly; see _is_lab_confirmed).
 CONFIRMED_DECISIONS = ("SUBMIT-CANDIDATE", "DISCLOSE-TO-VENDOR")
 
 
 def _is_lab_confirmed(decision, lab_confirmed):
-    """True hanya bila temuan ini terbukti di lab.
+    """True only when this finding is proven in the lab.
 
-    - SUBMIT-CANDIDATE / DISCLOSE-TO-VENDOR: keduanya mensyaratkan
-      lab confirmation — cukup lab_confirmed bukan False.
-    - PARK: hanya bila lab_confirmed True secara eksplisit
-      (lab-confirmed tapi diparkir karena alasan lain).
-    - Keputusan lain (SKIP, ...) tidak pernah dihitung.
+    - SUBMIT-CANDIDATE / DISCLOSE-TO-VENDOR: both require
+      lab confirmation — lab_confirmed not False is enough.
+    - PARK: only when lab_confirmed is True explicitly
+      (lab-confirmed but parked for another reason).
+    - Other decisions (SKIP, ...) are never counted.
     """
     decision = str(decision or "").upper()
     if lab_confirmed is True:
@@ -52,15 +52,15 @@ def _is_lab_confirmed(decision, lab_confirmed):
         return False
     return decision in CONFIRMED_DECISIONS
 
-# Level severity yang dikenali sebagai nama subfolder results-<slug>/.
+# Severity levels recognised as results-<slug>/ subfolder names.
 SEVERITY_FOLDERS = ("low", "medium", "high", "critical", "zero-day")
 
-# Urutan level untuk tabel/ringkasan (dari yang paling berat).
+# Level order for tables/summary (from most severe).
 SEVERITY_ORDER = ("critical", "zero-day", "high", "medium", "low")
 
 
 def _load_json_file(path):
-    """Muat JSON; None bila tidak ada / rusak (bukan exception)."""
+    """Load JSON; None when missing / broken (not an exception)."""
     try:
         with open(path, "r", encoding="utf-8") as handle:
             return json.load(handle)
@@ -69,7 +69,7 @@ def _load_json_file(path):
 
 
 def _slug_and_version(audit_dir):
-    """(slug, version) dari fetch.json, fallback nama direktori."""
+    """(slug, version) from fetch.json, falling back to the directory name."""
     slug = None
     version = None
     fetch = _load_json_file(os.path.join(audit_dir, "fetch.json"))
@@ -88,7 +88,7 @@ def _slug_and_version(audit_dir):
 
 
 def _audit_date(audit_dir):
-    """Tanggal audit: dari audit.json/fetch.json bila ada, else mtime."""
+    """Audit date: from audit.json/fetch.json when present, else mtime."""
     for name in ("audit.json", "fetch.json", "verdict.json"):
         data = _load_json_file(os.path.join(audit_dir, name))
         if isinstance(data, dict):
@@ -103,7 +103,7 @@ def _audit_date(audit_dir):
 
 
 def _severity_of(finding):
-    """Level severity dari cvss_score / severity / level (best-effort)."""
+    """Severity level from cvss_score / severity / level (best-effort)."""
     for key in ("severity", "level"):
         value = str(finding.get(key) or "").lower()
         if value in SEVERITY_FOLDERS:
@@ -123,7 +123,7 @@ def _severity_of(finding):
 
 def _finding_record(slug, version, date, title, severity, decision,
                     source, cvss=None, finding_id=None):
-    """Satu baris temuan untuk portfolio (dict seragam)."""
+    """One finding row for the portfolio (uniform dict)."""
     return {
         "slug": slug,
         "version": version,
@@ -138,10 +138,10 @@ def _finding_record(slug, version, date, title, severity, decision,
 
 
 def _find_results_dir(audit_dir, slug):
-    """Cari folder results-<slug> di samping direktori audit.
+    """Find the results-<slug> folder next to the audit directory.
 
-    Dicari di: (a) parent direktori audit (audits/results-<slug>/),
-    (b) satu level di atas audits_dir (results-<slug>/ di samping audits/).
+    Searched in: (a) the audit's parent directory (audits/results-<slug>/),
+    (b) one level above audits_dir (results-<slug>/ next to audits/).
     """
     candidates = [
         os.path.join(os.path.dirname(audit_dir), "results-%s" % slug),
@@ -155,7 +155,7 @@ def _find_results_dir(audit_dir, slug):
 
 
 def _title_from_finding_dir(finding_dir):
-    """Judul temuan dari folder hasil: finding.json / poc.md / nama folder."""
+    """Finding title from the results folder: finding.json / poc.md / folder name."""
     meta = _load_json_file(os.path.join(finding_dir, "finding.json"))
     if isinstance(meta, dict):
         for key in ("title", "name"):
@@ -172,20 +172,20 @@ def _title_from_finding_dir(finding_dir):
                     return line[:100]
     except OSError:
         pass
-    # Fallback: nama folder (ubah '-'/'_' jadi spasi, kapitalisasi awal).
+    # Fallback: folder name (turn '-'/'_' into spaces, capitalise the start).
     base = os.path.basename(finding_dir).replace("-", " ").replace("_", " ")
-    return base[:1].upper() + base[1:] if base else "temuan"
+    return base[:1].upper() + base[1:] if base else "finding"
 
 
 def _collect_from_results(audit_dir, slug, version, date,
                           confirmed_ids=None):
-    """Kumpulkan temuan dari folder results-<slug>/ (bila ada).
+    """Collect findings from the results-<slug>/ folder (when present).
 
-    Hanya finding yang lab-confirmed menurut verdict.json audit ini
-    (confirmed_ids = set id, mis. {"S1"}) yang masuk. Folder results
-    saja tidak membuktikan lab confirmation — folder dibuat untuk
-    semua finding, termasuk static-only PARK. Tanpa confirmed_ids
-    (verdict tidak ada / tidak ada yang confirmed), kembalikan [].
+    Only findings that are lab-confirmed according to this audit's
+    verdict.json (confirmed_ids = set of ids, e.g. {"S1"}) are included.
+    The results folder alone does not prove lab confirmation — the folder
+    is created for all findings, including static-only PARK. Without
+    confirmed_ids (no verdict / nothing confirmed), return [].
     """
     findings = []
     if not confirmed_ids:
@@ -220,13 +220,13 @@ def _collect_from_results(audit_dir, slug, version, date,
 
 
 def _collect_from_verdict(audit_dir, slug, version, date):
-    """Kumpulkan temuan lab-confirmed dari verdict.json (bila ada)."""
+    """Collect lab-confirmed findings from verdict.json (when present)."""
     findings = []
     verdict = _load_json_file(os.path.join(audit_dir, "verdict.json"))
     if verdict is None:
         return findings
-    # Bentuk cli.py: {"decisions": [...]}; bentuk lain: dict verdict
-    # tunggal atau list decision.
+    # cli.py shape: {"decisions": [...]}; other shapes: a single verdict
+    # dict or a list of decisions.
     decisions = []
     if isinstance(verdict, dict):
         raw = verdict.get("decisions")
@@ -246,7 +246,7 @@ def _collect_from_verdict(audit_dir, slug, version, date):
         if not isinstance(finding, dict):
             finding = item
         title = (finding.get("title") or item.get("title")
-                 or finding.get("id") or "temuan")
+                 or finding.get("id") or "finding")
         cvss = finding.get("cvss_score")
         if not isinstance(cvss, (int, float)):
             cvss = None
@@ -258,17 +258,17 @@ def _collect_from_verdict(audit_dir, slug, version, date):
 
 
 def _collect_audit(audit_dir):
-    """Satu direktori audit -> (info audit, list temuan lab-confirmed)."""
+    """One audit directory -> (audit info, list of lab-confirmed findings)."""
     slug, version = _slug_and_version(audit_dir)
     date = _audit_date(audit_dir)
     info = {"slug": slug, "version": version, "date": date,
             "dir": os.path.basename(audit_dir)}
     findings = []
-    # Verdict dulu: decision + CVSS-nya lebih lengkap. Lalu folder
-    # results hanya menambah temuan yang lab-confirmed menurut verdict
-    # dan belum ada (dedup berdasarkan finding_id — S1 dst; judul
-    # verdict dan heading poc.md bisa berbeda sehingga dedup by title
-    # pernah menggandakan hitungan).
+    # Verdict first: its decision + CVSS are more complete. Then the
+    # results folder only adds findings that are lab-confirmed per the
+    # verdict and not already present (dedup by finding_id — S1 etc.;
+    # verdict titles and poc.md headings can differ, so dedup by title
+    # once doubled the count).
     findings.extend(_collect_from_verdict(audit_dir, slug, version, date))
     confirmed_ids = set(
         f.get("finding_id") for f in findings if f.get("finding_id"))
@@ -285,24 +285,24 @@ def _collect_audit(audit_dir):
 
 
 def _load_credits(credits_file):
-    """Muat changelog credits.
+    """Load changelog credits.
 
-    JSON: list [{project, version, credit, date}] atau {"credits": [...]}.
-    Skema baru (spec #9): [{plugin, version, date, note, type}] dengan
-    type "vendor-disclosure" atau "changelog-credit" — dinormalisasi
-    ke kunci lama (project/plugin, credit/note) supaya render lama
-    tetap jalan, plus "type" dipertahankan.
-    Teks: satu credit per baris ("Proyek versi — credit (tanggal)").
-    Kembalikan (list dict, catatan string bila tidak ada file).
+    JSON: list [{project, version, credit, date}] or {"credits": [...]}.
+    New schema (spec #9): [{plugin, version, date, note, type}] with
+    type "vendor-disclosure" or "changelog-credit" — normalised
+    to the old keys (project/plugin, credit/note) so the old render
+    keeps working, plus "type" is kept.
+    Text: one credit per line ("Project version — credit (date)").
+    Return (list of dicts, note string when there is no file).
     """
     if not credits_file or not os.path.isfile(credits_file):
-        return [], ("belum ada file credits (buat file JSON bila ada "
-                    "credit baru)")
+        return [], ("no credits file yet (create a JSON file when there is "
+                    "a new credit)")
     try:
         with open(credits_file, "r", encoding="utf-8") as handle:
             raw_text = handle.read()
     except OSError as exc:
-        return [], "credits file tidak bisa dibaca: %s" % exc
+        return [], "credits file cannot be read: %s" % exc
     try:
         data = json.loads(raw_text)
         if isinstance(data, dict):
@@ -323,7 +323,7 @@ def _load_credits(credits_file):
                     })
             return credits, ""
     except ValueError:
-        pass  # bukan JSON -> coba sebagai teks per baris
+        pass  # not JSON -> try as one-credit-per-line text
     credits = []
     for line in raw_text.splitlines():
         line = line.strip()
@@ -335,13 +335,13 @@ def _load_credits(credits_file):
 
 
 def build_portfolio(audits_dir="audits", out=None, credits_file=None):
-    """Bangun PORTFOLIO.md dari semua audit di `audits_dir`.
+    """Build PORTFOLIO.md from all audits in `audits_dir`.
 
-    Default out: audits/PORTFOLIO.md (JANGAN di repo root — data personal).
-    Default credits_file: audits/credits.json bila file itu ada
-    (spec #9 — changelog-credit tracker); bila tidak ada, bagian
-    credits menampilkan catatan "belum ada".
-    Mengembalikan path file yang ditulis.
+    Default out: audits/PORTFOLIO.md (NEVER in the repo root — personal data).
+    Default credits_file: audits/credits.json when that file exists
+    (spec #9 — changelog-credit tracker); when it does not exist, the
+    credits section shows a "none yet" note.
+    Return the path of the file written.
     """
     audits_dir = audits_dir or "audits"
     out = out or os.path.join(audits_dir, "PORTFOLIO.md")
@@ -360,7 +360,7 @@ def build_portfolio(audits_dir="audits", out=None, credits_file=None):
         audits.append(info)
         findings.extend(found)
     credits, credits_note = _load_credits(credits_file)
-    # Angka stats (best-effort, jangan crash bila modul tidak ada).
+    # Stats numbers (best-effort, do not crash when a module is missing).
     stats_data = None
     try:
         from . import stats as stats_mod
@@ -368,7 +368,7 @@ def build_portfolio(audits_dir="audits", out=None, credits_file=None):
                                           credits_file=credits_file)
     except Exception:
         stats_data = None
-    # Ringkasan per level.
+    # Summary per level.
     by_level = {level: 0 for level in SEVERITY_ORDER}
     for finding in findings:
         level = finding["severity"] if finding["severity"] in by_level \
@@ -378,26 +378,26 @@ def build_portfolio(audits_dir="audits", out=None, credits_file=None):
     lines = []
     lines.append("# Portfolio wp-audit — 21xthSerenade")
     lines.append("")
-    lines.append("Dibuat: %s" % today)
+    lines.append("Created: %s" % today)
     lines.append("")
-    lines.append("## Ringkasan")
+    lines.append("## Summary")
     lines.append("")
     lines.append("- Total audit: %d" % len(audits))
-    lines.append("- Total temuan lab-confirmed: %d" % len(findings))
+    lines.append("- Total lab-confirmed findings: %d" % len(findings))
     for level in SEVERITY_ORDER:
         lines.append("  - %s: %d" % (level.capitalize(), by_level[level]))
     lines.append("- Total changelog credits: %d" % len(credits))
     lines.append("")
-    lines.append("## Temuan lab-confirmed")
+    lines.append("## Lab-confirmed findings")
     lines.append("")
     if not findings:
-        lines.append("Belum ada temuan lab-confirmed. Temuan statis-only "
-                     "yang di-park di ledger TIDAK masuk sini — hanya "
-                     "temuan yang terbukti di lab (folder results-<slug>/ "
-                     "atau verdict lab-confirmed).")
+        lines.append("No lab-confirmed findings yet. Static-only findings "
+                     "parked in the ledger do NOT appear here — only "
+                     "findings proven in the lab (results-<slug>/ folder "
+                     "or lab-confirmed verdict).")
     else:
-        lines.append("| Plugin/Tema | Versi | Temuan | Level | CVSS | "
-                     "Keputusan | Tanggal |")
+        lines.append("| Plugin/Theme | Version | Finding | Level | CVSS | "
+                     "Decision | Date |")
         lines.append("|---|---|---|---|---|---|---|")
         order = {level: i for i, level in enumerate(SEVERITY_ORDER)}
         for finding in sorted(
@@ -419,10 +419,10 @@ def build_portfolio(audits_dir="audits", out=None, credits_file=None):
     else:
         lines.append("Changelog credits: %s" % credits_note)
     lines.append("")
-    lines.append("## Audit yang sudah dijalankan")
+    lines.append("## Audits run")
     lines.append("")
     if not audits:
-        lines.append("Belum ada direktori audit di %s." % audits_dir)
+        lines.append("No audit directories in %s." % audits_dir)
     else:
         for info in audits:
             lines.append("- %s %s (%s)" % (info["slug"], info["version"],
@@ -439,22 +439,22 @@ def build_portfolio(audits_dir="audits", out=None, credits_file=None):
 def cmd_portfolio(args):
     """Handler CLI `wp-audit portfolio`.
 
-    `args` punya `audits_dir`, `out`, `credits_file`. Cetak path +
-    ringkasan, return 0.
+    `args` has `audits_dir`, `out`, `credits_file`. Print path +
+    summary, return 0.
     """
     audits_dir = getattr(args, "audits_dir", None) or "audits"
     out = getattr(args, "out", None)
     credits_file = getattr(args, "credits_file", None)
     path = build_portfolio(audits_dir=audits_dir, out=out,
                            credits_file=credits_file)
-    print("Portfolio ditulis: %s" % path)
-    # Ringkasan singkat dari file yang baru ditulis.
+    print("Portfolio written: %s" % path)
+    # Short summary from the file just written.
     try:
         with open(path, "r", encoding="utf-8") as handle:
             content = handle.read()
-        total = content.count("\n- Total temuan lab-confirmed: ")
-        print(content.split("## Ringkasan")[1].split("##")[0].strip()
-              if "## Ringkasan" in content else "")
+        total = content.count("\n- Total lab-confirmed findings: ")
+        print(content.split("## Summary")[1].split("##")[0].strip()
+              if "## Summary" in content else "")
     except OSError:
         pass
     return 0
@@ -508,7 +508,7 @@ def add_credit(plugin, version, note, type="changelog-credit",
     """
     if type not in CREDIT_TYPES:
         raise ValueError(
-            "credit type tidak dikenal: %s (pilih: %s)"
+            "unknown credit type: %s (choose: %s)"
             % (type, ", ".join(CREDIT_TYPES)))
     path = _credits_path(credits_file)
     credits, _note = _load_credits(path)
@@ -645,7 +645,7 @@ def cmd_credit(args):
 #       try:
 #           from . import portfolio as portfolio_mod
 #       except ImportError:
-#           print("credit: modul portfolio belum tersedia.")
+#           print("credit: portfolio module not available yet.")
 #           return 2
 #       parser = portfolio_mod.build_credit_parser()
 #       return portfolio_mod.cmd_credit(parser.parse_args(rest))

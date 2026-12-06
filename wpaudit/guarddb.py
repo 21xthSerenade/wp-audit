@@ -1,38 +1,38 @@
-"""guarddb.py — database guard lokal (P2): store-nya NYATA, auto-skip-nya TODO.
+"""guarddb.py — local guard database (P2): the store is REAL, the auto-skip is TODO.
 
-Masalah yang dipecahkan: audit sering mengulang hipotesis yang SUDAH
-terbukti mati — mis. hipotesis "missing-cap-check di AJAX X" ternyata
-dijaga oleh current_user_can() yang terlewat saat audit statis. Tanpa
-catatan, audit berikutnya (re-audit / --recheck) mengulang hipotesis yang
-sama dan membuang waktu.
+The problem solved: audits often repeat hypotheses ALREADY
+proven dead — e.g. the hypothesis "missing-cap-check in AJAX X" turns
+out to be guarded by a current_user_can() missed during the static audit.
+Without notes, the next audit (re-audit / --recheck) repeats the same
+hypothesis and wastes time.
 
-Yang modul ini LAKUKAN (nyata, v1.0):
-  - record_guard(): append satu entri guard ke guards.json (JSON lokal).
-  - lookup_guards(): baca kembali semua guard untuk satu plugin.
-  - is_dead(): True bila vector/hipotesis itu sudah tercatat mati.
+What this module DOES (real, v1.0):
+  - record_guard(): append one guard entry to guards.json (local JSON).
+  - lookup_guards(): read back all guards for one plugin.
+  - is_dead(): True when that vector/hypothesis is already recorded dead.
 
-Yang modul ini LAKUKAN (spec #9, P1 — dipromosikan dari stub P2):
-  - record_static_guard() / record_false_positive(): catat guard untuk
-    satu temuan statis (kind + file + pattern + alasan).
-  - matching_guards(): guard mana yang cocok dengan satu temuan.
-  - apply_guards(): pisah temuan statis jadi (kept, skipped); tiap
-    temuan yang dilewati ditandai finding["skipped_by_guard"].
+What this module DOES (spec #9, P1 — promoted from the P2 stub):
+  - record_static_guard() / record_false_positive(): record a guard for
+    one static finding (kind + file + pattern + reason).
+  - matching_guards(): which guards match one finding.
+  - apply_guards(): split static findings into (kept, skipped); each
+    skipped finding is marked finding["skipped_by_guard"].
   - cmd_guard(): CLI `wp-audit guard learn <slug> <finding-id> <reason>`
-    dan `wp-audit guard list <slug>`.
+    and `wp-audit guard list <slug>`.
 
-Yang modul ini TIDAK lakukan (TODO v1.1 — JANGAN klaim sudah terintegrasi):
-  - Pemanggilan apply_guards() dari dalam Stage 1 (cli.py) BELUM ADA —
-    lihat snippet wiring di bawah modul ini. Sampai integrasi itu
-    ditulis, guarddb hanya alat pencatatan + filter manual.
+What this module does NOT do (TODO v1.1 — DO NOT claim it is integrated):
+  - Calling apply_guards() from inside Stage 1 (cli.py) does NOT exist
+    yet — see the wiring snippet below this module. Until that
+    integration is written, guarddb is only a recording tool + manual filter.
 
-Format store (guards.json — satu file JSON, list of dict):
+Format store (guards.json — one JSON file, list of dict):
     [
       {
-        "plugin_slug": "contoh-plugin",
+        "plugin_slug": "example-plugin",
         "hypothesis_id": "H3",
         "vector_id": "ajax-missing-cap-check",
-        "guard": "current_user_can('manage_options') di callback",
-        "missing_condition": "tidak ada — guard menutup semua peran di bawah admin",
+        "guard": "current_user_can('manage_options') in the callback",
+        "missing_condition": "none — guard closes all roles below admin",
         "recorded_at": "2026-12-06T...",
         "status": "dead"
       },
@@ -41,8 +41,8 @@ Format store (guards.json — satu file JSON, list of dict):
         "kind": "sink-sql",
         "file": "class.akismet-admin.php",
         "pattern": "$wpdb->prepare(",
-        "reason": "query sudah di-prepare — bukan SQLi",
-        "guard": "query sudah di-prepare — bukan SQLi",
+        "reason": "query already prepared — not SQLi",
+        "guard": "query already prepared — not SQLi",
         "recorded_at": "2026-12-06T...",
         "status": "dead"
       }
@@ -55,9 +55,9 @@ would break lookup_guards()/is_dead() callers and the existing
 guards.json already on disk. New-style entries carry kind/file/
 pattern fields inside the same list, so old and new entries coexist.
 
-Lokasi default store: <repo>/guards.json (induk paket wpaudit/). Semua
-fungsi menerima store_path eksplisit supaya tes bisa memakai file
-sementara tanpa mengotori repo.
+Default store location: <repo>/guards.json (parent of the wpaudit package).
+All functions take an explicit store_path so tests can use a temp file
+without dirtying the repo.
 """
 
 import datetime
@@ -66,14 +66,14 @@ import os
 
 
 def _default_store_path():
-    """Lokasi default guards.json — repo root (induk paket wpaudit/)."""
+    """Default guards.json location — repo root (parent of the wpaudit package)."""
     return os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "guards.json")
 
 
 def _load_store(store_path):
-    """Baca store; file belum ada -> list kosong. File rusak -> ValueError."""
+    """Read the store; missing file -> empty list. Broken file -> ValueError."""
     if not os.path.isfile(store_path):
         return []
     with open(store_path, "r", encoding="utf-8") as handle:
@@ -81,18 +81,18 @@ def _load_store(store_path):
             data = json.load(handle)
         except json.JSONDecodeError as exc:
             raise ValueError(
-                "guards.json rusak (bukan JSON valid) di %s: %s — "
-                "perbaiki manual atau hapus file-nya (isinya akan hilang)"
+                "guards.json broken (not valid JSON) in %s: %s — "
+                "fix it manually or delete the file (its contents will be lost)"
                 % (store_path, exc))
     if not isinstance(data, list):
         raise ValueError(
-            "guards.json di %s harus berisi list JSON, bukan %s"
+            "guards.json in %s must contain a JSON list, not %s"
             % (store_path, type(data).__name__))
     return data
 
 
 def _save_store(store_path, data):
-    """Tulis store atomis-sebisanya: tulis file temp lalu ganti nama."""
+    """Write the store as atomically as possible: write a temp file then rename."""
     directory = os.path.dirname(os.path.abspath(store_path))
     os.makedirs(directory, exist_ok=True)
     tmp_path = store_path + ".tmp"
@@ -104,27 +104,27 @@ def _save_store(store_path, data):
 def record_guard(plugin_slug, hypothesis_id, guard, missing_condition,
                  vector_id=None, store_path=None,
                  kind=None, file=None, pattern=None, reason=None):
-    """Catat satu guard yang membunuh sebuah hipotesis. Kembalikan entri.
+    """Record one guard that kills a hypothesis. Return the entry.
 
-    - plugin_slug: slug plugin wordpress.org (mis. "hello-dolly").
-    - hypothesis_id: ID hipotesis dari matrix.py (mis. "H3").
-    - guard: apa yang menghalangi eksploitasi (teks bebas, Indonesia).
-    - missing_condition: kondisi apa yang (tidak) membuatnya bisa
-      dieksploitasi — bila guard menutup semuanya, tulis "tidak ada".
-    - vector_id: ID vektor serangan (mis. "ajax-missing-cap-check"),
-      opsional tapi dianjurkan — inilah kunci yang dipakai is_dead().
-    Entri lama dengan (plugin_slug, hypothesis_id) yang sama TIDAK
-    dihapus — riwayat guard tetap tersimpan; is_dead() cukup butuh satu
-    entri yang cocok.
+    - plugin_slug: wordpress.org plugin slug (e.g. "hello-dolly").
+    - hypothesis_id: hypothesis ID from matrix.py (e.g. "H3").
+    - guard: what blocks exploitation (free text, in English).
+    - missing_condition: what condition would (not) make it
+      exploitable — when the guard closes everything, write "none".
+    - vector_id: attack vector ID (e.g. "ajax-missing-cap-check"),
+      optional but recommended — this is the key is_dead() uses.
+    Old entries with the same (plugin_slug, hypothesis_id) are NOT
+    deleted — guard history stays stored; is_dead() only needs one
+    matching entry.
 
-    Bentuk baru (spec #9, keyword-only): record_guard(slug,
+    New form (spec #9, keyword-only): record_guard(slug,
     kind="sink-sql", file="a.php", pattern="$wpdb->prepare(",
-    reason="...") — sama dengan record_static_guard(), hanya lewat
-    nama fungsi lama. Bentuk baru WAJIB pakai keyword (kind=/file=/
-    pattern=/reason=) karena posisi argumennya sudah dipakai bentuk
-    lama; pemanggilan posisi record_guard(slug, kind, file, pattern,
-    reason) akan salah petakan — pakai record_static_guard() untuk
-    pemanggilan posisi.
+    reason="...") — same as record_static_guard(), only via the
+    old function name. The new form MUST use keywords (kind=/file=/
+    pattern=/reason=) because the argument positions are already used
+    by the old form; a positional call record_guard(slug, kind, file,
+    pattern, reason) will map wrongly — use record_static_guard()
+    for positional calls.
     """
     store_path = store_path or _default_store_path()
     if kind is not None:
@@ -149,9 +149,9 @@ def record_guard(plugin_slug, hypothesis_id, guard, missing_condition,
 
 
 def lookup_guards(plugin_slug, store_path=None):
-    """Kembalikan semua entri guard untuk satu plugin (list, bisa kosong).
+    """Return all guard entries for one plugin (list, may be empty).
 
-    Urutan: sesuai urutan pencatatan (paling lama dulu).
+    Order: recording order (oldest first).
     """
     store_path = store_path or _default_store_path()
     return [entry for entry in _load_store(store_path)
@@ -159,12 +159,12 @@ def lookup_guards(plugin_slug, store_path=None):
 
 
 def is_dead(plugin_slug, vector_id, store_path=None):
-    """True bila vector/hipotesis ini sudah tercatat mati untuk plugin itu.
+    """True when this vector/hypothesis is already recorded dead for that plugin.
 
-    Cocok bila vector_id sama dengan entri.vector_id ATAU entri
-    .hypothesis_id — supaya pemanggil bisa memakai ID mana pun yang dia
-    punya. False bila tidak ada entri yang cocok (bukan berarti hipotesis
-    itu hidup — hanya berarti belum pernah dicatat mati).
+    Matches when vector_id equals entry.vector_id OR entry
+    .hypothesis_id — so the caller can use whichever ID it
+    has. False when no entry matches (that does not mean the hypothesis
+    is alive — only that it has never been recorded dead).
     """
     store_path = store_path or _default_store_path()
     for entry in _load_store(store_path):
@@ -227,7 +227,7 @@ def record_false_positive(slug, finding, reason, store_path=None):
     when it looks like code, else None. Returns the stored entry.
     """
     if not isinstance(finding, dict):
-        raise ValueError("finding harus dict temuan audit")
+        raise ValueError("finding must be an audit finding dict")
     pattern = None
     snippet = finding.get("snippet") or ""
     for line in str(snippet).splitlines():
@@ -462,7 +462,7 @@ def cmd_guard(args):
 #       try:
 #           from . import guarddb as guarddb_mod
 #       except ImportError:
-#           print("guard: modul guarddb belum tersedia.")
+#           print("guard: guarddb module not available.")
 #           return 2
 #       parser = guarddb_mod.build_guard_parser()
 #       return guarddb_mod.cmd_guard(parser.parse_args(rest))

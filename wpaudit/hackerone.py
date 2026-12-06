@@ -1,43 +1,42 @@
-"""wp-audit — mode HackerOne + trial-report tracker (P2, tracker NYATA).
+"""wp-audit — HackerOne mode + trial-report tracker (P2, tracker REAL).
 
-Mode HackerOne (v1.1) mengadaptasi hunt Patchstack ke program
-HackerOne: scope program menggantikan scope Patchstack, dan aturan
-peran lab-only tetap berlaku (akun tes sendiri saja, tidak ada data
-pengguna lain — lihat skill hackerone-bug-bounty).
+HackerOne mode (v1.1) adapts the Patchstack hunt to HackerOne programs:
+program scope replaces Patchstack scope, and the lab-only role rules
+still apply (own test accounts only, no other users data — see the
+hackerone-bug-bounty skill).
 
-Yang sudah NYATA di v1 ini:
-1. ``switch_scope(program)`` — aturan scope program yang sudah
-   diketahui dari ~/workspace/hackerone/shortlist-starter.md (snapshot
-   2026-12-04; scope adalah kontrak — SELALU baca ulang tab scope
-   program sebelum hunting, karena scope bisa berubah).
-2. Trial-report tracker — state JSON dengan jatah 3 trial report
-   pooled (bukan per program), refill, dan 90-day pause. Ini aturan
-   HackerOne yang dikoreksi Arief 2026-12-04 ("kuota buat report,
-   minimal 1, 2, 3") — lihat shortlist-starter.md bagian trial quota.
+Already REAL in this v1:
+1. ``switch_scope(program)`` — known program scope rules from
+~/workspace/hackerone/shortlist-starter.md (snapshot 2026-12-04; scope
+is a contract — ALWAYS re-read the program scope tab before hunting,
+because scope can change).
+2. Trial-report tracker — JSON state with a pooled 3 trial report
+allowance, refill, and 90-day pause. These are the HackerOne rules
+Corrected on 2026-12-04 ("report quota, at least 1, 2, 3")
+— see the trial quota section in shortlist-starter.md.
 
-Aturan tracker (dari shortlist-starter.md, dikoreksi 2026-12-04):
-- Setiap researcher punya jatah 3 trial report, pooled di SEMUA
-  program yang signal requirement-nya tidak dia penuhi.
-- ``record_spend`` mengurangi jatah 1 dan MEMPERINGATKAN sebelum
-  memakai slot (terutama bila tersisa 1 — slot terakhir).
-- Laporan yang mencapai Triaged/Resolved -> jatah kembali ke 3
-  (``record_outcome``).
-- Duplikat dari original yang triaged/resolved (dan belum di-disclose
-  sebelumnya) -> +1, maksimal 3.
-- Bila 3 habis tanpa satu pun triage -> 90-day pause sejak laporan
-  trial ke-3 disubmit.
-- Withdrawn/self-closed, Informative / Not Applicable / Spam tanpa
-  triage dulu -> tidak ada refill.
-- Program bisa membatasi trial report terbuka per researcher ke 1
-  atau 2 (bukan default 3) — dicatat di PROGRAMS sebagai
-  "trial_cap_per_program".
+Tracker rules (from shortlist-starter.md, corrected 2026-12-04):
+- Every researcher has an allowance of 3 trial reports, pooled across
+ALL programs whose signal requirement they do not meet.
+- ``record_spend`` reduces the allowance by 1 and WARNS before using
+a slot (especially when 1 remains — the last slot).
+- A report reaching Triaged/Resolved -> allowance back to 3
+(``record_outcome``).
+- Duplicate of a triaged/resolved original (and not previously disclosed)
+-> +1, max 3.
+- When all 3 are spent with no triage -> 90-day pause from the 3rd
+trial report submission.
+- Withdrawn/self-closed, Informative / Not Applicable / Spam without
+triage first -> no refill.
+- Programs can cap open trial reports per researcher at 1 or 2 (not
+the default 3) — recorded in PROGRAMS as "trial_cap_per_program".
 
-State file default: data/hackerone_trials.json di repo (JSON, berisi
-daftar laporan + ringkasan). Status awal hoshilily (estimasi Arief
-2026-12-04): ~2 dari 3 tersisa — file state TIDAK mengarang angka
-itu: bila file belum ada, tracker mulai dari 3 penuh dan Arief
-diminta memverifikasi angka sebenarnya di banner halaman submission
-program (lihat catatan di allowance()).
+Default state file: data/hackerone_trials.json in the repo (JSON, holding
+a report list + summary). hoshilily initial status (user estimate
+2026-12-04): ~2 of 3 remaining — the state file does NOT invent that
+number: when the file does not exist yet, the tracker starts from a full
+3 and the user is asked to verify the real number in the program submission
+page banner (see the note in allowance()).
 """
 
 import json
@@ -51,9 +50,9 @@ __all__ = ["PROGRAMS", "TRIAL_ALLOWANCE", "PAUSE_DAYS",
 TRIAL_ALLOWANCE = 3
 PAUSE_DAYS = 90
 
-# Aturan scope program yang sudah diketahui (snapshot shortlist-starter,
-# 2026-12-04). "scope" di sini ringkasan — BUKAN pengganti membaca tab
-# scope program di HackerOne sebelum hunting.
+# Known program scope rules (shortlist-starter snapshot, 2026-12-04).
+# "scope" here is a summary — NOT a substitute for reading the program
+# scope tab on HackerOne before hunting.
 PROGRAMS = {
     "automattic": {
         "name": "Automattic",
@@ -67,90 +66,90 @@ PROGRAMS = {
             "Any WordPress plugin/theme maintained by Automattic",
         ],
         "out_of_scope_notes": (
-            "Baca tab scope end-to-end sebelum hunting; aset di luar "
-            "daftar di atas out of scope. Jetpack overlap dengan plan "
-            "Patchstack — simpan untuk HackerOne, bukan Patchstack."),
+            "Read the scope tab end-to-end before hunting; assets outside "
+            "the list above are out of scope. Jetpack overlaps with the "
+            "Patchstack plan — save it for HackerOne, not Patchstack."),
         "cvss_required": True,
         "trial_cap_per_program": 3,
-        "notes": "Program #1 Arief (hoshilily): skill WordPress "
-                 "langsung terpakai; bounty kecil tapi triage pertama "
-                 "di sini yang membuka semua program lain.",
+        "notes": "Program #1 (hoshilily): WordPress skills "
+                 "apply directly; small bounties but the first triage "
+                 "here unlocks all other programs.",
     },
     "airbnb": {
         "name": "Airbnb",
         "url": "https://hackerone.com/airbnb",
         "bounty_range": "$250-$25,000",
-        "assets": ["Airbnb web + API + mobile (lihat tab scope)"],
-        "out_of_scope_notes": "Baca tab scope end-to-end; triage "
-                              "tercepat di shortlist (3-5 hari).",
+        "assets": ["Airbnb web + API + mobile (see scope tab)"],
+        "out_of_scope_notes": "Read the scope tab end-to-end; fastest "
+                              "triage on the shortlist (3-5 days).",
         "cvss_required": False,
         "trial_cap_per_program": 3,
-        "notes": "Program #2: triage cepat, cocok untuk laporan kedua "
-                 "setelah triage pertama di Automattic.",
+        "notes": "Program #2: fast triage, good for the second report "
+                 "after the first triage at Automattic.",
     },
     "paypal": {
         "name": "PayPal",
         "url": "https://hackerone.com/paypal",
         "bounty_range": "$50-$30,000",
-        "assets": ["PayPal web + API (lihat tab scope)"],
-        "out_of_scope_notes": "Non-disruptive testing only sampai "
+        "assets": ["PayPal web + API (see scope tab)"],
+        "out_of_scope_notes": "Non-disruptive testing only until "
                               "1 Feb 2027.",
         "cvss_required": False,
         "trial_cap_per_program": 3,
-        "notes": "Program #3: jangan testing disruptif sebelum "
+        "notes": "Program #3: no disruptive testing before "
                  "1 Feb 2027.",
     },
     "shopify": {
         "name": "Shopify",
         "url": "https://hackerone.com/shopify",
         "bounty_range": "$500-$200,000",
-        "assets": ["Shopify web + API (lihat tab scope)"],
-        "out_of_scope_notes": "Baca tab scope end-to-end; rata-rata "
+        "assets": ["Shopify web + API (see scope tab)"],
+        "out_of_scope_notes": "Read the scope tab end-to-end; average "
                               "payout $500-900.",
         "cvss_required": False,
         "trial_cap_per_program": 3,
-        "notes": "Program #4: ceiling tertinggi, rata-rata moderat.",
+        "notes": "Program #4: highest ceiling, moderate average.",
     },
     "gitlab": {
         "name": "GitLab",
         "url": "https://hackerone.com/gitlab",
         "bounty_range": "$100-$35,000",
-        "assets": ["GitLab.com + self-managed (lihat tab scope)"],
-        "out_of_scope_notes": "Program tersibuk (5.041 laporan/90 "
-                              "hari) — simpan untuk nanti.",
+        "assets": ["GitLab.com + self-managed (see scope tab)"],
+        "out_of_scope_notes": "Busiest program (5,041 reports/90 "
+                              "days) — save for later.",
         "cvss_required": False,
         "trial_cap_per_program": 3,
-        "notes": "Program #5: simpan sampai Arief punya beberapa "
-                 "laporan triaged + signal positif.",
+        "notes": "Program #5: save until the user has several "
+                 "triaged reports + positive signal.",
     },
 }
 
-# Outcome yang me-refill jatah ke 3.
+# Outcomes that refill the allowance to 3.
 _TRIAGE_OUTCOMES = ("triaged", "resolved")
 
 
 def default_trials_path():
-    """Path state tracker default (JSON di data/ repo)."""
+    """Default tracker state path (JSON in data/ repo)."""
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(here, "..", "data", "hackerone_trials.json")
 
 
 def _load_state(path):
-    """Muat state tracker; bila belum ada, mulai dari jatah penuh 3.
+    """Load tracker state; when missing, start from a full allowance of 3.
 
-    CATATAN: angka awal 3 adalah jatah maksimum HackerOne, BUKAN
-    klaim sisa Arief. Arief memperkirakan ~2 tersisa (2026-12-04)
-    karena belum pernah submit — verifikasi angka sebenarnya di
-    banner halaman submission program sebelum memakai tracker ini
-    sebagai dasar keputusan submit.
+    NOTE: the starting number 3 is the HackerOne maximum allowance, NOT
+    a claim about the user's remainder. The user estimates ~2 remaining
+    (2026-12-04) because he has never submitted — verify the real number
+    in the program submission page banner before using this tracker as
+    the basis for a submit decision.
     """
     if not os.path.isfile(path):
         return {"allowance_max": TRIAL_ALLOWANCE,
                 "reports": [], "pause_until": None,
-                "note": "State baru: mulai dari jatah penuh 3. "
-                        "Verifikasi sisa sebenarnya di banner halaman "
-                        "submission HackerOne (estimasi Arief 2026-12-04: "
-                        "~2 tersisa untuk hoshilily)."}
+                "note": "New state: starting from a full allowance of 3. "
+                        "Verify the real remainder in the HackerOne "
+                        "submission page banner (user 2026-12-04 estimate: "
+                        "~2 remaining for hoshilily)."}
     with open(path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     if not isinstance(data, dict):
@@ -172,55 +171,54 @@ def _save_state(state, path):
 
 
 def _spent_count(state):
-    """Jumlah trial report yang terpakai dan belum di-refill triage.
+    """Number of trial reports spent and not yet triage-refilled.
 
-    Sederhana dan konservatif: tiap spend = 1; refill hanya terjadi
-    lewat record_outcome Triaged/Resolved (jatah kembali 3 = semua
-    spend dianggap lunas) atau +1 duplikat. State menyimpan
-    "spent" eksplisit supaya hitungan tidak bergantung pada menebak
-    ulang dari riwayat laporan.
+    Simple and conservative: each spend = 1; refill only happens via
+    record_outcome Triaged/Resolved (allowance back to 3 = all spends
+    considered settled) or +1 duplicate. State stores "spent" explicitly
+    so the count does not depend on re-guessing from the report history.
     """
     return int(state.get("spent", 0))
 
 
 def switch_scope(program):
-    """Kembalikan aturan scope program sebagai dict (nyata, dari data di atas).
+    """Return a program scope rules as a dict (real, from the data above).
 
-    ``program`` nama slug (automattic/airbnb/paypal/shopify/gitlab),
-    case-insensitive. Raise KeyError bila program tidak dikenal —
-    program baru HARUS ditambahkan eksplisit ke PROGRAMS setelah
-    membaca tab scope-nya, jangan ditebak.
+    ``program`` slug name (automattic/airbnb/paypal/shopify/gitlab),
+    case-insensitive. Raises KeyError when the program is unknown —
+    a new program MUST be added explicitly to PROGRAMS after reading
+    its scope tab, never guessed.
     """
     key = str(program).strip().lower()
     if key not in PROGRAMS:
         raise KeyError(
-            "program HackerOne %r belum dikenal wp-audit (dikenal: %s). "
-            "Baca tab scope program itu dulu, lalu tambahkan ke "
+            "HackerOne program %r not known to wp-audit (known: %s). "
+            "Read that program scope tab first, then add it to "
             "wpaudit/hackerone.py PROGRAMS." % (
                 program, ", ".join(sorted(PROGRAMS))))
     rules = dict(PROGRAMS[key])
     rules["slug"] = key
     rules["trial_allowance_pooled"] = TRIAL_ALLOWANCE
     rules["lab_only_rules"] = (
-        "Test hanya aset in-scope di atas, dengan akun tes sendiri; "
-        "jangan sentuh data pengguna lain; jangan test third-party "
-        "service kecuali program menyebutnya in-scope.")
+        "Test only the in-scope assets above, with your own test accounts; "
+        "do not touch other users data; do not test third-party "
+        "services unless the program calls them in-scope.")
     return rules
 
 
 def record_spend(program, report_id, state_path=None):
-    """Catat pemakaian 1 trial report; kembalikan dict state + warning.
+    """Record the use of 1 trial report; return a state dict + warning.
 
-    PERINGATAN dikembalikan di kunci "warning": bila sisa 1 sebelum
-    spend ini (slot terakhir) pesannya tegas — slot terakhir hanya
-    boleh dipakai untuk laporan high-confidence. Bila jatah sudah 0
-    (pause aktif), spend DITOLAK (kembalikan {"allowed": False} dan
-    state tidak berubah) — jangan submit saat pause.
+    The WARNING is returned under the "warning" key: when 1 remains before
+    this spend (the last slot) the message is firm — the last slot may
+    only be used for a high-confidence report. When the allowance is
+    already 0 (pause active), the spend is REJECTED (return {"allowed":
+    False} and state unchanged) — do not submit during a pause.
     """
     path = state_path or default_trials_path()
     state = _load_state(path)
     today = date.today()
-    # Pause aktif? Tolak.
+    # Pause active? Reject.
     pause_until = state.get("pause_until")
     if pause_until:
         try:
@@ -229,22 +227,22 @@ def record_spend(program, report_id, state_path=None):
             pause_date = None
         if pause_date is not None and today <= pause_date:
             return {"allowed": False, "remaining": 0,
-                    "warning": "PAUSE AKTIF sampai %s — jangan submit "
-                               "trial report apa pun sampai pause selesai."
+                    "warning": "PAUSE ACTIVE until %s — do not submit "
+                               "any trial reports until the pause ends."
                                % pause_until,
                     "state_path": path}
     spent = _spent_count(state)
     remaining_before = TRIAL_ALLOWANCE - spent
     if remaining_before <= 0:
         return {"allowed": False, "remaining": 0,
-                "warning": "Jatah trial report sudah 0 — spend ditolak. "
-                           "Bila ini spend ke-3 tanpa triage, pause 90 "
-                           "hari berlaku.",
+                "warning": "Trial report allowance is already 0 — spend rejected. "
+                           "If this is the 3rd spend without triage, the 90-day "
+                           "pause applies.",
                 "state_path": path}
     if any(r.get("report_id") == report_id for r in state["reports"]):
         return {"allowed": False, "remaining": remaining_before,
-                "warning": "report_id %s sudah tercatat — spend ganda "
-                           "ditolak." % report_id,
+                "warning": "report_id %s already recorded — double spend "
+                           "rejected." % report_id,
                 "state_path": path}
     state["reports"].append({
         "program": program, "report_id": report_id,
@@ -254,17 +252,17 @@ def record_spend(program, report_id, state_path=None):
     remaining = TRIAL_ALLOWANCE - spent
     warning = None
     if remaining == 1:
-        warning = ("PERINGATAN: ini slot trial report TERAKHIR yang "
-                   "tersisa (1 dari 3). Hanya submit laporan "
-                   "high-confidence (PoC terbukti + scope dibaca + "
-                   "cek duplikat Hacktivity). Bila laporan ini tidak "
-                   "triaged, pause 90 hari dimulai.")
+        warning = ("WARNING: this is the LAST remaining trial report "
+                   "slot (1 of 3). Only submit high-confidence reports "
+                   "(proven PoC + scope read + Hacktivity duplicate "
+                   "check). If this report is not triaged, the 90-day "
+                   "pause starts.")
     elif remaining == 0:
-        warning = ("PERINGATAN: jatah trial report HABIS (0 dari 3). "
-                   "Bila tidak ada satu pun laporan yang triaged, "
-                   "pause 90 hari dimulai sejak %s."
+        warning = ("WARNING: trial report allowance EXHAUSTED (0 of 3). "
+                   "If not a single report is triaged, "
+                   "the 90-day pause starts from %s."
                    % today.isoformat())
-        # 90-day pause mulai dari spend ke-3 ini.
+        # 90-day pause starts from this 3rd spend.
         state["pause_until"] = (today + timedelta(days=PAUSE_DAYS)
                                 ).isoformat()
     _save_state(state, path)
@@ -274,16 +272,16 @@ def record_spend(program, report_id, state_path=None):
 
 def record_outcome(report_id, outcome, state_path=None,
                    original_triaged=False):
-    """Catat hasil laporan; kembalikan dict state + efek refill.
+    """Record a report outcome; return a state dict + refill effect.
 
     ``outcome``: Triaged / Resolved / Duplicate / Informative /
-    "Not Applicable" / Spam / Withdrawn / dll (case-insensitive).
-    - Triaged/Resolved: jatah kembali ke 3 (spent=0, pause dihapus).
-    - Duplicate DENGAN original_triaged=True: +1 (maks 3) — spent
-      berkurang 1; bila pause aktif dan ini yang membebaskan, pause
-      dihapus bila spent kembali < 3.
-    - Outcome lain tanpa triage dulu: tidak ada refill.
-    Raise KeyError bila report_id tidak ada di state.
+    "Not Applicable" / Spam / Withdrawn / etc (case-insensitive).
+    - Triaged/Resolved: allowance back to 3 (spent=0, pause cleared).
+    - Duplicate WITH original_triaged=True: +1 (max 3) — spent down by 1;
+      when a pause is active and this frees it, the pause is cleared when
+      spent is back < 3.
+    - Other outcomes without triage first: no refill.
+    Raises KeyError when report_id is not in state.
     """
     path = state_path or default_trials_path()
     state = _load_state(path)
@@ -294,24 +292,24 @@ def record_outcome(report_id, outcome, state_path=None,
             target = report
             break
     if target is None:
-        raise KeyError("report_id %s tidak ada di tracker (%s)."
+        raise KeyError("report_id %s not in the tracker (%s)."
                        % (report_id, path))
     target["outcome"] = outcome
     target["outcome_at"] = date.today().isoformat()
-    effect = "tidak ada refill"
+    effect = "no refill"
     if outcome_norm in _TRIAGE_OUTCOMES:
         state["spent"] = 0
         state["pause_until"] = None
-        effect = ("REFILL: ada laporan Triaged/Resolved — jatah kembali "
-                  "ke 3.")
+        effect = ("REFILL: a Triaged/Resolved report exists — allowance "
+                  "back to 3.")
     elif outcome_norm == "duplicate" and original_triaged:
         spent = _spent_count(state)
         if spent > 0:
             state["spent"] = spent - 1
         if _spent_count(state) < TRIAL_ALLOWANCE:
             state["pause_until"] = None
-        effect = ("+1: duplikat dari original yang triaged/resolved — "
-                  "jatah bertambah 1 (maks 3).")
+        effect = ("+1: duplicate of a triaged/resolved original — "
+                  "allowance up by 1 (max 3).")
     _save_state(state, path)
     remaining = TRIAL_ALLOWANCE - _spent_count(state)
     return {"report_id": report_id, "outcome": outcome,
@@ -322,7 +320,7 @@ def record_outcome(report_id, outcome, state_path=None,
 
 
 def allowance(state_path=None):
-    """Sisa jatah trial report + status pause (dict)."""
+    """Remaining trial report allowance + pause status (dict)."""
     path = state_path or default_trials_path()
     state = _load_state(path)
     today = date.today()
@@ -334,7 +332,7 @@ def allowance(state_path=None):
         except ValueError:
             paused = False
         if not paused:
-            # Pause sudah lewat — bersihkan supaya tidak menghantui.
+            # Pause already over — clear it so it does not linger.
             state["pause_until"] = None
             _save_state(state, path)
             pause_until = None
@@ -354,10 +352,10 @@ def allowance(state_path=None):
 def cmd_hackerone(args):
     """Handler CLI `wp-audit hackerone ...` (return exit code).
 
-    Sub-perintah: `scope <program>` (tampilkan aturan scope),
-    `spend <program> <report_id>` (catat 1 spend + warning),
-    `outcome <report_id> <outcome> [--original-triaged]` (catat hasil),
-    `allowance` (tampilkan sisa jatah).
+    Sub-commands: `scope <program>` (show scope rules),
+    `spend <program> <report_id>` (record 1 spend + warning),
+    `outcome <report_id> <outcome> [--original-triaged]` (record outcome),
+    `allowance` (show remaining allowance).
     """
     path = getattr(args, "trials", None) or default_trials_path()
     action = getattr(args, "h1_action", None)
@@ -371,22 +369,22 @@ def cmd_hackerone(args):
         print("Bounty: %s | Trial cap/program: %s"
               % (rules["bounty_range"],
                  rules["trial_cap_per_program"]))
-        print("Aset in-scope:")
+        print("In-scope assets:")
         for asset in rules["assets"]:
             print("  - %s" % asset)
-        print("Catatan: %s" % rules["out_of_scope_notes"])
-        print("CVSS wajib di laporan: %s" % rules["cvss_required"])
-        print("Aturan lab: %s" % rules["lab_only_rules"])
-        print("PERINGATAN: scope di atas snapshot 2026-12-04 — baca "
-              "ulang tab scope program sebelum hunting.")
+        print("Notes: %s" % rules["out_of_scope_notes"])
+        print("CVSS required in report: %s" % rules["cvss_required"])
+        print("Lab rules: %s" % rules["lab_only_rules"])
+        print("WARNING: scope above is a 2026-12-04 snapshot — re-read "
+              "the program scope tab before hunting.")
         return 0
     if action == "spend":
         result = record_spend(args.program, args.report_id,
                               state_path=path)
         if not result.get("allowed"):
-            print("SPEND DITOLAK: %s" % result.get("warning"))
+            print("SPEND REJECTED: %s" % result.get("warning"))
             return 1
-        print("Spend tercatat: %s / %s (sisa %d dari %d)"
+        print("Spend recorded: %s / %s (%d of %d remaining)"
               % (args.program, args.report_id, result["remaining"],
                  TRIAL_ALLOWANCE))
         if result.get("warning"):
@@ -401,40 +399,40 @@ def cmd_hackerone(args):
         except KeyError as exc:
             print("hackerone: %s" % exc)
             return 1
-        print("Outcome %s -> %s: %s (sisa %d dari %d)"
+        print("Outcome %s -> %s: %s (%d of %d remaining)"
               % (result["report_id"], result["outcome"],
                  result["effect"], result["remaining"], TRIAL_ALLOWANCE))
         return 0
     if action == "allowance":
         info = allowance(state_path=path)
-        print("Trial reports hoshilily: sisa %d dari %d (terpakai %d)"
+        print("Trial reports hoshilily: %d of %d remaining (%d spent)"
               % (info["remaining"], info["allowance_max"], info["spent"]))
         if info["paused"]:
-            print("PAUSE AKTIF sampai %s — jangan submit."
+            print("PAUSE ACTIVE until %s — do not submit."
                   % info["pause_until"])
         for report in info["open_reports"]:
             print("  open: %s / %s (spend %s)"
                   % (report.get("program"), report.get("report_id"),
                      report.get("spent_at")))
         if info.get("note"):
-            print("Catatan: %s" % info["note"])
+            print("Note: %s" % info["note"])
         return 0
-    print("hackerone: sub-perintah tidak dikenal "
+    print("hackerone: unknown sub-command "
           "(scope/spend/outcome/allowance).")
     return 2
 
 
 if __name__ == "__main__":
-    # Demo tracker di file sementara (bukan state nyata).
+    # Demo tracker in a temp file (not real state).
     import tempfile
     _tmp = os.path.join(tempfile.gettempdir(),
                         "h1-trials-demo.json")
     if os.path.exists(_tmp):
         os.remove(_tmp)
-    print("allowance awal:", allowance(_tmp))
+    print("initial allowance:", allowance(_tmp))
     print("spend:", record_spend("automattic", "demo-1",
                                   state_path=_tmp))
     print("outcome Triaged:",
           record_outcome("demo-1", "Triaged", state_path=_tmp))
-    print("allowance akhir:", allowance(_tmp))
+    print("final allowance:", allowance(_tmp))
     os.remove(_tmp)

@@ -10,7 +10,7 @@ Goal
 ----
 Weak candidates (W1–W5 style: static-only, below the strict gate, or
 blocked in the lab) should not be forgotten. When a watched plugin
-releases a new version — or when a retest date arrives — Arief gets a
+releases a new version — or when a retest date arrives — the user gets a
 reminder to re-test the candidate against the new version.
 
 Data
@@ -48,10 +48,10 @@ Reminders
 - Telegram reminder (wpaudit/telegram.py, primary notifier): one
   message per due item, same lifecycle as other notifications
   (test/non-finding notices auto-disappear; a confirmed retest
-  finding is permanent). Termux notification is best-effort fallback
+  finding is permanent). System notification is best-effort fallback
   only.
 - Never auto-submit or auto-disclose from a reminder — the reminder
-  only says "retest this"; Arief decides what happens next.
+  only says "retest this"; the user decides what happens next.
 
 Why a stub in v1
 ----------------
@@ -102,7 +102,7 @@ def cmd_todo(args):
 #       try:
 #           from . import todo as todo_mod
 #       except ImportError:
-#           print("todo: modul todo belum tersedia.")
+#           print("todo: todo module not available yet.")
 #           return 2
 #       parser = todo_mod.build_todo_parser()
 #       return todo_mod.cmd_todo(parser.parse_args(rest))

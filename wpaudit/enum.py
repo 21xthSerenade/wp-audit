@@ -1,37 +1,37 @@
-"""Enumerasi permukaan serangan dari kode plugin/tema (statis, tanpa jaringan).
+"""Enumerate the attack surface from plugin/theme code (static, no network).
 
-Modul ini menjawab pertanyaan "apa saja yang bisa dipanggil penyerang?"
-SEBELUM probe dinamis dijalankan:
+This module answers the question "what can an attacker call?"
+BEFORE dynamic probes run:
 
-- ``enumerate_ajax_actions``  : semua aksi ``wp_ajax_`` / ``wp_ajax_nopriv_``.
-- ``enumerate_rest_routes``   : semua ``register_rest_route`` beserta method,
-  callback, dan permission_callback-nya.
-- ``harvest_nonces_from_text``: panen nonce WordPress (10 hex) dari HTML/JS.
-- ``build_rest_matrix_plan``  : rencana route x method x role (vector
+- ``enumerate_ajax_actions``  : all ``wp_ajax_`` / ``wp_ajax_nopriv_`` actions.
+- ``enumerate_rest_routes``   : all ``register_rest_route`` with their methods,
+  callbacks, and permission_callbacks.
+- ``harvest_nonces_from_text``: harvest WordPress nonces (10 hex) from HTML/JS.
+- ``build_rest_matrix_plan``  : route x method x role probe plan (vector
   rest-method-role-matrix).
-- ``build_ajax_plan``         : rencana aksi x (nonce hilang/tidak valid) x role
+- ``build_ajax_plan``         : action x (missing/invalid nonce) x role plan
   (vector ajax-enumeration).
-- ``build_mass_assignment_plan``: rencana kirim param ekstra ke tiap endpoint
+- ``build_mass_assignment_plan``: plan to send extra params to each endpoint
   (vector mass-assignment-extra-params).
 
-Semua fungsi di sini MURNI: hanya membaca file lokal / string, tanpa I/O
-jaringan dan tanpa menyentuh lab. Yang butuh lab hanyalah MENJALANKAN rencana
-yang dihasilkan (itu tugas probes.py, bukan modul ini).
+All functions here are PURE: they only read local files / strings, with no
+network I/O and without touching the lab. The only thing needing the lab is
+RUNNING the generated plans (that is probes.py job, not this module).
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia.
+Python 3.8+ stdlib only. English comments.
 """
 
 import os
 import re
 
-# Peran yang masih dalam scope Patchstack standar untuk probe dinamis.
-# Contributor+ hanya didokumentasikan out-of-scope bila tanpa mVDP.
+# Roles still in standard Patchstack scope for dynamic probes.
+# Contributor+ is only documented out-of-scope without an mVDP.
 DEFAULT_ROLES = ("unauthenticated", "subscriber", "customer")
 
-# Method HTTP yang diuji di matriks REST (PATCH diperlakukan seperti PUT).
+# HTTP methods tested in the REST matrix (PATCH treated like PUT).
 MATRIX_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
-# Pemetaan konstanta WP_REST_Server ke method HTTP.
+# Mapping of WP_REST_Server constants to HTTP methods.
 # CREATABLE = POST, READABLE = GET, EDITABLE = PUT/PATCH, DELETABLE = DELETE.
 _METHOD_CONSTANTS = {
     "READABLE": ["GET"],
@@ -41,9 +41,9 @@ _METHOD_CONSTANTS = {
     "ALLMETHODS": ["GET", "POST", "PUT", "PATCH", "DELETE"],
 }
 
-# Parameter ekstra untuk uji mass assignment (field internal yang tidak boleh
-# ditulis peran rendah). Nilainya sengaja mencolok supaya mudah dikenali di
-# respons / GET ulang objek.
+# Extra parameters for mass assignment tests (internal fields low roles
+# must not write). Values are deliberately conspicuous so they are easy
+# to spot in responses / re-GETs of the object.
 MASS_ASSIGNMENT_PARAMS = {
     "role": "administrator",
     "status": "publish",
@@ -52,21 +52,22 @@ MASS_ASSIGNMENT_PARAMS = {
     "capabilities": '{"administrator":true}',
 }
 
-# Pola add_action wp_ajax_ / wp_ajax_nopriv_.
-# Grup 1: "nopriv_" bila ada. Grup 2: nama aksi. Grup 3: callback mentah
-# (string 'fungsi', array('Kelas','method'), [$this,'method'], atau closure).
+# add_action wp_ajax_ / wp_ajax_nopriv_ pattern.
+# Group 1: "nopriv_" when present. Group 2: action name. Group 3: raw
+# callback (string 'function', array('Class','method'), [$this,'method'],
+# or closure).
 _AJAX_RE = re.compile(
     r"""add_action\s*\(\s*['"]wp_ajax_(nopriv_)?([A-Za-z0-9_\-]+)['"]\s*,\s*"""
     r"""(.{0,120}?)\)""",
     re.DOTALL,
 )
 
-# Pola register_rest_route( 'namespace', '/route', ... ).
+# register_rest_route( 'namespace', '/route', ... ) pattern.
 _REST_ROUTE_RE = re.compile(
     r"""register_rest_route\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]""")
 
-# Di dalam blok args sebuah route: 'methods' => 'POST' / array('GET','POST') /
-# WP_REST_Server::READABLE (bisa digabung dengan |).
+# Inside a route args block: 'methods' => 'POST' / array('GET','POST') /
+# WP_REST_Server::READABLE (can be combined with |).
 _METHODS_RE = re.compile(
     r"""['"]methods['"]\s*=>\s*"""
     r"""(?:array\s*\(|\[)?\s*([^\)\]\n]{0,200})""")
@@ -74,30 +75,30 @@ _METHOD_TOKEN_RE = re.compile(
     r"""WP_REST_Server::(READABLE|CREATABLE|EDITABLE|DELETABLE|ALLMETHODS)"""
     r"""|['"](GET|POST|PUT|PATCH|DELETE|HEAD)['"]""")
 
-# 'callback' => 'fungsi' / array('Kelas','method') / [$this,'method'].
+# 'callback' => 'function' / array('Class','method') / [$this,'method'].
 _CALLBACK_RE = re.compile(
     r"""['"]callback['"]\s*=>\s*"""
     r"""(?:['"]([A-Za-z0-9_\\:]+)['"]"""
     r"""|(?:array\s*\(|\[)\s*(?:['"]([A-Za-z0-9_\\]+)['"]|\$this)\s*,\s*['"]([A-Za-z0-9_]+)['"]"""
     r"""|function\s*\()""")
 
-# 'permission_callback' => ... (nilai mentah, dipotong 160 karakter; bentuk
-# array diurai terpisah di _parse_permission supaya 'can_manage' terbaca).
+# 'permission_callback' => ... (raw value, cut to 160 characters; array
+# form parsed separately in _parse_permission so 'can_manage' is read).
 _PERMISSION_RE = re.compile(
     r"""['"]permission_callback['"]\s*=>\s*([^\n]{0,160})""")
 
-# Nonce WordPress = 10 karakter hex (huruf kecil). Dipakai di hidden field
-# (_wpnonce), localized script, dan wpApiSettings.
+# WordPress nonce = 10 hex characters (lowercase). Used in hidden fields
+# (_wpnonce), localized scripts, and wpApiSettings.
 _NONCE_LABELED_RE = re.compile(
     r"""(?:nonce|_wpnonce|wp_rest)["']?\s*[:=]\s*["']?([0-9a-f]{10})\b""")
 _NONCE_HEX_RE = re.compile(r"""\b[0-9a-f]{10}\b""")
 
 
 def _php_files(root_dir):
-    """Kumpulkan semua file .php di bawah root_dir, terurut (deterministik).
+    """Collect all .php files under root_dir, sorted (deterministic).
 
-    File di bawah direktori vendor/node_modules dilewati: itu kode pihak
-    ketiga, bukan permukaan plugin sendiri.
+    Files under vendor/node_modules directories are skipped: that is
+    third-party code, not the plugin own surface.
     """
     hasil = []
     for dirpath, dirnames, filenames in os.walk(root_dir):
@@ -110,21 +111,21 @@ def _php_files(root_dir):
 
 
 def _relpath(root_dir, path):
-    """Path relatif terhadap root plugin (dipakai di laporan)."""
+    """Path relative to the plugin root (used in reports)."""
     return os.path.relpath(path, root_dir)
 
 
 def _line_number(text, pos):
-    """Nomor baris (1-based) untuk posisi karakter di dalam teks."""
+    """Line number (1-based) for a character position in the text."""
     return text.count("\n", 0, pos) + 1
 
 
 def _callback_name(raw):
-    """Normalisasi callback mentah jadi satu string.
+    """Normalize a raw callback into one string.
 
-    'fungsi' -> 'fungsi'; array('Kelas','method') -> 'Kelas::method';
+    'function' -> 'function'; array('Class','method') -> 'Class::method';
     [$this,'method'] -> '$this->method'; closure -> '{closure}'.
-    Bila tidak dikenali, kembalikan potongan mentahnya (dipotong 80 karakter).
+    When unrecognized, return its raw piece (cut to 80 characters).
     """
     raw = (raw or "").strip()
     if not raw:
@@ -146,17 +147,17 @@ def _callback_name(raw):
 
 
 def enumerate_ajax_actions(root_dir):
-    """Enumerasi semua aksi AJAX dari kode plugin/tema.
+    """Enumerate all AJAX actions from plugin/theme code.
 
-    Membaca pola ``add_action('wp_ajax_<aksi>' | 'wp_ajax_nopriv_<aksi>', ...)``
-    di semua file .php di bawah ``root_dir``.
+    Reads the ``add_action('wp_ajax_<action>' | 'wp_ajax_nopriv_<action>', ...)``
+    pattern in all .php files under ``root_dir``.
 
-    Returns: list dict, terurut (file, baris):
+    Returns: list of dicts, sorted (file, line):
         {"action": str, "nopriv": bool, "callback": str,
-         "file": str (relatif), "line": int}
-    ``nopriv`` True berarti aksi bisa dipanggil TANPA login (pre-auth) \u2014
-    permukaan paling bernilai. ``callback`` "{closure}" berarti handler-nya
-    closure inline (badannya ada di baris-baris setelah add_action).
+         "file": str (relative), "line": int}
+    ``nopriv`` True means the action can be called WITHOUT login (pre-auth)
+    \u2014 the most valuable surface. ``callback`` "{closure}" means the
+    handler is an inline closure (its body is in the lines after add_action).
     """
     hasil = []
     for path in _php_files(root_dir):
@@ -174,23 +175,23 @@ def enumerate_ajax_actions(root_dir):
 
 
 def _parse_methods(block):
-    """Ambil daftar method HTTP dari blok args sebuah route.
+    """Get the HTTP method list from a route args block.
 
-    Mengenali 'GET'/'POST'/... harfiah, array method, dan konstanta
-    WP_REST_Server::*. Bila tidak ditemukan, kembalikan ["GET"] sebagai
-    tebakan aman (route REST default-nya GET) dan pemanggil harus
-    memverifikasi manual.
+    Recognizes literal 'GET'/'POST'/..., method arrays, and
+    WP_REST_Server::* constants. When not found, return ["GET"] as a
+    safe guess (the REST route default is GET) and the caller must
+    verify manually.
     """
     m = _METHODS_RE.search(block)
     if not m:
         return ["GET"]
     methods = []
     for token in _METHOD_TOKEN_RE.finditer(m.group(1)):
-        if token.group(1):  # konstanta WP_REST_Server::*
+        if token.group(1):  # WP_REST_Server::* constant
             methods.extend(_METHOD_CONSTANTS[token.group(1)])
         elif token.group(2):
             methods.append(token.group(2))
-    # Buang duplikat tapi pertahankan urutan.
+    # Drop duplicates but keep order.
     seen = []
     for method in methods:
         if method not in seen:
@@ -199,7 +200,7 @@ def _parse_methods(block):
 
 
 def _parse_callback(block):
-    """Ambil nama callback handler dari blok args sebuah route."""
+    """Get the callback handler name from a route args block."""
     m = _CALLBACK_RE.search(block)
     if not m:
         return ""
@@ -216,12 +217,12 @@ def _parse_callback(block):
 
 
 def _parse_permission(block):
-    """Ambil nilai permission_callback dari blok args sebuah route.
+    """Get the permission_callback value from a route args block.
 
-    "" = tidak ditemukan (route memakai default WP = butuh login, tapi tetap
-    harus diverifikasi); "__return_true" = route publik tanpa auth;
-    array('Kelas','method') / [$this,'method'] dinormalisasi jadi
-    'Kelas::method' / '$this->method'; closure -> '{closure}'.
+    "" = not found (the route uses the WP default = login required, but
+    still must be verified); "__return_true" = public route without auth;
+    array('Class','method') / [$this,'method'] normalized to
+    'Class::method' / '$this->method'; closure -> '{closure}'.
     """
     m = _PERMISSION_RE.search(block)
     if not m:
@@ -239,25 +240,25 @@ def _parse_permission(block):
     s = re.match(r"""['"]([A-Za-z0-9_\\:]+)['"]""", raw)
     if s:
         return s.group(1)
-    # Fallback: potong di koma/kurung pertama.
+    # Fallback: cut at the first comma/paren.
     return re.split(r"[,\)\]]", raw)[0].strip()[:80]
 
 
 def enumerate_rest_routes(root_dir):
-    """Enumerasi semua REST route dari kode plugin/tema.
+    """Enumerate all REST routes from plugin/theme code.
 
-    Membaca pola ``register_rest_route('namespace', '/route', ...)`` di semua
-    file .php. Untuk tiap route, blok args setelahnya (sampai
-    register_rest_route berikutnya atau 3000 karakter) dipindai untuk
-    'methods', 'callback', dan 'permission_callback'.
+    Reads the ``register_rest_route('namespace', '/route', ...)`` pattern in
+    all .php files. For each route, the args block after it (up to the
+    next register_rest_route or 3000 characters) is scanned for
+    'methods', 'callback', and 'permission_callback'.
 
-    Returns: list dict, terurut (file, baris):
+    Returns: list of dicts, sorted (file, line):
         {"namespace": str, "route": str, "methods": [str],
          "callback": str, "permission_callback": str,
-         "file": str (relatif), "line": int}
-    Keterbatasan (jujur): route yang didaftarkan dengan variabel (bukan string
-    harfiah) atau dengan array multi-endpoint yang kompleks hanya terbaca
-    sebagian \u2014 hasilnya kandidat untuk dicek manual di /wp-json/ index.
+         "file": str (relative), "line": int}
+    Honest limitation: routes registered with a variable (not a literal
+    string) or with a complex multi-endpoint array are only partly read
+    \u2014 the results are candidates to check manually in the /wp-json/ index.
     """
     hasil = []
     for path in _php_files(root_dir):
@@ -266,7 +267,7 @@ def enumerate_rest_routes(root_dir):
         matches = list(_REST_ROUTE_RE.finditer(text))
         for i, m in enumerate(matches):
             akhir = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            # Blok args dibatasi 3000 karakter supaya tidak makan route berikut.
+            # The args block is limited to 3000 characters so it does not swallow the next route.
             block = text[m.end():min(akhir, m.end() + 3000)]
             hasil.append({
                 "namespace": m.group(1),
@@ -281,17 +282,19 @@ def enumerate_rest_routes(root_dir):
 
 
 def harvest_nonces_from_text(text):
-    """Panen nonce WordPress dari teks HTML/JS (dashboard, localized script).
+    """Harvest WordPress nonces from HTML/JS text (dashboard, localized script).
 
-    Nonce WP = 10 karakter hex. Dua tahap: (1) nilai yang berlabel nonce /
-    _wpnonce / wp_rest; (2) pola 10-hex lain di teks (mis. di wpApiSettings
-    tanpa label). Hasil unik, urutan kemunculan dipertahankan.
+    A WP nonce = 10 hex characters. Two stages: (1) values labeled nonce /
+    _wpnonce / wp_rest; (2) other 10-hex patterns in the text (e.g. in
+    wpApiSettings without a label). Results are unique, first-appearance
+    order kept.
 
-    Returns: list str (bisa kosong bila halaman tidak memuat nonce).
+    Returns: list of str (may be empty when the page holds no nonce).
 
-    Catatan: tahap (2) heuristik \u2014 string 10-hex lain (mis. potongan hash)
-    bisa ikut kepanen (false positive). Nonce yang dipanen BUKAN bukti rentan;
-    buktinya adalah probe reuse (nonce dari konteks A lolos di konteks B).
+    Note: stage (2) is heuristic \u2014 other 10-hex strings (e.g. hash
+    fragments) may get harvested too (false positive). A harvested nonce is
+    NOT proof of vulnerability; the proof is a reuse probe (a nonce from
+    context A working in context B).
     """
     hasil = []
     for m in _NONCE_LABELED_RE.finditer(text):
@@ -304,32 +307,32 @@ def harvest_nonces_from_text(text):
 
 
 def _route_url(namespace, route):
-    """Bangun url_template REST dari namespace + route.
+    """Build a REST url_template from namespace + route.
 
-    Placeholder regex WP (?P<id>[\\d]+) diubah jadi {id} supaya engine bisa
-    mengisinya dari fixture (mis. {post_id})."""
+    WP regex placeholders (?P<id>[\\d]+) are turned into {id} so the engine
+    can fill them from fixtures (e.g. {post_id})."""
     url = "/wp-json/" + namespace.strip("/") + "/" + route.strip("/")
     url = re.sub(r"\(\?P<([A-Za-z0-9_]+)>[^)]+\)", r"{\1}", url)
     return "{lab}" + url
 
 
 def build_rest_matrix_plan(routes, roles=DEFAULT_ROLES):
-    """Bangun rencana probe matriks: tiap route x tiap method x tiap role.
+    """Build a matrix probe plan: each route x each method x each role.
 
-    Argumen:
-        routes: list dict dari enumerate_rest_routes().
-        roles: tuple peran penyerang (default unauthenticated/subscriber/
-            customer; JANGAN tambahkan contributor+ tanpa mVDP terkonfirmasi).
+    Arguments:
+        routes: list of dicts from enumerate_rest_routes().
+        roles: tuple of attacker roles (default unauthenticated/subscriber/
+            customer; do NOT add contributor+ without a confirmed mVDP).
 
-    Returns: list dict probe siap jalan (satu dict = satu sel matriks):
+    Returns: list of probe dicts ready to run (one dict = one matrix cell):
         {"vector_id": "rest-method-role-matrix",
          "probe_id": "rest-matrix-<method>",
          "method": str, "role": str,
          "url_template": "{lab}/wp-json/<namespace><route>",
          "expected_status": 401, "expected_marker": "rest_forbidden",
          "route": str, "namespace": str}
-    Probe ini template generik: engine (probes.py) yang mengisi cookie per
-    role dan menilai respons terhadap expected_status/marker.
+    This probe is a generic template: the engine (probes.py) fills in the
+    cookie per role and scores the response against expected_status/marker.
     """
     rencana = []
     for route in routes:
@@ -351,29 +354,29 @@ def build_rest_matrix_plan(routes, roles=DEFAULT_ROLES):
 
 
 def build_ajax_plan(actions, roles=DEFAULT_ROLES):
-    """Bangun rencana probe AJAX: tiap aksi x (nonce hilang/tidak valid) x role.
+    """Build an AJAX probe plan: each action x (missing/invalid nonce) x role.
 
-    Argumen:
-        actions: list dict dari enumerate_ajax_actions().
-        roles: tuple peran penyerang (default scope Patchstack standar).
-            Aksi nopriv juga diuji sebagai unauthenticated; aksi auth diuji
-            sebagai subscriber/customer (unauthenticated tetap dicoba sebagai
-            kontrol negatif \u2014 harus 0/-1).
+    Arguments:
+        actions: list of dicts from enumerate_ajax_actions().
+        roles: tuple of attacker roles (default standard Patchstack scope).
+            Nopriv actions are also tested as unauthenticated; auth actions
+            are tested as subscriber/customer (unauthenticated is still
+            tried as a negative control \u2014 must be 0/-1).
 
-    Returns: list dict probe siap jalan:
+    Returns: list of probe dicts ready to run:
         {"vector_id": "ajax-enumeration",
          "probe_id": "ajax-enum-missing-nonce" | "ajax-enum-invalid-nonce",
          "method": "POST", "role": str,
          "url_template": "{lab}/wp-admin/admin-ajax.php",
-         "data": "action=<aksi>[&_wpnonce=0000000000]",
+         "data": "action=<action>[&_wpnonce=0000000000]",
          "expected_status": 403, "expected_marker": "-1",
          "action": str, "nopriv": bool, "nonce": "missing" | "invalid"}
     """
     rencana = []
     for aksi in actions:
         for role in roles:
-            # Aksi auth tidak perlu diuji sebagai unauthenticated dengan nonce
-            # (sudah pasti 0), tapi tetap dicoba sekali sebagai kontrol negatif.
+            # Auth actions need not be tested as unauthenticated with a nonce
+            # (certainly 0), but are still tried once as a negative control.
             for varian, data in (
                 ("missing", "action=" + aksi["action"]),
                 ("invalid", "action=" + aksi["action"] + "&_wpnonce=0000000000"),
@@ -395,25 +398,25 @@ def build_ajax_plan(actions, roles=DEFAULT_ROLES):
 
 
 def build_mass_assignment_plan(endpoints):
-    """Bangun rencana probe mass assignment: tiap endpoint + param ekstra.
+    """Build a mass assignment probe plan: each endpoint + extra params.
 
-    Argumen:
-        endpoints: list dict, tiap dict minimal punya "url_template" dan
-            "method" (mis. dari enumerate_rest_routes() yang diubah jadi
+    Arguments:
+        endpoints: list of dicts, each dict at minimum has "url_template"
+            and "method" (e.g. from enumerate_rest_routes() converted to
             {"url_template": "{lab}/wp-json/...", "method": "POST",
-            "role": "subscriber"}). Bila "role" tidak ada, dipakai
-            "subscriber".
+            "role": "subscriber"}). When "role" is missing, "subscriber"
+            is used.
 
-    Returns: list dict probe siap jalan:
+    Returns: list of probe dicts ready to run:
         {"vector_id": "mass-assignment-extra-params",
          "probe_id": "mass-assignment-role" / "mass-assignment-extra-fields",
          "method": str, "role": str, "url_template": str,
-         "data": str (JSON berisi param ekstra),
-         "extra_params": {nama: nilai}, "expected_status": 401,
+         "data": str (JSON containing extra params),
+         "extra_params": {name: value}, "expected_status": 401,
          "expected_marker": "rest_forbidden"}
-    Dua varian per endpoint: (1) hanya role=administrator (tajam, mudah
-    dinilai); (2) semua param ekstra sekaligus (luas, bila lolos diurai
-    satu per satu secara manual).
+    Two variants per endpoint: (1) only role=administrator (sharp, easy
+    to score); (2) all extra params at once (broad; when one passes,
+    analyze them one by one manually).
     """
     import json as _json
 
@@ -441,17 +444,17 @@ def build_mass_assignment_plan(endpoints):
 
 
 if __name__ == "__main__":
-    # Uji cepat manual: python3 -m wpaudit.enum <root-plugin>
+    # Quick manual test: python3 -m wpaudit.enum <root-plugin>
     import sys
 
     root = sys.argv[1] if len(sys.argv) > 1 else "."
     aksi = enumerate_ajax_actions(root)
     route = enumerate_rest_routes(root)
-    print("aksi AJAX:", len(aksi))
+    print("AJAX actions:", len(aksi))
     for a in aksi:
         print(" ", a)
-    print("route REST:", len(route))
+    print("REST routes:", len(route))
     for r in route:
         print(" ", r)
-    print("rencana matriks:", len(build_rest_matrix_plan(route)))
-    print("rencana AJAX:", len(build_ajax_plan(aksi)))
+    print("matrix plan:", len(build_rest_matrix_plan(route)))
+    print("AJAX plan:", len(build_ajax_plan(aksi)))

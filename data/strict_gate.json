@@ -1,48 +1,48 @@
 {
- "_notes": "Strict submission gate Patchstack sebagai data (bukan kode). Spec #8 (2026-12-06): aturan audit DILONGGARKAN — min_installs 100 adalah minimum Patchstack (bukan preferensi 100K Arief); di bawah 100K hanya catatan info, bukan FAIL. Satu item gate gagal = tidak boleh submit, tanpa pengecualian.",
+ "_notes": "The Patchstack strict submission gate as data (not code). Spec #8 (2026-12-06): audit rules RELAXED — min_installs 100 is the Patchstack minimum (not the 100K+ install preference); below 100K is only an info note, not a FAIL. One failed gate item = must not submit, no exceptions.",
  "checks": [
   {
-   "description": "Temuan terbukti di lab lokal dengan verdict CONFIRMED — bukan static-only dan bukan BLOCKED.",
+   "description": "Finding proven in the local lab with verdict CONFIRMED — not static-only and not BLOCKED.",
    "id": "lab_confirmed",
    "item": "Lab CONFIRMED"
   },
   {
-   "description": "Bukti menunjukkan dampak nyata (bukan teks trivial, bukan PII saja, dan kontrol bersih tidak ikut terpicu).",
+   "description": "Evidence shows real impact (not trivial text, not PII alone, and the clean control is not triggered along with it).",
    "id": "substantive_impact",
-   "item": "Dampak substantif"
+   "item": "Substantive impact"
   },
   {
-   "description": "Skor dasar CVSS v3.1 minimal 6.5 dengan Attack Complexity Low, atau temuan Zero Day yang memenuhi guideline 22.4.",
+   "description": "Minimum CVSS v3.1 base score 6.5 with Attack Complexity Low, or a Zero Day finding meeting guideline 22.4.",
    "id": "cvss_threshold",
-   "item": "CVSS >= 6.5 AC:L atau Zero Day"
+   "item": "CVSS >= 6.5 AC:L or Zero Day"
   },
   {
-   "description": "Role penyerang Unauthenticated, Subscriber, atau Customer; Contributor hanya bila plugin terkonfirmasi mVDP.",
+   "description": "Attacker roles Unauthenticated, Subscriber, or Customer; Contributor only if the plugin is confirmed mVDP.",
    "id": "role_in_scope",
-   "item": "Role dalam scope"
+   "item": "Roles in scope"
   },
   {
-   "description": "Versi stabil terbaru, diupdate dalam 3 tahun terakhir, tersedia publik, dan lebih dari 100 active installs (minimum Patchstack). Preferensi Arief 100K+ hanya info — di bawah 100K tetap bisa lolos gate, fokus severity yang menentukan.",
+   "description": "Latest stable version, updated within the last 3 years, publicly available, and more than 100 active installs (Patchstack minimum). The 100K+ install preference is info only — below 100K can still pass the gate; severity is what decides.",
    "id": "eligibility",
    "item": "Eligibility plugin"
   },
   {
-   "description": "Cek duplikat (Patchstack, WPScan, NVD, GitHub Advisories, changelog) dijalankan di hari yang sama dengan keputusan submit dan tidak menemukan entri dengan kelas + rentang versi yang sama.",
+   "description": "Duplicate check (Patchstack, WPScan, NVD, GitHub Advisories, changelog) run on the same day as the submit decision and found no entry with the same class + version range.",
    "id": "duplicate_check",
    "item": "Duplicate check lolos"
   },
   {
-   "description": "Temuan tidak cocok dengan satu pun pola pada daftar never-submit di file ini.",
+   "description": "Finding does not match any pattern on the never-submit list in this file.",
    "id": "never_submit",
-   "item": "Bukan pola never-submit"
+   "item": "Not a never-submit pattern"
   },
   {
-   "description": "Tidak ada peringatan freshness: versi masih terbaru, tidak ada klaster disclosure kelas yang sama dalam 30 hari terakhir, dan bukan rilis security-fix yang berumur di bawah 7 hari.",
+   "description": "No freshness warning: the version is still the latest, no disclosure cluster of the same class in the last 30 days, and not a security-fix release less than 7 days old.",
    "id": "freshness",
    "item": "Freshness"
   },
   {
-   "description": "Arief sudah melihat draf laporan ini dan menyetujui submission yang persis ini. Tool TIDAK PERNAH submit sendiri.",
+   "description": "The user has seen a draft of this report and approved this exact submission. The tool NEVER submits on its own.",
    "id": "user_approval",
    "item": "Persetujuan user"
   }
@@ -53,7 +53,7 @@
    "keywords": [
     "duplicate email"
    ],
-   "pattern": "Duplicate email bypass yang hanya merekam email korban di entri penyerang sendiri",
+   "pattern": "Duplicate-email bypass that only records the victim's email in the attacker's own entry",
    "rule": "Patchstack Rule 3.9"
   },
   {
@@ -62,7 +62,7 @@
     "contributor",
     "author"
    ],
-   "pattern": "Broken access control yang butuh Contributor atau Author",
+   "pattern": "Broken access control requiring Contributor or Author",
    "rule": "Patchstack Rule 3.7"
   },
   {
@@ -71,7 +71,7 @@
     "manager role",
     "lfi"
    ],
-   "pattern": "Local file inclusion yang butuh role Manager yang ditugaskan admin",
+   "pattern": "Local file inclusion requiring a Manager role assigned by an admin",
    "rule": "Patchstack Rule 3.8"
   },
   {
@@ -80,7 +80,7 @@
     "payment bypass",
     "price tampering"
    ],
-   "pattern": "Payment bypass atau price tampering di luar mVDP",
+   "pattern": "Payment bypass or price tampering outside mVDP",
    "rule": "Strict mode"
   },
   {
@@ -89,7 +89,7 @@
     "pii only",
     "pii-only"
    ],
-   "pattern": "Broken access control terbatas pada PII, attachment, tiket, event, order, atau appointment di luar mVDP",
+   "pattern": "Broken access control limited to PII, attachments, tickets, events, orders, or appointments outside mVDP",
    "rule": "Strict mode"
   },
   {
@@ -97,7 +97,7 @@
    "keywords": [
     "contributor stored xss"
    ],
-   "pattern": "Contributor-level stored XSS di luar mVDP",
+   "pattern": "Contributor-level stored XSS outside mVDP",
    "rule": "Strict mode"
   },
   {
@@ -109,7 +109,7 @@
     "css only",
     "user interaction xss"
    ],
-   "pattern": "XSS yang butuh interaksi pengguna, HTML-only injection, CSS-only injection",
+   "pattern": "XSS requiring user interaction, HTML-only injection, CSS-only injection",
    "rule": "Strict mode"
   },
   {
@@ -117,7 +117,7 @@
    "keywords": [
     "idor pii"
    ],
-   "pattern": "IDOR dengan kebocoran PII saja",
+   "pattern": "IDOR with PII leakage only",
    "rule": "Strict mode"
   },
   {
@@ -125,7 +125,7 @@
    "keywords": [
     "partial path control"
    ],
-   "pattern": "File upload, download, deletion, atau LFI tanpa kontrol penuh atas path DAN ekstensi",
+   "pattern": "File upload, download, deletion, or LFI without full control over path AND extension",
    "rule": "Strict mode"
   },
   {
@@ -134,7 +134,7 @@
     "multi-step csrf",
     "dismiss admin notice"
    ],
-   "pattern": "CSRF multi-step, atau CSRF yang hanya men-dismiss admin notice",
+   "pattern": "Multi-step CSRF, or CSRF that only dismisses an admin notice",
    "rule": "Strict mode"
   },
   {
@@ -142,7 +142,7 @@
    "keywords": [
     "volume dos"
    ],
-   "pattern": "DoS yang bergantung pada volume input pengguna yang berlebihan",
+   "pattern": "DoS relying on excessive user input volume",
    "rule": "Strict mode"
   },
   {
@@ -150,7 +150,7 @@
    "keywords": [
     "race condition"
    ],
-   "pattern": "Race condition di bawah CVSS 7.1",
+   "pattern": "Race condition below CVSS 7.1",
    "rule": "Strict mode"
   },
   {
@@ -158,7 +158,7 @@
    "keywords": [
     "registration below contributor"
    ],
-   "pattern": "Arbitrary user registration yang hanya menghasilkan role di bawah Contributor",
+   "pattern": "Arbitrary user registration that only produces a role below Contributor",
    "rule": "Strict mode"
   },
   {
@@ -166,7 +166,7 @@
    "keywords": [
     "attack complexity high"
    ],
-   "pattern": "Temuan dengan attack complexity High, atau CVSS 5.3, 5.4, atau 6.3 pada pola yang sudah ditolak",
+   "pattern": "Findings with Attack Complexity High, or CVSS 5.3, 5.4, or 6.3 on a previously rejected pattern",
    "rule": "Strict mode"
   },
   {
@@ -175,7 +175,7 @@
     "unguessable token",
     "long random hash"
    ],
-   "pattern": "Temuan yang bergantung pada hash random panjang, GUID, atau token aman yang tidak bisa diperoleh/diprediksi role target",
+   "pattern": "Finding that depends on a long random hash, GUID, or secure token that the target role cannot obtain/predict",
    "rule": "Strict mode"
   },
   {
@@ -184,7 +184,7 @@
     "expected functionality",
     "documented feature"
    ],
-   "pattern": "Temuan yang merupakan konfigurasi atau expected functionality, termasuk fitur yang didokumentasikan vendor",
+   "pattern": "Finding that is a configuration or expected functionality, including vendor-documented features",
    "rule": "Strict mode"
   },
   {
@@ -193,8 +193,8 @@
     "csv injection",
     "formula injection"
    ],
-   "pattern": "CSV injection (formula injection lewat file export)",
-   "rule": "Patchstack menolak kelas ini"
+   "pattern": "CSV injection (formula injection via file export)",
+   "rule": "Patchstack rejects this class"
   },
   {
    "id": "NS-18",
@@ -202,7 +202,7 @@
     "open redirect"
    ],
    "pattern": "Open redirect",
-   "rule": "Patchstack menolak kelas ini"
+   "rule": "Patchstack rejects this class"
   },
   {
    "id": "NS-19",
@@ -210,7 +210,7 @@
     "full path disclosure"
    ],
    "pattern": "Full path disclosure",
-   "rule": "Patchstack menolak kelas ini"
+   "rule": "Patchstack rejects this class"
   },
   {
    "id": "NS-20",
@@ -218,14 +218,14 @@
     "captcha bypass"
    ],
    "pattern": "CAPTCHA bypass",
-   "rule": "Patchstack menolak kelas ini"
+   "rule": "Patchstack rejects this class"
   },
   {
    "id": "NS-21",
    "keywords": [
     "blind ssrf"
    ],
-   "pattern": "Blind SSRF tanpa dampak konkret",
+   "pattern": "Blind SSRF without concrete impact",
    "rule": "Strict mode"
   },
   {
@@ -234,8 +234,8 @@
     "requires admin",
     "admin only"
    ],
-   "pattern": "Temuan yang butuh role Admin (tidak ada penyerang low-priv)",
-   "rule": "Strict mode — role di luar scope"
+   "pattern": "Finding that needs the Admin role (no low-priv attacker)",
+   "rule": "Strict mode — role out of scope"
   },
   {
    "id": "NS-23",
@@ -243,17 +243,17 @@
     "private post disclosure",
     "private-post disclosure"
    ],
-   "pattern": "Private-post / draft-post disclosure di luar mVDP",
-   "rule": "Patchstack tidak memproses kelas ini di luar mVDP"
+   "pattern": "Private-post / draft-post disclosure outside mVDP",
+   "rule": "Patchstack does not process this class outside mVDP"
   }
  ],
  "rejected_cvss_patterns": [
-  "5.3 unauth satu dampak Low",
-  "5.4 subscriber dua dampak Low",
-  "6.3 subscriber tiga dampak Low"
+  "5.3 unauth one Low impact",
+  "5.4 subscriber two Low impacts",
+  "6.3 subscriber three Low impacts"
  ],
  "roles_in_scope": {
-  "_notes": "Contributor hanya dalam scope bila plugin terkonfirmasi anggota mVDP (cek ps.mvdp). Author/Editor/Admin tidak pernah dalam scope.",
+  "_notes": "Contributor is only in scope if the plugin is confirmed an mVDP member (check ps.mvdp). Author/Editor/Admin are never in scope.",
   "mvdp_extra": [
    "contributor"
   ],

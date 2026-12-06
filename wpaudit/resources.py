@@ -1,7 +1,7 @@
-"""resources.py — resource guard for the phone (spec #10).
+"""resources.py — resource guard for the low-memory machine (spec #10).
 
-The phone (Arief's lab) has about 3.5 GB RAM. A mass-probe run that
-eats all RAM or fills the disk kills Termux mid-audit, so the runner
+The low-memory machine (the user's lab) has about 3.5 GB RAM. A mass-probe run that
+eats all RAM or fills the disk kills the lab mid-audit, so the runner
 checks free RAM/disk before starting and pauses (after a checkpoint)
 when resources run low.
 
@@ -13,9 +13,9 @@ Python 3.8+ stdlib only.
 import os
 import shutil
 
-# The phone has ~3.5 GB RAM — record the constraint here so every
+# The low-memory machine has ~3.5 GB RAM — record the constraint here so every
 # caller sizes its batches against the same number.
-PHONE_RAM_MB = 3584
+LOW_RAM_MB = 3584
 
 # Defaults: pause when less than 512 MB RAM or 200 MB disk is free.
 DEFAULT_MIN_FREE_RAM_MB = 512
@@ -68,7 +68,7 @@ def check_resources(min_free_ram_mb=DEFAULT_MIN_FREE_RAM_MB,
         "free_disk_mb": (None if free_disk is None else round(free_disk, 1)),
         "min_free_ram_mb": min_free_ram_mb,
         "min_free_disk_mb": min_free_disk_mb,
-        "phone_ram_mb": PHONE_RAM_MB,
+        "low_ram_mb": LOW_RAM_MB,
         "ram_ok": ram_ok,
         "disk_ok": disk_ok,
         "path": path,
@@ -101,7 +101,7 @@ def guard_or_pause(min_free_ram_mb=DEFAULT_MIN_FREE_RAM_MB,
 
 if __name__ == "__main__":
     ok, report = check_resources()
-    print("phone RAM limit: %d MB" % PHONE_RAM_MB)
+    print("low-RAM limit: %d MB" % LOW_RAM_MB)
     print("ok=%s free_ram=%s MB free_disk=%s MB note=%r"
           % (ok, report["free_ram_mb"], report["free_disk_mb"],
              report["note"]))

@@ -4,7 +4,7 @@ Runs THOUSANDS of probes against the lab with:
 - streaming input: the plan may be a list OR a generator (e.g.
   mutations.generate_stream) — probes are pulled one at a time and
   only a bounded number is ever in flight, so the run never loads
-  everything into memory (phone: ~3.5 GB RAM);
+  everything into memory (low-resource machine: ~3.5 GB RAM);
 - progress callback with probe i/N + ETA (elapsed/rate based);
 - checkpoint every N probes (default 100);
 - per-probe timeout (default 10 s; a hanging probe never stalls

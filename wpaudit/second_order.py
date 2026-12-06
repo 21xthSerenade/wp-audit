@@ -1,36 +1,36 @@
-"""Pelacak second-order: petakan write sink -> read sink per nama key.
+"""Second-order tracker: map write sink -> read sink per key name.
 
-Gagasan: serangan second-order terjadi bila nilai yang ditulis peran rendah
-di satu tempat dibaca/dieksekusi mentah di tempat lain (konteks berbeda).
-Modul ini memetakan kedua ujungnya dari kode, lalu merangkai CHAIN bila
-write dan read memakai NAMA KEY/META YANG SAMA.
+Idea: a second-order attack happens when a value written by a low-privilege
+role in one place is read/executed raw somewhere else (a different context).
+This module maps both ends from the code, then builds a CHAIN when the
+write and read use the SAME KEY/META NAME.
 
-Write sink (nilai masuk):
+Write sink (value in):
     update_user_meta / add_user_meta, update_option / add_option,
     update_post_meta / add_post_meta, set_transient / set_site_transient.
-Read/execution sink (nilai dipakai):
-    render layar admin (echo/print get_user_meta/get_option/get_post_meta),
-    wp_mail (nilai masuk template email), export (fputcsv / respons REST),
-    do_shortcode pada nilai tersimpan.
+Read/execution sink (value used):
+    admin screen render (echo/print get_user_meta/get_option/get_post_meta),
+    wp_mail (value enters an email template), export (fputcsv / REST response),
+    do_shortcode on a stored value.
 
-Preseden: All in One SEO display_name -> breadcrumb label; Duplicate Post
-check-changes diff (canary PRIVATE-CANARY-789 bocor setelah post jadi privat).
+Precedent: All in One SEO display_name -> breadcrumb label; Duplicate Post
+check-changes diff (canary PRIVATE-CANARY-789 leaked after the post went private).
 
-Semua fungsi MURNI (baca file lokal saja, tanpa jaringan/lab). Chain yang
-ditemukan berstatus KANDIDAT: nama key yang sama belum tentu aliran data yang
-sama (false positive mungkin) \u2014 buktikan di lab dengan canary dari
-data/canaries.json kelas second-order sebelum dijadikan temuan.
+All functions are PURE (read local files only, no network/lab). A chain that
+is found has CANDIDATE status: the same key name is not necessarily the same
+data flow (false positives possible) — prove it in the lab with a canary from
+the second-order class in data/canaries.json before making it a finding.
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia.
+Python 3.8+ stdlib only. Comments in English.
 """
 
 import json
 import os
 import re
 
-# --- Write sink: (nama fungsi, posisi argumen key, kind) ---
-# update_user_meta(user_id, key, value): key = argumen ke-2.
-# update_option(key, value) / set_transient(key, value): key = argumen ke-1.
+# --- Write sink: (function name, key argument position, kind) ---
+# update_user_meta(user_id, key, value): key = 2nd argument.
+# update_option(key, value) / set_transient(key, value): key = 1st argument.
 _WRITE_FUNCS = (
     ("update_user_meta", 2, "user-meta"),
     ("add_user_meta", 2, "user-meta"),
@@ -43,7 +43,7 @@ _WRITE_FUNCS = (
     ("set_site_transient", 1, "transient"),
 )
 
-# --- Read sink: (nama fungsi, posisi argumen key, kind dasar) ---
+# --- Read sink: (function name, key argument position, base kind) ---
 _READ_FUNCS = (
     ("get_user_meta", 2, "user-meta"),
     ("get_option", 1, "option"),
@@ -60,15 +60,15 @@ _FPUTCSV_RE = re.compile(r"\bfputcsv\s*\(")
 _DO_SHORTCODE_RE = re.compile(r"\bdo_shortcode\s*\(")
 _RETURN_RE = re.compile(r"^\s*return\b")
 
-# Pola ambil argumen string harfiah ke-N dari pemanggilan fungsi.
-# Contoh: update_user_meta( $id, 'my_key', $v ) -> key 'my_key'.
-# Key yang bukan string harfiah (variabel/konstanta) dicatat sebagai None
-# dan TIDAK dipakai untuk merangkai chain (tidak bisa dicocokkan aman).
+# Pattern for taking the Nth literal-string argument from a function call.
+# Example: update_user_meta( $id, 'my_key', $v ) -> key 'my_key'.
+# Keys that are not literal strings (variables/constants) are recorded as None
+# and are NOT used to build chains (they cannot be matched safely).
 _KEY_ARG_RE = re.compile(r"""['"]([^'"]+)['"]""")
 
 
 def _php_files(root_dir):
-    """Kumpulkan semua file .php di bawah root_dir, terurut (deterministik)."""
+    """Collect all .php files under root_dir, sorted (deterministic)."""
     hasil = []
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = sorted(d for d in dirnames
@@ -84,13 +84,13 @@ def _relpath(root_dir, path):
 
 
 def _extract_key(call_text, arg_pos):
-    """Ambil key string harfiah pada posisi argumen ke-arg_pos (1-based).
+    """Take the literal-string key at argument position arg_pos (1-based).
 
-    call_text = isi kurung pemanggilan fungsi (tanpa kurung luar).
-    Argumen dipisah koma secara sederhana (tidak menangani koma di dalam
-    string/array bersarang \u2014 keterbatasan yang didokumentasikan; pola
-    sederhana seperti update_option('key', $v) terbaca benar).
-    Return nama key (str) atau None bila key bukan string harfiah.
+    call_text = the contents of the function call's parentheses (without the
+    outer parentheses). Arguments are split on commas naively (commas inside
+    nested strings/arrays are not handled — a documented limitation; simple
+    patterns like update_option('key', $v) read correctly).
+    Return the key name (str) or None when the key is not a literal string.
     """
     parts = call_text.split(",")
     if len(parts) < arg_pos:
@@ -100,11 +100,11 @@ def _extract_key(call_text, arg_pos):
 
 
 def _call_args(line, func_name, start):
-    """Ambil isi kurung pemanggilan fungsi mulai dari posisi `start`.
+    """Take the contents of a function call's parentheses from position `start`.
 
-    Menangani kurung bersarang sederhana. Return isi kurung (str) atau ""
-    bila kurung tidak berimbang dalam baris ini (pemanggilan multi-baris
-    tidak didukung \u2014 dicatat sebagai keterbatasan).
+    Handles simple nested parentheses. Return the parenthesis contents (str)
+    or "" when the parentheses are unbalanced in this line (multi-line calls
+    are not supported — recorded as a limitation).
     """
     i = line.find("(", start)
     if i < 0:
@@ -121,28 +121,28 @@ def _call_args(line, func_name, start):
 
 
 def map_write_read_sinks(root_dir):
-    """Petakan write sink, read sink, dan chain second-order di kode plugin.
+    """Map write sinks, read sinks, and second-order chains in plugin code.
 
-    Membaca semua file .php di bawah ``root_dir`` baris demi baris.
+    Reads all .php files under ``root_dir`` line by line.
 
     Returns: dict
         {"writes": [{sink, kind, key, file, line}],
          "reads":  [{sink, kind, key, file, line}],
          "chains": [{write, read, reason}]}
-    - "sink": nama fungsi (mis. "update_user_meta", "get_option").
-    - "kind": jenis penyimpanan ("user-meta"/"option"/"post-meta"/
-      "transient"/"site-option") untuk write; untuk read ditambah konteks
-      eksekusi ("admin-render", "email", "export", "shortcode",
-      "rest-response", atau "read" bila konteks tidak dikenali).
-    - "key": nama key/meta string harfiah, atau None bila dari variabel.
-    - "chains": pasangan write+read dengan key SAMA (dan key bukan None),
-      beserta "reason" (penjelasan Bahasa Indonesia kenapa pasangan ini
-      layak dites di lab).
+    - "sink": function name (e.g. "update_user_meta", "get_option").
+    - "kind": storage type ("user-meta"/"option"/"post-meta"/
+      "transient"/"site-option") for writes; for reads the execution
+      context is added ("admin-render", "email", "export", "shortcode",
+      "rest-response", or "read" when the context is unrecognised).
+    - "key": literal-string key/meta name, or None when from a variable.
+    - "chains": write+read pairs with the SAME key (and a non-None key),
+      with a "reason" (an explanation in English of why this pair is
+      worth testing in the lab).
 
-    Keterbatasan (jujur): pencocokan berbasis NAMA KEY saja \u2014 dua key
-    bernama sama di konteks berbeda bisa membentuk chain palsu (false
-    positive), dan aliran lewat variabel/konstanta tidak tertangkap (false
-    negative). Chain = hipotesis, bukan temuan.
+    Limitations (honest): matching is by KEY NAME only — two keys
+    with the same name in different contexts can form a fake chain (false
+    positive), and flows through variables/constants are not caught (false
+    negative). A chain is a hypothesis, not a finding.
     """
     writes = []
     reads = []
@@ -168,7 +168,7 @@ def map_write_read_sinks(root_dir):
                 if idx < 0:
                     continue
                 args = _call_args(line, func, idx)
-                # Tentukan konteks eksekusi dari baris yang sama.
+                # Decide the execution context from the same line.
                 if _ECHO_RE.search(line):
                     konteks = "admin-render"
                 elif _WP_MAIL_RE.search(line):
@@ -199,11 +199,11 @@ def map_write_read_sinks(root_dir):
                     "write": w,
                     "read": r,
                     "reason": (
-                        "Key '%s' ditulis lewat %s (%s:%d) lalu dibaca lewat "
-                        "%s (%s:%d, konteks %s). Bila nilai yang ditulis peran "
-                        "rendah dirender/dieksekusi mentah di jalur baca ini, "
-                        "ini second-order. Buktikan di lab dengan canary "
-                        "(data/canaries.json kelas second-order)."
+                        "Key '%s' written via %s (%s:%d) then read via "
+                        "%s (%s:%d, context %s). If the value written by a low-privilege "
+                        "role is rendered/executed raw on this read path, "
+                        "this is second-order. Prove it in the lab with a canary "
+                        "(data/canaries.json second-order class)."
                         % (w["key"], w["sink"], w["file"], w["line"],
                            r["sink"], r["file"], r["line"], r["kind"])
                     ),
@@ -212,14 +212,14 @@ def map_write_read_sinks(root_dir):
 
 
 def run_second_order(audit_dir, root_dir):
-    """Jalankan pemetaan second-order dan tulis second_order.json.
+    """Run the second-order mapping and write second_order.json.
 
-    Argumen:
-        audit_dir: direktori audit (tempat second_order.json ditulis).
-        root_dir: root kode plugin/tema yang dipetakan.
+    Arguments:
+        audit_dir: audit directory (where second_order.json is written).
+        root_dir: root of the plugin/theme code being mapped.
 
-    Returns: dict hasil map_write_read_sinks() (sama dengan isi file).
-    File ditulis ke <audit_dir>/second_order.json (dibuat bila belum ada).
+    Returns: the map_write_read_sinks() result dict (same as the file contents).
+    The file is written to <audit_dir>/second_order.json (created when missing).
     """
     hasil = map_write_read_sinks(root_dir)
     os.makedirs(audit_dir, exist_ok=True)
@@ -231,7 +231,7 @@ def run_second_order(audit_dir, root_dir):
 
 
 if __name__ == "__main__":
-    # Uji cepat manual: python3 -m wpaudit.second_order <root-plugin> [audit-dir]
+    # Quick manual test: python3 -m wpaudit.second_order <root-plugin> [audit-dir]
     import sys
 
     root = sys.argv[1] if len(sys.argv) > 1 else "."
@@ -244,4 +244,4 @@ if __name__ == "__main__":
               "| key:", c["write"]["key"])
     if len(sys.argv) > 2:
         run_second_order(sys.argv[2], root)
-        print("ditulis:", os.path.join(sys.argv[2], "second_order.json"))
+        print("written:", os.path.join(sys.argv[2], "second_order.json"))

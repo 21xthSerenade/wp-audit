@@ -1,10 +1,10 @@
 {
-  "_notes": "Pustaka payload/canary lab-aman wp-audit (LAB-ONLY, dummy data). Tiap entri: kelas serangan, canary_prefix (awalan marker yang dicari di respons/jalur baca), dan payloads (string uji). Semua payload memakai canary pola WP-AUDIT-CANARY-XXXX supaya bukti kebocoran/eksekusi bisa dikenali tanpa keraguan — preseden pola PRIVATE-CANARY-789 dari audit Duplicate Post W1. Payload BUKAN destruktif: tidak ada DROP/DELETE/UPDATE, tidak ada penghapusan file, tidak ada eksekusi perintah; string formula CSV dan tag <script> hanya DITULIS/DISIMPAN sebagai data lab dan dibuktikan tertulis mentah di jalur baca — tidak pernah dieksekusi oleh tool ini sendiri. SSRF hanya mengarah ke listener lab-lokal (wpaudit/collaborator.py) atau port tertutup localhost; jangan arahkan ke metadata cloud sungguhan. Pakai canary yang UNIK per audit (tambah suffix) supaya tidak tertukar antar temuan.",
+  "_notes": "The wp-audit lab-safe payload/canary library (LAB-ONLY, dummy data). Each entry: attack class, canary_prefix (the marker prefix searched for in responses/read paths), and payloads (test strings). All payloads use canaries matching WP-AUDIT-CANARY-XXXX so leak/execution evidence is recognizable without doubt — precedent: the PRIVATE-CANARY-789 pattern from the Duplicate Post W1 audit. Payloads are NOT destructive: no DROP/DELETE/UPDATE, no file deletion, no command execution; CSV formula strings and <script> tags are only WRITTEN/STORED as lab data and proven written raw on the read path — never executed by this tool itself. SSRF only points to the local lab listener (wpaudit/collaborator.py) or closed localhost ports; never point it at real cloud metadata. Use a UNIQUE canary per audit (add a suffix) so findings do not get mixed up.",
   "canaries": [
     {
       "canary_prefix": "WP-AUDIT-CANARY-XSS",
       "class": "stored-xss",
-      "note": "Bukti: payload muncul MENTAH (tidak ter-escape) di HTML halaman korban. Simpan lewat field peran rendah (display_name, judul, komentar, meta), baca di jalur render-nya.",
+      "note": "Evidence: the payload appears RAW (unescaped) in the victim page's HTML. Store it via a low-role field (display_name, title, comment, meta), then read it on its render path.",
       "payloads": [
         "<script>alert('WP-AUDIT-CANARY-XSS')</script>",
         "<img src=x onerror=alert('WP-AUDIT-CANARY-XSS')>",
@@ -15,7 +15,7 @@
     {
       "canary_prefix": "WP-AUDIT-CANARY-SQLI",
       "class": "sqli",
-      "note": "Bukti: error SQL di respons, perbedaan boolean (true/false), atau jeda ~1 detik (SLEEP(1) saja, lab-only). Tanpa DROP/DELETE/UPDATE — hanya baca/perbandingan.",
+      "note": "Evidence: a SQL error in the response, a boolean difference (true/false), or a ~1 second delay (SLEEP(1) only, lab-only). No DROP/DELETE/UPDATE — read/compare only.",
       "payloads": [
         "' AND 'WP-AUDIT-CANARY-SQLI'='WP-AUDIT-CANARY-SQLI",
         "1' OR '1'='1' -- WP-AUDIT-CANARY-SQLI",
@@ -26,7 +26,7 @@
     {
       "canary_prefix": "WP-AUDIT-CANARY-SSRF",
       "class": "ssrf",
-      "note": "Bukti: HIT di listener collaborator lab-lokal berisi path WP-AUDIT-CANARY-SSRF ({collaborator_url} diisi engine dari wpaudit/collaborator.py). Port 9 tertutup dan 127.0.0.1:8080 adalah lab sendiri — tidak ada target eksternal. Jangan arahkan ke metadata cloud sungguhan.",
+      "note": "Evidence: a HIT on the local lab collaborator listener containing the WP-AUDIT-CANARY-SSRF path ({collaborator_url} is filled by the engine from wpaudit/collaborator.py). Port 9 is closed and 127.0.0.1:8080 is the lab itself — no external target. Do not point it at real cloud metadata.",
       "payloads": [
         "{collaborator_url}/WP-AUDIT-CANARY-SSRF",
         "http://127.0.0.1:9/WP-AUDIT-CANARY-SSRF",
@@ -37,7 +37,7 @@
     {
       "canary_prefix": "WP-AUDIT-CANARY-SECOND-ORDER",
       "class": "second-order",
-      "note": "Bukti: canary yang DISIMPAN lewat write sink muncul mentah di jalur BACA lain (diff/preview, breadcrumb, email, export, admin list). Preseden: PRIVATE-CANARY-789 (Duplicate Post W1) dan display_name berisi shortcode (All in One SEO). Chain kandidat dari wpaudit/second_order.py.",
+      "note": "Evidence: a canary STORED via a write sink appears raw on another READ path (diff/preview, breadcrumb, email, export, admin list). Precedent: PRIVATE-CANARY-789 (Duplicate Post W1) and display_name containing a shortcode (All in One SEO). Candidate chains from wpaudit/second_order.py.",
       "payloads": [
         "WP-AUDIT-CANARY-SECOND-ORDER",
         "WP-AUDIT-CANARY-SECOND-ORDER<script>alert(document.domain)</script>",
@@ -48,7 +48,7 @@
     {
       "canary_prefix": "WP-AUDIT-CANARY-CSV",
       "class": "csv-injection",
-      "note": "Bukti: sel CSV hasil export berisi formula mentah (tanpa tab/apostrof di depan). String formula HANYA ditulis sebagai data lab — tidak pernah dieksekusi oleh tool; eksekusi hanya terjadi bila korban membuka CSV di spreadsheet, jadi bukti cukup sampai 'tertulis mentah di sel'.",
+      "note": "Evidence: the exported CSV cell contains a raw formula (no leading tab/apostrophe). Formula strings are ONLY written as lab data — never executed by the tool; execution only happens if a victim opens the CSV in a spreadsheet, so evidence up to 'written raw in the cell' is enough.",
       "payloads": [
         "=WP-AUDIT-CANARY-CSV",
         "=2+5+cmd|' /C calc|'!A0 WP-AUDIT-CANARY-CSV",
@@ -59,7 +59,7 @@
     {
       "canary_prefix": "WP-AUDIT-CANARY-UPLOAD",
       "class": "file-upload",
-      "note": "Nama file / isi marker untuk uji upload: ekstensi ganda (.php.jpg), SVG berisi event handler (hanya string, dibuktikan tampil mentah saat dibuka), entri ZIP berisi traversal ../, dan file .phar (diuji apakah path-nya mencapai fungsi filesystem). Tanpa file executable sungguhan — marker saja.",
+      "note": "File / marker content for upload tests: double extension (.php.jpg), SVG containing an event handler (string only, proven by rendering raw when opened), a ZIP entry containing ../ traversal, and a .phar file (tested for whether its path reaches a filesystem function). No real executable files — markers only.",
       "payloads": [
         "WP-AUDIT-CANARY-UPLOAD.php.jpg",
         "WP-AUDIT-CANARY-UPLOAD.svg",

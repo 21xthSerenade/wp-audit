@@ -17,18 +17,16 @@ moves on to the next tool.
 ./scripts/install-tools.sh --help
 ```
 
-### Termux vs VM (Debian/Ubuntu/Kali)
+### Linux distributions (Debian / Ubuntu / Kali)
 
 | Environment | Install method |
 |---|---|
-| Termux (Android) | `pkg install` where available; `gem install wpscan` (ruby); `go install` where go exists; binaries from GitHub releases; `git clone` (nikto, dirsearch, whatweb, seclists); `pip install` where needed |
-| Debian / Ubuntu / Kali | `apt-get install` (a single `apt-get update`); fallback to `gem`/`go`/`pip`/binary release/`git clone` as above |
+| Debian / Ubuntu / Kali | `apt-get install` (a single `apt-get update`); fallback to `gem`/`go`/`pip`/binary release/`git clone` as needed |
 | Others | Generic methods only: `go` / `pip` / `git clone` / binary release |
 
-The script detects the environment from `uname -o` (= Android) / `$PREFIX`
-(containing `com.termux`) / `/etc/os-release`. Downloaded binaries go to
-`$PREFIX/bin` (Termux) or `/usr/local/bin` (regular systems, needs
-root/sudo if not writable). Repos from `git clone` go to
+The script detects the environment from `/etc/os-release`.
+Downloaded binaries go to `/usr/local/bin` (needs root/sudo if not
+writable). Repos from `git clone` go to
 `~/.local/share/wp-audit-tools/`.
 
 ### Tool list (36)
@@ -81,13 +79,13 @@ a tool, update `data/tools.json` AND the list in `install-tools.sh`.
 
 All tools here are **for your own local WordPress lab only**
 (`127.0.0.1` / `localhost`, dummy data). Do not point them at live sites,
-do not use real credentials, and do not install tools that phone home to
+do not use real credentials, and do not install tools that call home to
 a server with real credentials. This script does not install tools of
 that kind.
 
 Specifically **hashcat / john / hydra (LAB-ONLY)**: only for the password
 hashes of your own dummy lab users (`wp_users.user_pass`) and
-brute-forcing the local lab `wp-login.php`. Without a GPU on a phone/VM,
+brute-forcing the local lab `wp-login.php`. Without a GPU,
 hashcat runs CPU-only (slow) — use a small wordlist.
 
 **gau & waybackurls (HackerOne-mode only)**: both call public APIs
@@ -98,31 +96,30 @@ either of them in the lab.
 
 ### Not yet verified
 
-Real installation has **not been tested on Termux/Kali** yet — only
-`--check` and `--dry-run` on an Ubuntu VM. Methods still estimated (see
+Real installation has **not been tested on Kali** yet — only
+`--check` and `--dry-run` on Ubuntu. Methods still estimated (see
 the `notes` field in `data/tools.json`): the `nuclei` / `dirsearch` /
-`wafw00f` / `gobuster` packages on Termux (fallback: binary release /
-`git clone` / `pip`), `whatweb` on Termux (fallback: `git clone` +
+`wafw00f` / `gobuster` packages (fallback: binary release /
+`git clone` / `pip`), `whatweb` (fallback: `git clone` +
 ruby), `seclists` via `apt` on Debian (fallback: `git clone`),
 `hakrawler` / `gau` / `waybackurls`, which are only available via
 `go install` (go required), `cmsmap` via `git clone` + `pip install .`
-(not on PyPI/apt), `xsstrike --version`, `semgrep` via pip on Termux
-(manylinux wheels can fail on Bionic — use proot Ubuntu if it fails),
+(not on PyPI/apt), `xsstrike --version`, `semgrep` via pip,
 and `phpstan`/`psalm` via the latest release `.phar` (needs a php
-runtime; `php-cli` on Debian, `php` on Termux). Arief needs to run
-`./scripts/install-tools.sh --dry-run` on the phone first, then do a
+runtime; `php-cli` on Debian). Run
+`./scripts/install-tools.sh --dry-run` on the target machine first, then do a
 real install and report what fails.
 
 ### Skipped per environment
 
 No tool on the list is skipped entirely — all of them have an install
-path outside the Kali repo (apt/pkg, `go install`, pip, GitHub binary
+path outside the Kali repo (apt, `go install`, pip, GitHub binary
 release, or `git clone`); this script **never** adds the Kali repo to
 Ubuntu. What this script does not install:
 
 - **exploitdb** — needed by cmsmap for full CVE lookup. The apt
   `exploitdb` package is practically only available on Kali; on
-  Ubuntu/Termux cmsmap still runs without exploitdb, just without CVE
+  Ubuntu cmsmap still runs without exploitdb, just without CVE
   lookup. (If needed: `git clone https://github.com/offensive-security/exploitdb`
   then set `edbtype = GIT` in `cmsmap.conf`.)
 - **Kali-only tools with no other path** — none on this list; if one

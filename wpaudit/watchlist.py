@@ -1,21 +1,21 @@
 """wp-audit — weak-candidate watchlist (spec update #8).
 
-Tandai kandidat lemah gaya W1–W5 (temuan statis yang belum bisa
-dibuktikan, sinyal lemah, hipotesis yang guard-nya belum runtuh)
-supaya diuji ulang saat versi baru rilis. State tinggal di
-`hunt/watchlist.json` (ikut ter-backup oleh `wp-audit backup`).
+Flag weak W1–W5 style candidates (static findings that cannot be
+proven yet, weak signals, hypotheses whose guards have not fallen)
+for re-testing when a new version is released. State lives in
+`hunt/watchlist.json` (backed up by `wp-audit backup` too).
 
-Perintah:
-  wp-audit watchlist add <slug> [catatan]   — tandai kandidat
-  wp-audit watchlist list                    — tampilkan semua
-  wp-audit watchlist remove <slug>          — hapus dari watchlist
-  wp-audit watchlist check                  — cek versi terbaru tiap
-                                              entri; bila ada versi
-                                              baru, tandai RE-TEST.
+Commands:
+  wp-audit watchlist add <slug> [note]   — flag a candidate
+  wp-audit watchlist list                — show all
+  wp-audit watchlist remove <slug>       — remove from the watchlist
+  wp-audit watchlist check               — check the newest version of
+                                           each entry; when a new
+                                           version exists, flag RE-TEST.
 
-Entri: {slug, kind, note, version (saat ditandai), added (tanggal),
-last_checked, latest_version}. `check` memakai fetch_plugin /
-fetch_theme (baca publik saja, tanpa lab).
+Entry: {slug, kind, note, version (when flagged), added (date),
+last_checked, latest_version}. `check` uses fetch_plugin /
+fetch_theme (public reads only, no lab).
 """
 
 import json
@@ -39,7 +39,7 @@ def _path(hunt_dir):
 
 
 def load_watchlist(hunt_dir="hunt"):
-    """Baca watchlist (list kosong bila belum ada / rusak)."""
+    """Read the watchlist (empty list when missing / broken)."""
     try:
         with open(_path(hunt_dir), "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -53,7 +53,7 @@ def load_watchlist(hunt_dir="hunt"):
 
 
 def save_watchlist(entries, hunt_dir="hunt"):
-    """Tulis watchlist secara atomik (.tmp + os.replace)."""
+    """Write the watchlist atomically (.tmp + os.replace)."""
     os.makedirs(hunt_dir, exist_ok=True)
     path = _path(hunt_dir)
     tmp = path + ".tmp"
@@ -65,7 +65,7 @@ def save_watchlist(entries, hunt_dir="hunt"):
 
 
 def _current_version(slug, kind="plugin"):
-    """Versi terbaru wordpress.org (None bila fetch gagal)."""
+    """Newest wordpress.org version (None when the fetch fails)."""
     if _fetch_mod is None:
         return None
     try:
@@ -79,7 +79,7 @@ def _current_version(slug, kind="plugin"):
 
 
 def cmd_watchlist(args):
-    """Handler CLI `wp-audit watchlist` (return exit code)."""
+    """CLI handler for `wp-audit watchlist` (returns an exit code)."""
     sub = getattr(args, "subcommand", None)
     hunt_dir = getattr(args, "hunt_dir", None) or "hunt"
     if sub == "add":
@@ -95,12 +95,12 @@ def cmd_watchlist(args):
 
 def _add(slug, note, kind, hunt_dir):
     if not slug:
-        print("watchlist add: butuh slug. Contoh: wp-audit watchlist add "
-              "<slug> \"W1: maybe_unserialize di class-member-directory.php\"")
+        print("watchlist add: needs a slug. Example: wp-audit watchlist add "
+              "<slug> \"W1: maybe_unserialize in class-member-directory.php\"")
         return 2
     entries = load_watchlist(hunt_dir)
     if any(e.get("slug") == slug for e in entries):
-        print("watchlist: `%s` sudah ada di watchlist." % slug)
+        print("watchlist: `%s` is already in the watchlist." % slug)
         return 1
     version = _current_version(slug, kind)
     entries.append({
@@ -109,35 +109,35 @@ def _add(slug, note, kind, hunt_dir):
         "last_checked": _today_str(), "latest_version": version,
     })
     save_watchlist(entries, hunt_dir)
-    print("watchlist: `%s` ditandai (versi saat ini: %s). Re-test saat "
-          "versi baru rilis (`wp-audit watchlist check`)."
+    print("watchlist: `%s` flagged (current version: %s). Re-test "
+          "when a new version is released (`wp-audit watchlist check`)."
           % (slug, version or "?"))
     return 0
 
 
 def _remove(slug, hunt_dir):
     if not slug:
-        print("watchlist remove: butuh slug.")
+        print("watchlist remove: needs a slug.")
         return 2
     entries = load_watchlist(hunt_dir)
     kept = [e for e in entries if e.get("slug") != slug]
     if len(kept) == len(entries):
-        print("watchlist: `%s` tidak ada di watchlist." % slug)
+        print("watchlist: `%s` is not in the watchlist." % slug)
         return 1
     save_watchlist(kept, hunt_dir)
-    print("watchlist: `%s` dihapus." % slug)
+    print("watchlist: `%s` removed." % slug)
     return 0
 
 
 def _list(hunt_dir):
     entries = load_watchlist(hunt_dir)
     if not entries:
-        print("watchlist kosong. Tambah dengan: wp-audit watchlist add "
-              "<slug> \"catatan W1...\"")
+        print("watchlist is empty. Add with: wp-audit watchlist add "
+              "<slug> \"W1 note...\"")
         return 0
-    print("watchlist (%d entri):" % len(entries))
+    print("watchlist (%d entries):" % len(entries))
     for e in entries:
-        print("  %-28s v%-10s ditandai %s%s"
+        print("  %-28s v%-10s flagged %s%s"
               % (e.get("slug") or "?",
                  e.get("version") or "?",
                  e.get("added") or "?",
@@ -148,7 +148,7 @@ def _list(hunt_dir):
 def _check(hunt_dir):
     entries = load_watchlist(hunt_dir)
     if not entries:
-        print("watchlist kosong — tidak ada yang dicek.")
+        print("watchlist is empty — nothing to check.")
         return 0
     retest = []
     for e in entries:
@@ -163,15 +163,15 @@ def _check(hunt_dir):
             e["version"] = latest
     save_watchlist(entries, hunt_dir)
     if not retest:
-        print("watchlist check: tidak ada versi baru (%d entri dicek)."
+        print("watchlist check: no new version (%d entries checked)."
               % len(entries))
         return 0
-    print("watchlist check: %d entri punya versi baru — RE-TEST:"
+    print("watchlist check: %d entries have a new version — RE-TEST:"
           % len(retest))
     for e, old, latest in retest:
         print("  RE-TEST `%s`: %s -> %s%s"
               % (e.get("slug"), old, latest,
                  (" — " + e["note"]) if e.get("note") else ""))
-        e["version"] = latest  # baseline baru setelah re-test dicatat
+        e["version"] = latest  # new baseline once the re-test is recorded
     save_watchlist(entries, hunt_dir)
     return 0

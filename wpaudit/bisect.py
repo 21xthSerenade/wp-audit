@@ -4,7 +4,7 @@ Finds the version where a static finding (or probe marker) was FIRST
 introduced, by binary-searching the plugin's released versions on
 wordpress.org.
 
-How it works (simple English, so Arief can learn from the code):
+How it works (simple English, so the user can learn from the code):
   1. Take a target: a finding id (e.g. S3) from an audit dir, a probe id
      from data/probe_library.json, or an explicit --pattern regex.
   2. Get the version list for the slug from wordpress.org. The
@@ -635,7 +635,7 @@ def build_bisect_parser():
         description="Find the version where a finding/probe pattern was "
                     "first introduced (binary search over wordpress.org "
                     "releases).")
-    parser.add_argument("slug", help="slug plugin/tema wordpress.org")
+    parser.add_argument("slug", help="wordpress.org plugin/theme slug")
     parser.add_argument("target", nargs="?",
                         help="finding id (e.g. S3) from an audit dir, or "
                              "probe id from data/probe_library.json")

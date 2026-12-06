@@ -1,54 +1,54 @@
-"""scope.py — filter scope Patchstack untuk temuan (kode, bukan sekadar data).
+"""scope.py — Patchstack scope filter for findings (code, not just data).
 
-Aturan yang ditegakkan di sini (sumber: strict-mode.md + strict_gate.json):
-  (a) payment bypass / price tampering OUT di luar mVDP
-  (b) private/draft post disclosure OUT di luar mVDP, kecuali
+Rules enforced here (source: strict-mode.md + strict_gate.json):
+  (a) payment bypass / price tampering OUT outside mVDP
+  (b) private/draft post disclosure OUT outside mVDP, except
       extremely_sensitive=True
-  (c) peran Contributor+ (contributor/author/editor/admin) OUT kecuali
-      plugin terkonfirmasi mVDP
-  (d) temuan harus membawa field `duplicate_check` (diisi tahap verdict);
-      bila kosong -> peringatan "duplicate-check pending"
+  (c) Contributor+ roles (contributor/author/editor/admin) OUT except
+      when the plugin is confirmed mVDP
+  (d) a finding must carry the `duplicate_check` field (filled in by the
+      verdict stage); when empty -> a "duplicate-check pending" warning
 
-Dipakai tahap verdict/report sebelum sebuah temuan masuk draf submittable.
-Fungsi ini TIDAK menyentuh jaringan dan TIDAK memutuskan submit — keputusan
-akhir tetap di tangan Arief.
+Used by the verdict/report stage before a finding enters a submittable draft.
+This function NEVER touches the network and NEVER decides submission — the final
+decision stays with the user.
 """
 
-# Peran yang selalu dalam scope Patchstack standar.
+# Roles always in standard Patchstack scope.
 STANDARD_ROLES = {"unauthenticated", "subscriber", "customer"}
 
-# Peran yang butuh mVDP terkonfirmasi (contributor) atau tidak pernah
-# dalam scope (author/editor/admin — tidak ada penyerang low-priv).
+# Roles needing confirmed mVDP (contributor) or never
+# in scope (author/editor/admin — no low-priv attacker).
 OUT_OF_SCOPE_ROLES = {"contributor", "author", "editor", "admin"}
 
-# Kata kunci kelas (a): payment bypass / price tampering.
+# Class (a) keywords: payment bypass / price tampering.
 _PAYMENT_KEYWORDS = (
     "payment bypass", "payment-bypass", "price tampering",
     "price-tampering", "membership bypass", "bypass pembayaran",
     "pembayaran", "price manipulation",
 )
 
-# Kata kunci kelas (b): private/draft post disclosure.
+# Class (b) keywords: private/draft post disclosure.
 _PRIVATE_KEYWORDS = (
     "private post", "private-post", "private-post disclosure",
     "draft post", "draft-post", "unpublished course",
     "unpublished post", "private content",
 )
 
-# Kunci dict meta/ps yang menandakan mVDP terkonfirmasi.
+# meta/ps dict keys indicating confirmed mVDP.
 _MVDP_KEYS = ("mvdp", "mvdP", "mVDP", "has_mvdp", "in_mvdp",
               "mvdp_confirmed")
 
 
 def is_mvdp(meta, ps):
-    """True bila plugin terkonfirmasi anggota mVDP (dari meta atau ps)."""
+    """True when the plugin is a confirmed mVDP member (from meta or ps)."""
     for source in (meta, ps):
         if not isinstance(source, dict):
             continue
         for key in _MVDP_KEYS:
             if source.get(key) is True:
                 return True
-        # Patchstack kadang menulis vdp sebagai string "mVDP"/"mvdp".
+        # Patchstack sometimes writes vdp as the string "mVDP"/"mvdp".
         vdp = source.get("vdp")
         if isinstance(vdp, str) and vdp.strip().lower() in ("mvdp", "mvdP"):
             return True
@@ -56,7 +56,7 @@ def is_mvdp(meta, ps):
 
 
 def _finding_text(finding):
-    """Teks kecil (kind + title + hypothesis) untuk pencocokan kata kunci."""
+    """Small text (kind + title + hypothesis) for keyword matching."""
     parts = []
     for key in ("kind", "title", "hypothesis", "description"):
         value = finding.get(key)
@@ -66,11 +66,11 @@ def _finding_text(finding):
 
 
 def scope_check(finding, meta, ps):
-    """Nilai scope sebuah temuan.
+    """A finding's scope verdict.
 
-    Kembalikan {"in_scope": bool, "reason": str} (+ flag tambahan
-    "duplicate_check_pending": True bila aturan (d) yang memblokir).
-    Urutan cek: (a) payment -> (b) private/draft -> (c) peran -> (d) duplikat.
+    Return {"in_scope": bool, "reason": str} (+ extra flag
+    "duplicate_check_pending": True when rule (d) is the blocker).
+    Check order: (a) payment -> (b) private/draft -> (c) role -> (d) duplicate.
     """
     finding = finding or {}
     meta = meta or {}
@@ -79,65 +79,65 @@ def scope_check(finding, meta, ps):
     text = _finding_text(finding)
     role = str(finding.get("role") or "").strip().lower()
 
-    # (a) payment bypass / price tampering — OUT di luar mVDP.
+    # (a) payment bypass / price tampering — OUT outside mVDP.
     if any(keyword in text for keyword in _PAYMENT_KEYWORDS):
         if not mvdp:
             return {
                 "in_scope": False,
-                "reason": ("payment bypass / price tampering di luar mVDP "
-                           "(Patchstack tidak memproses kelas ini di luar "
+                "reason": ("payment bypass / price tampering outside mVDP "
+                           "(Patchstack does not process this class outside "
                            "mVDP)"),
             }
 
-    # (b) private/draft post disclosure — OUT di luar mVDP, kecuali
-    # temuan ditandai extremely_sensitive (dampak luar biasa, diputuskan
-    # manual — default False).
+    # (b) private/draft post disclosure — OUT outside mVDP, except
+    # when the finding is marked extremely_sensitive (exceptional impact,
+    # decided manually — default False).
     if any(keyword in text for keyword in _PRIVATE_KEYWORDS):
         if finding.get("extremely_sensitive") is True:
-            pass  # lolos aturan (b), lanjut ke cek berikutnya
+            pass  # passes rule (b), move on to the next check
         elif not mvdp:
             return {
                 "in_scope": False,
-                "reason": ("private/draft post disclosure di luar mVDP "
-                           "(Patchstack tidak memproses kelas ini di luar "
+                "reason": ("private/draft post disclosure outside mVDP "
+                           "(Patchstack does not process this class outside "
                            "mVDP)"),
             }
 
-    # (c) peran Contributor+ — OUT kecuali mVDP terkonfirmasi.
+    # (c) Contributor+ roles — OUT unless mVDP is confirmed.
     if role in OUT_OF_SCOPE_ROLES:
         if not mvdp:
             return {
                 "in_scope": False,
-                "reason": ("role %s (Contributor+) di luar mVDP — "
-                           "Patchstack standar hanya menerima "
+                "reason": ("role %s (Contributor+) outside mVDP — "
+                           "standard Patchstack only accepts "
                            "Unauthenticated / Subscriber / Customer" % role),
             }
 
-    # (d) duplicate check wajib terisi (diisi tahap verdict). Bila kosong,
-    # jangan loloskan diam-diam: kembalikan peringatan sebagai alasan.
+    # (d) duplicate check must be filled in (filled in by the verdict stage).
+    # When empty, do not silently pass it: return the warning as the reason.
     duplicate_check = finding.get("duplicate_check")
     if not duplicate_check:
         return {
             "in_scope": False,
-            "reason": ("duplicate-check pending: cek duplikat "
-                       "(Patchstack/WPScan/NVD/changelog) belum dijalankan "
-                       "atau belum dicatat di finding.duplicate_check"),
+            "reason": ("duplicate-check pending: duplicate check "
+                       "(Patchstack/WPScan/NVD/changelog) not run yet "
+                       "or not recorded in finding.duplicate_check"),
             "duplicate_check_pending": True,
         }
 
     return {
         "in_scope": True,
-        "reason": ("dalam scope Patchstack (role %s%s, duplicate check: %s)"
+        "reason": ("in Patchstack scope (role %s%s, duplicate check: %s)"
                    % (role or "?",
-                      ", mVDP terkonfirmasi" if mvdp else "",
+                      ", confirmed mVDP" if mvdp else "",
                       duplicate_check)),
     }
 
 
 def probe_scope(probe, mvdp_confirmed=False):
-    """Label scope untuk satu probe dari probe_library.json.
+    """Scope label for one probe from probe_library.json.
 
-    Kembalikan (scope, scope_reason) dengan scope salah satu dari:
+    Return (scope, scope_reason) with scope one of:
     "in-scope" | "out-of-scope" | "never-submit".
     """
     declared = (probe or {}).get("scope", "in-scope")
@@ -145,12 +145,12 @@ def probe_scope(probe, mvdp_confirmed=False):
     note = (probe or {}).get("scope_note") or ""
 
     if declared == "never-submit":
-        return "never-submit", note or "kelas never-submit Patchstack"
+        return "never-submit", note or "Patchstack never-submit class"
     if declared == "out-of-scope-mvdp-only" or role in OUT_OF_SCOPE_ROLES:
         if mvdp_confirmed:
             return "in-scope", "mVDP confirmed — in scope"
-        return "out-of-scope", "Contributor+ tanpa mVDP"
-    return "in-scope", note or "peran Unauthenticated/Subscriber/Customer"
+        return "out-of-scope", "Contributor+ without mVDP"
+    return "in-scope", note or "Unauthenticated/Subscriber/Customer roles"
 
 
 if __name__ == "__main__":

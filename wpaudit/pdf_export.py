@@ -15,7 +15,7 @@ internals).
 
 PDF export — constraint first
 -----------------------------
-The phone (proot Ubuntu) is the runtime that matters, and v1.1 adds
+Linux is the runtime that matters, and v1.1 adds
 NO new dependencies there. So the PDF path is: HTML report
 (report.html, already self-contained) -> a headless print path that
 uses a tool already present or trivially installable via apt:
@@ -25,7 +25,7 @@ fallback. The command is `wp-audit pdf <audit-dir> [--out FILE]`.
 When NEITHER print path exists, the command fails honestly ("no PDF
 printer available — install chromium or weasyprint") instead of
 producing a broken file. No wkhtmltopdf (unmaintained), no LaTeX
-(too heavy for the phone).
+(too heavy for a low-resource machine).
 
 Finding card — single-file shareable HTML
 -----------------------------------------
@@ -44,8 +44,8 @@ vendor-disclosure draft (wpaudit/disclosure.py).
 Why a stub in v1
 ----------------
 The PDF path depends on which headless printer actually works in
-proot Ubuntu on the phone, and that has to be tested ON THE PHONE
-(the VM must never run the audit tooling end-to-end). Until that
+the local lab, and that has to be tested in the local lab first.
+Until that
 test happens, v1 ships the design and the honest "not implemented
 yet" message instead of a PDF path that only works on the VM.
 """
@@ -71,8 +71,8 @@ def cmd_pdf(args):
     """Handler CLI `wp-audit pdf` (STUB — always returns 2)."""
     print("pdf: v1.1 — not implemented yet.")
     print("  Design: PDF via HTML report + a headless print path")
-    print("  (chromium headless or weasyprint — no new deps on the")
-    print("  phone); single-file shareable HTML 'finding card' for")
+    print("  (chromium headless or weasyprint — no new deps on a")
+    print("  low-resource machine); single-file shareable HTML 'finding card' for")
     print("  vendors (one finding, neat template, no hunt internals).")
     print("  See the module docstring of wpaudit/pdf_export.py.")
     return 2
@@ -85,7 +85,7 @@ def cmd_pdf(args):
 #       try:
 #           from . import pdf_export as pdf_mod
 #       except ImportError:
-#           print("pdf: modul pdf_export belum tersedia.")
+#           print("pdf: pdf_export module not available yet.")
 #           return 2
 #       parser = pdf_mod.build_pdf_parser()
 #       return pdf_mod.cmd_pdf(parser.parse_args(rest))

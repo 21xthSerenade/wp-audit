@@ -1,14 +1,14 @@
-"""Profiler plugin: menebak tipe plugin dari metadata + ringkasan statis.
+"""Plugin profiler: guess a plugin's type from metadata + static summary.
 
-Fungsi murni (tanpa I/O jaringan, tanpa baca file): semua pengetahuan
-tipe plugin ada di data/plugin_profiles.json dan dimuat oleh pemanggil
-atau oleh matrix.load_profiles(). Profiler menerima profil yang sudah
-dimuat supaya mudah dites dan dipakai ulang.
+Pure functions (no network I/O, no file reads): all knowledge about
+plugin types lives in data/plugin_profiles.json and is loaded by the
+caller or by matrix.load_profiles(). The profiler takes profiles that
+are already loaded so it is easy to test and reuse.
 
-Pencocokan: kata kunci (whole-word, case-insensitive) di slug (+3),
-nama (+2), deskripsi (+1), dan entry point statis (+1 per kecocokan,
-maks +3). Skor tertinggi menang; bila skor terlalu rendah, tipe
-dikembalikan sebagai "other" dengan confidence rendah.
+Matching: keywords (whole-word, case-insensitive) in the slug (+3),
+name (+2), description (+1), and static entry points (+1 per match,
+max +3). The highest score wins; when the score is too low, the type
+is returned as "other" with low confidence.
 """
 
 import re
@@ -20,12 +20,12 @@ _W_DESC = 1
 _W_ENTRY = 1
 _MAX_ENTRY_BONUS = 3
 
-# Skor minimum agar sebuah tipe dianggap cocok jelas.
+# Minimum score for a type to count as a clear match.
 _MIN_SCORE = 3
 
 
 def _normalize(text):
-    """Lowercase + ubah pemisah (-, _, /) jadi spasi, rapatkan spasi ganda."""
+    """Lowercase + turn separators (-, _, /) into spaces, collapse double spaces."""
     if not text:
         return ""
     text = str(text).lower()
@@ -34,9 +34,9 @@ def _normalize(text):
 
 
 def _contains_word(text, keyword):
-    """Cek keyword sebagai kata/frasa utuh (bukan substring di tengah kata).
+    """Check a keyword as a whole word/phrase (not a substring inside a word).
 
-    Contoh: keyword "form" cocok di "contact form" tapi tidak di "platform".
+    Example: keyword "form" matches in "contact form" but not in "platform".
     """
     if not text or not keyword:
         return False
@@ -45,11 +45,11 @@ def _contains_word(text, keyword):
 
 
 def _entry_point_text(static_summary):
-    """Ambil semua teks entry point dari static_summary jadi satu string.
+    """Collect all entry point text from static_summary into one string.
 
-    static_summary berasal dari static.analyze(): {"entry_points": [...]},
-    tapi format tiap item belum tentu sama (string, atau dict dengan kunci
-    action/route/name/hook). Fungsi ini toleran terhadap keduanya.
+    static_summary comes from static.analyze(): {"entry_points": [...]},
+    but the format of each item is not always the same (a string, or a dict
+    with action/route/name/hook keys). This function tolerates both.
     """
     if not isinstance(static_summary, dict):
         return ""
@@ -62,7 +62,7 @@ def _entry_point_text(static_summary):
             for key in ("action", "route", "name", "hook", "handler", "type"):
                 if item.get(key):
                     texts.append(str(item[key]))
-            # Sertakan juga nilai string lain bila kunci di atas tidak ada.
+            # Also include other string values when the keys above are missing.
             if not any(item.get(k) for k in
                        ("action", "route", "name", "hook", "handler", "type")):
                 texts.extend(str(v) for v in item.values()
@@ -71,17 +71,17 @@ def _entry_point_text(static_summary):
 
 
 def profile_plugin(meta, static_summary, profiles=None):
-    """Tebak tipe plugin dari metadata fetch + ringkasan statis.
+    """Guess a plugin's type from fetch metadata + static summary.
 
     Args:
-        meta: dict dari fetch.py (slug, name, description/short_description).
-        static_summary: dict dari static.analyze() (dipakai entry_points-nya).
-        profiles: dict profil dari matrix.load_profiles(); bila None, profil
-            dimuat dari data/plugin_profiles.json.
+        meta: dict from fetch.py (slug, name, description/short_description).
+        static_summary: dict from static.analyze() (its entry_points are used).
+        profiles: profile dict from matrix.load_profiles(); when None, profiles
+            are loaded from data/plugin_profiles.json.
 
     Returns:
-        {"type": str, "confidence": 0.0-1.0, "reasoning": [alasan singkat]}
-        Bila tidak ada yang cocok jelas, type "other" dengan confidence rendah.
+        {"type": str, "confidence": 0.0-1.0, "reasoning": [short reasons]}
+        When nothing matches clearly, type "other" with low confidence.
     """
     if profiles is None:
         from .matrix import load_profiles
@@ -129,12 +129,12 @@ def profile_plugin(meta, static_summary, profiles=None):
             "type": "other",
             "confidence": 0.2 if best_score > 0 else 0.1,
             "reasoning": [
-                "tidak ada tipe yang cocok jelas "
-                "(skor tertinggi %d untuk tipe '%s')" % (best_score, best_type),
+                "no type matches clearly "
+                "(highest score %d for type '%s')" % (best_score, best_type),
             ],
         }
 
-    # Confidence dari skor absolut + selisih dengan pesaing terdekat.
+    # Confidence from the absolute score + the gap to the nearest rival.
     margin = best_score - second_score
     confidence = min(0.95, 0.45 + 0.06 * best_score + 0.04 * margin)
     confidence = round(confidence, 2)
@@ -142,17 +142,17 @@ def profile_plugin(meta, static_summary, profiles=None):
     hits = matched[best_type]
     reasoning = []
     if hits["slug"]:
-        reasoning.append("slug '%s' cocok kata kunci: %s"
+        reasoning.append("slug '%s' matches keywords: %s"
                          % (meta.get("slug") or "", ", ".join(hits["slug"])))
     if hits["name"]:
-        reasoning.append("nama cocok kata kunci: %s" % ", ".join(hits["name"]))
+        reasoning.append("name matches keywords: %s" % ", ".join(hits["name"]))
     if hits["desc"]:
-        reasoning.append("deskripsi cocok kata kunci: %s"
+        reasoning.append("description matches keywords: %s"
                          % ", ".join(hits["desc"]))
     if hits["entry"]:
-        reasoning.append("entry point statis cocok: %s"
+        reasoning.append("static entry point matches: %s"
                          % ", ".join(hits["entry"]))
-    reasoning.append("skor %d (pesaing terdekat %d)" % (best_score, second_score))
+    reasoning.append("score %d (nearest rival %d)" % (best_score, second_score))
 
     return {
         "type": best_type,
@@ -162,7 +162,7 @@ def profile_plugin(meta, static_summary, profiles=None):
 
 
 if __name__ == "__main__":
-    # Uji cepat tanpa argumen: contoh contact-form-7.
+    # Quick no-argument test: contact-form-7 example.
     from .matrix import load_profiles
     contoh = profile_plugin(
         {"slug": "contact-form-7",

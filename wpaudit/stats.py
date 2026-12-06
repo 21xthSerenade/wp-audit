@@ -1,15 +1,16 @@
-"""wp-audit — scoreboard audit (generic, P1).
+"""wp-audit — audit scoreboard (generic, P1).
 
-Menghitung dari direktori audits/ (hasil audit wp-audit) + ledger
-(temuan yang diparkir) + file credits opsional (changelog credit
-vendor). Menampilkan: berapa audit sudah jalan, berapa temuan per
-severity, rata-rata temuan per audit, audit score (severity-weighted
-+ hit rate), audit bersih vs berisi temuan, vektor/kelas terbanyak,
-dan streak audit. Semua data generik — tidak ada data pribadi.
+Counts from the audits/ directory (wp-audit audit results) + ledger
+(parked findings) + an optional credits file (vendor changelog
+credits). Shows: how many audits have run, how many findings per
+severity, average findings per audit, audit score (severity-weighted
++ hit rate), clean audits vs audits with findings, most common
+vectors/classes, and audit streak. All data is generic — no personal
+data.
 
-File credits (opsional, JSON): list [{"plugin", "version", "date",
-"credit": "nama di changelog"}] — mis. Zephyr 3.3.302 dan URE
-4.68.1. Bila file tidak ada, credits = 0 + catatan.
+Credits file (optional, JSON): list [{"plugin", "version", "date",
+"credit": "name in changelog"}] — e.g. Zephyr 3.3.302 and URE
+4.68.1. When the file is missing, credits = 0 + a note.
 """
 
 import datetime
@@ -17,28 +18,28 @@ import glob
 import json
 import os
 
-try:  # dipakai sebagai paket
+try:  # used as a package
     from . import ledger as _ledger_mod
-except ImportError:  # dipakai sebagai modul lepas
+except ImportError:  # used as a standalone module
     _ledger_mod = None
 
 __all__ = ["scoreboard", "render_scoreboard", "cmd_stats",
            "audit_score", "streak", "streak_from_dates"]
 
 
-# Bobot severity untuk audit score (generik, didokumentasikan):
+# Severity weights for the audit score (generic, documented):
 # low=1, medium=3, high=7, critical=10, zero-day=12, unknown=0.
 SEVERITY_WEIGHTS = {"low": 1, "medium": 3, "high": 7,
                     "critical": 10, "zero-day": 12, "unknown": 0}
 
 
 def audit_score(findings_by_severity):
-    """Audit score: jumlah tertimbang temuan per severity.
+    """Audit score: severity-weighted finding count.
 
-    ``findings_by_severity``: dict level -> count. Skor = sum(bobot
-    x count). Dipakai bersama hit rate (persen audit yang berisi
-    temuan) untuk membaca seberapa "produktif" audit-audit sejauh ini
-    — tanpa mengaitkan ke target pribadi apa pun.
+    ``findings_by_severity``: dict level -> count. Score = sum(weight
+    x count). Used together with the hit rate (percent of audits that
+    contain findings) to read how "productive" audits have been so far
+    — without tying it to any personal target.
     """
     total = 0
     for level, count in (findings_by_severity or {}).items():
@@ -52,7 +53,7 @@ def _load_json_file(path):
 
 
 def _severity_of(score, finding=None):
-    """Level severity dari skor CVSS (tanpa impor cvss — mandiri)."""
+    """Severity level from a CVSS score (no cvss import — standalone)."""
     if finding and finding.get("zero_day") is True:
         return "zero-day"
     if score is None:
@@ -70,10 +71,11 @@ def _severity_of(score, finding=None):
 
 
 def _iter_audit_dirs(audits_dir):
-    """Daftar direktori audit (satu level di bawah audits_dir).
+    """List audit directories (one level below audits_dir).
 
-    Folder `results-<slug>/` BUKAN direktori audit (itu wadah finding)
-    — dilewati supaya scoreboard/streak tidak menghitungnya.
+    A `results-<slug>/` folder is NOT an audit directory (it is a
+    finding container) — skipped so the scoreboard/streak does not
+    count it.
     """
     if not audits_dir or not os.path.isdir(audits_dir):
         return []
@@ -84,7 +86,7 @@ def _iter_audit_dirs(audits_dir):
 
 
 def _collect_audit(audit_dir):
-    """Ringkasan satu direktori audit dari fetch/static/verdict.json."""
+    """Summary of one audit directory from fetch/static/verdict.json."""
     summary = {"dir": os.path.basename(audit_dir), "slug": None,
                "version": None, "installs": None,
                "findings": [], "verdict": None, "decisions": []}
@@ -100,7 +102,7 @@ def _collect_audit(audit_dir):
         except (OSError, ValueError):
             pass
     if not summary["slug"]:
-        # Fallback: nama direktori "<slug>-<version>".
+        # Fallback: directory name "<slug>-<version>".
         base = os.path.basename(audit_dir)
         parts = base.split("-")
         while len(parts) > 1 and parts[-1] and parts[-1][0].isdigit():
@@ -121,8 +123,8 @@ def _collect_audit(audit_dir):
     if os.path.isfile(verdict_path):
         try:
             verdict = _load_json_file(verdict_path)
-            # Bentuk cli.py: {"decisions": [...]}; bentuk lain: dict
-            # verdict tunggal.
+            # cli.py shape: {"decisions": [...]}; other shape: a
+            # single verdict dict.
             decisions = verdict.get("decisions")
             if isinstance(decisions, list):
                 summary["decisions"] = decisions
@@ -207,12 +209,12 @@ def streak(audits_dir, today=None):
 
 
 def scoreboard(audits_dir, ledger_path=None, credits_file=None):
-    """Hitung scoreboard; kembalikan dict.
+    """Compute the scoreboard; return a dict.
 
-    ``audits_dir`` direktori audits/ (boleh tidak ada -> 0 audit).
-    ``ledger_path`` path ledger.md (bila None, pakai default ledger.py
-    bila ada). ``credits_file`` path JSON daftar changelog credit
-    (bila None/tidak ada -> 0 + catatan).
+    ``audits_dir`` is the audits/ directory (may be missing -> 0
+    audits). ``ledger_path`` is the ledger.md path (when None, use the
+    ledger.py default when available). ``credits_file`` is the JSON
+    path listing changelog credits (when None/missing -> 0 + a note).
     """
     audits = [_collect_audit(d) for d in _iter_audit_dirs(audits_dir)]
 
@@ -233,7 +235,7 @@ def scoreboard(audits_dir, ledger_path=None, credits_file=None):
                 key = decision.get("decision") or "?"
                 decisions_by_type[key] = decisions_by_type.get(key, 0) + 1
 
-    # Ledger (parked) — baca bila modul + file tersedia.
+    # Ledger (parked) — read when the module + file are available.
     ledger_counts = {}
     ledger_total = 0
     ledger_note = ""
@@ -244,12 +246,12 @@ def scoreboard(audits_dir, ledger_path=None, credits_file=None):
             ledger_counts = _ledger_mod.count_by_status(ledger_path)
             ledger_total = sum(ledger_counts.values())
         except (OSError, ValueError) as exc:
-            ledger_note = "ledger tidak bisa dibaca: %s" % exc
+            ledger_note = "ledger could not be read: %s" % exc
     elif ledger_path is None:
-        ledger_note = "ledger tidak ditemukan (default " \
-                      "~/workspace/patchstack/ledger.md tidak ada)"
+        ledger_note = "ledger not found (default " \
+                      "~/workspace/patchstack/ledger.md is missing)"
 
-    # Credits (changelog credit vendor, mis. Zephyr + URE).
+    # Credits (vendor changelog credits, e.g. Zephyr + URE).
     credits = []
     credits_note = ""
     if credits_file and os.path.isfile(credits_file):
@@ -260,11 +262,11 @@ def scoreboard(audits_dir, ledger_path=None, credits_file=None):
             elif isinstance(raw, dict):
                 credits = raw.get("credits") or []
         except (OSError, ValueError) as exc:
-            credits_note = "credits file tidak bisa dibaca: %s" % exc
+            credits_note = "credits file could not be read: %s" % exc
     else:
-        credits_note = ("tidak ada file credits (beri --credits FILE "
-                        "JSON daftar changelog credit; bila tidak ada, "
-                        "credits dihitung 0)")
+        credits_note = ("no credits file (pass --credits FILE, a "
+                        "JSON list of changelog credits; when missing, "
+                        "credits count as 0)")
 
     medium_plus = (findings_by_severity["medium"]
                    + findings_by_severity["high"]
@@ -276,8 +278,8 @@ def scoreboard(audits_dir, ledger_path=None, credits_file=None):
     avg_findings = (findings_total / audits_total) if audits_total else 0.0
     hit_rate = ((audits_with_findings / audits_total * 100.0)
                 if audits_total else 0.0)
-    # Top vektor/kelas temuan (field "kind" dari static.json,
-    # mis. sink-sql, sink-phar) — 5 teratas.
+    # Top finding vectors/classes (field "kind" from static.json,
+    # e.g. sink-sql, sink-phar) — top 5.
     kind_counts = {}
     for audit in audits:
         for finding in audit["findings"]:
@@ -315,52 +317,52 @@ def scoreboard(audits_dir, ledger_path=None, credits_file=None):
 
 
 def render_scoreboard(data):
-    """Render scoreboard sebagai tabel teks (generik)."""
+    """Render the scoreboard as a text table (generic)."""
     lines = [
         "== wp-audit scoreboard ==",
         "",
-        "Audit selesai : %d" % data["audits_total"],
-        "Temuan total  : %d (Medium+ : %d)"
+        "Audits done   : %d" % data["audits_total"],
+        "Findings total: %d (Medium+ : %d)"
         % (data["findings_total"], data["findings_medium_plus"]),
-        "Rata-rata     : %.1f temuan per audit"
+        "Average       : %.1f findings per audit"
         % data.get("avg_findings_per_audit", 0.0),
         "Audit score   : %d (severity-weighted: low=1 medium=3 high=7 "
         "critical=10 zero-day=12)"
         % data.get("audit_score", 0),
-        "Hit rate      : %.0f%% audit berisi temuan (%d dari %d)"
+        "Hit rate      : %.0f%% audits with findings (%d of %d)"
         % (data.get("hit_rate", 0.0),
            data.get("audits_with_findings", 0), data["audits_total"]),
-        "Audit bersih  : %d bersih, %d berisi temuan"
+        "Clean audits  : %d clean, %d with findings"
         % (data.get("audits_clean", 0),
            data.get("audits_with_findings", 0)),
         "",
-        "Temuan per severity:",
+        "Findings per severity:",
     ]
     by_sev = data["findings_by_severity"]
     for level in ("critical", "high", "medium", "low", "zero-day",
                   "unknown"):
         lines.append("  %-9s: %d" % (level, by_sev.get(level, 0)))
     lines.append("")
-    lines.append("Top vektor/kelas temuan:")
+    lines.append("Top finding vectors/classes:")
     top_kinds = data.get("top_kinds") or []
     if top_kinds:
         for kind, count in top_kinds:
             lines.append("  %-16s: %d" % (kind, count))
     else:
-        lines.append("  (belum ada temuan tercatat)")
+        lines.append("  (no findings recorded yet)")
     lines.append("")
-    lines.append("Keputusan verdict:")
+    lines.append("Verdict decisions:")
     decisions = data["decisions_by_type"]
     if decisions:
         for key in sorted(decisions):
             lines.append("  %-18s: %d" % (key, decisions[key]))
     else:
-        lines.append("  (belum ada keputusan verdict tercatat)")
+        lines.append("  (no verdict decisions recorded yet)")
     lines.append("")
-    lines.append("Ledger (parked): %d entri %s"
+    lines.append("Ledger (parked): %d entries %s"
                  % (data["ledger_total"], data["ledger_by_status"] or ""))
     if data.get("ledger_note"):
-        lines.append("  Catatan: %s" % data["ledger_note"])
+        lines.append("  Note: %s" % data["ledger_note"])
     lines.append("Changelog credits: %d" % data["credits_total"])
     for credit in data.get("credits") or []:
         if isinstance(credit, dict):
@@ -371,7 +373,7 @@ def render_scoreboard(data):
         else:
             lines.append("  - %s" % credit)
     if data.get("credits_note"):
-        lines.append("  Catatan: %s" % data["credits_note"])
+        lines.append("  Note: %s" % data["credits_note"])
     lines.append("")
     if data.get("streak"):
         lines.append("Streak: \U0001f525 %d-day streak (consecutive days "
@@ -379,23 +381,23 @@ def render_scoreboard(data):
     else:
         lines.append("Streak: no current streak.")
     lines.append("")
-    lines.append("Audit per target:")
+    lines.append("Audits per target:")
     if data["audits"]:
         for audit in data["audits"]:
-            lines.append("  - %s %s: %d temuan %s"
+            lines.append("  - %s %s: %d findings %s"
                          % (audit["slug"], audit["version"] or "?",
                             audit["findings"],
                             audit["decisions"] or ""))
     else:
-        lines.append("  (belum ada direktori audit)")
+        lines.append("  (no audit directories yet)")
     return "\n".join(lines)
 
 
 def cmd_stats(args):
-    """Handler CLI `wp-audit stats` (return exit code).
+    """CLI handler for `wp-audit stats` (returns an exit code).
 
-    --audits DIR (default audits/ di cwd), --ledger PATH (default
-    ledger Arief bila ada), --credits FILE (JSON opsional).
+    --audits DIR (default audits/ in cwd), --ledger PATH (default
+    ledger when available), --credits FILE (optional JSON).
     """
     audits_dir = getattr(args, "audits", None) or "audits"
     data = scoreboard(audits_dir,
@@ -406,7 +408,7 @@ def cmd_stats(args):
 
 
 if __name__ == "__main__":
-    # Demo pada audits/ repo (bila ada).
+    # Demo on the repo audits/ directory (when present).
     _here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     print(render_scoreboard(
         scoreboard(os.path.join(_here, "audits"))))

@@ -294,10 +294,10 @@ def render_html_report(audit_dir):
     parts.append(findings_html)
     parts.append("</table>")
 
-    # Hotspot map (spec #11 P0): heatmap dari hotspots.json (ditulis
-    # Stage 1) — zona terpanas duluan. Timeline (spec #11 P1):
-    # narasi kronologis dari progress.log + dynamic.json. Keduanya
-    # opsional dan guarded: laporan tidak boleh gagal karena ini.
+    # Hotspot map (spec #11 P0): heatmap from hotspots.json (written
+    # Stage 1) — hottest zones first. Timeline (spec #11 P1):
+    # chronological narrative from progress.log + dynamic.json. Both
+    # optional and guarded: the report must not fail because of this.
     try:
         _hot_path = os.path.join(audit_dir, "hotspots.json")
         if os.path.exists(_hot_path):
@@ -357,7 +357,7 @@ def render_html_report(audit_dir):
                  "a finding is a SUBMIT-CANDIDATE only when every strict-"
                  "gate check passes (lab CONFIRMED + substantive impact + "
                  "CVSS &ge; 6.5 AC:L or Zero Day + role/VDP + duplicate "
-                 "check + no never-submit pattern + freshness + Arief's "
+                 "check + no never-submit pattern + freshness + the user's "
                  "manual approval). This HTML report is a rendering of "
                  "the audit data — it never submits anything and never "
                  "contacts a vendor.</div>")

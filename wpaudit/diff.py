@@ -1,19 +1,18 @@
-"""Patch-diff mode wp-audit — bandingkan dua versi plugin/tema.
+"""Patch-diff mode wp-audit — compare two versions of a plugin/theme.
 
-Tugas modul ini: unduh zip versi lama dan versi baru dari wordpress.org,
-jalankan unified diff per file, lalu tandai hunk yang security-relevant
-(menyentuh gate keamanan: capability check, nonce, sanitasi, escaping,
-atau query yang di-prepare). Hasilnya dipakai untuk:
-  - memastikan perbaikan CVE (pola sink hilang / gate ditambah), dan
-  - menemukan varian perbaikan yang setengah jalan (satu endpoint
-    diperbaiki, endpoint lain dengan pola sama dibiarkan).
+The job of this module: download the old and new version zips from wordpress.org,
+run a unified diff per file, then mark security-relevant hunks
+(touching a security gate: capability check, nonce, sanitization, escaping,
+or a prepared query). The result is used to:
+  - confirm a CVE fix (sink pattern gone / gate added), and
+  - find half-finished fixes (one endpoint fixed, another endpoint
+    with the same pattern left alone).
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia supaya Arief bisa
-belajar dari kode.
+Python 3.8+ stdlib only. English comments so the user can learn from the code.
 
-Catatan jujur soal unduhan: utils.http_get mengembalikan body TEKS
-(didecode utf-8) sehingga TIDAK cocok untuk zip biner — modul ini
-mengunduh zip langsung dengan urllib, sama seperti static.py.
+Honest note about downloads: utils.http_get returns TEXT bodies
+(utf-8 decoded) so it is NOT suitable for binary zips — this module
+downloads zips directly with urllib, same as static.py.
 """
 
 import difflib
@@ -26,13 +25,14 @@ import urllib.error
 import urllib.request
 import zipfile
 
-# Pola URL resmi wordpress.org (tidak ada API key, tidak ada scrape).
+# Official wordpress.org URL patterns (no API key, no scraping).
 _PLUGIN_URL = "https://downloads.wordpress.org/plugin/%s.%s.zip"
 _THEME_URL = "https://downloads.wordpress.org/theme/%s.%s.zip"
 
-# Peta pola keamanan -> jenis perubahan. Urutan penting: pola pertama yang
-# cocok menentukan change_type (cap-check dicek dulu karena paling spesifik
-# untuk broken access control, baru nonce, sanitasi, escaping, SQL).
+# Security pattern map -> change type. Order matters: the first matching
+# pattern decides change_type (cap-check is checked first because it is
+# most specific for broken access control, then nonce, sanitization,
+# escaping, SQL).
 _SECURITY_PATTERNS = [
     ("cap-check", re.compile(
         r"current_user_can\s*\(|permission_callback|"
@@ -50,8 +50,8 @@ _SECURITY_PATTERNS = [
     ("sql", re.compile(r"\$wpdb->prepare\s*\(")),
 ]
 
-# Capability string yang sering muncul di gate — bila sebuah hunk menambah
-# atau menghapus salah satunya, itu hampir pasti perubahan otorisasi.
+# Capability strings that often appear in gates — when a hunk adds
+# or removes one of them, it is almost certainly an authorization change.
 _CAPABILITY_STRINGS = (
     "manage_options", "edit_posts", "edit_pages", "edit_users",
     "publish_posts", "upload_files", "edit_theme_options",
@@ -63,27 +63,27 @@ _CAP_RE = re.compile(
 
 
 def _download_zip(url, dest_path):
-    """Unduh zip biner ke dest_path. Kembalikan (ok, pesan).
+    """Download a binary zip to dest_path. Return (ok, message).
 
-    Memakai utils.download_binary (retry + resume via HTTP Range) —
-    unduhan sekali jalan tidak stabil lewat egress proxy.
-    Mengembalikan ok=False bila HTTP error (mis. 404 = versi tidak ada)
-    atau koneksi gagal — pemanggil yang memutuskan apakah itu fatal.
+    Uses utils.download_binary (retry + resume via HTTP Range) —
+    a single-shot download is unstable through the egress proxy.
+    Returns ok=False on HTTP error (e.g. 404 = version does not exist)
+    or connection failure — the caller decides whether that is fatal.
     """
     try:
         from .utils import download_binary
         download_binary(url, dest_path)
     except OSError as exc:
-        return False, "unduh gagal untuk %s: %s" % (url, exc)
+        return False, "download failed for %s: %s" % (url, exc)
     return True, "ok"
 
 
 def _extract_zip(zip_path, dest_dir):
-    """Extract zip ke dest_dir dengan guard zip slip (mirip static.py).
+    """Extract a zip to dest_dir with a zip slip guard (like static.py).
 
-    Mengembalikan root direktori hasil extract: bila semua file berbagi
-    satu direktori teratas (lazimnya nama slug), direktori itu yang
-    dikembalikan; bila tidak, dest_dir sendiri.
+    Returns the root directory of the extraction: when all files share
+    one top directory (usually the slug name), that directory is
+    returned; otherwise dest_dir itself.
     """
     os.makedirs(dest_dir, exist_ok=True)
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -105,19 +105,19 @@ def _extract_zip(zip_path, dest_dir):
             if os.path.commonpath(
                     [target, os.path.realpath(dest_dir)]) != \
                     os.path.realpath(dest_dir):
-                continue  # zip slip: lewati anggota berbahaya
+                continue  # zip slip: skip the dangerous member
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with zf.open(member, "r") as src, open(target, "wb") as out:
                 out.write(src.read())
-    # Bila strip_top: komponen teratas dikupas saat extract, jadi file
-    # mendarat langsung di dest_dir — root-nya dest_dir, BUKAN
-    # dest_dir/<top>. (Bug awal: mengembalikan dest_dir/top yang kosong,
-    # sehingga diff selalu 0 file.)
+    # When strip_top: the top component is stripped during extraction, so
+    # files land directly in dest_dir — the root is dest_dir, NOT
+    # dest_dir/<top>. (Early bug: returned the empty dest_dir/top,
+    # so the diff was always 0 files.)
     return dest_dir
 
 
 def _list_files(root_dir):
-    """Kembalikan {path_relatif: path_absolut} untuk semua file di root."""
+    """Return {relative_path: absolute_path} for all files in root."""
     found = {}
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
@@ -128,10 +128,11 @@ def _list_files(root_dir):
 
 
 def _read_lines(path):
-    """Baca file sebagai teks; bila gagal decode, kembalikan None.
+    """Read a file as text; return None when decoding fails.
 
-    File biner (gambar, font) dikembalikan sebagai None supaya tidak
-    masuk ke diff teks — perubahan biner cukup tercatat di files_changed.
+    Binary files (images, fonts) are returned as None so they do not
+    enter the text diff — binary changes are recorded in files_changed
+    only.
     """
     try:
         with open(path, "r", encoding="utf-8", errors="strict") as fh:
@@ -141,12 +142,12 @@ def _read_lines(path):
 
 
 def _classify_hunk(lines):
-    """Klasifikasikan satu hunk diff berdasarkan baris +/- di dalamnya.
+    """Classify one diff hunk by the +/- lines inside it.
 
-    Mengembalikan change_type ("cap-check" | "nonce" | "sanitization" |
-    "escaping" | "sql" | "other") atau None bila hunk tidak menyentuh
-    pola keamanan sama sekali. Baris konteks (diawali spasi) tidak
-    dihitung — hanya baris yang ditambah (+) atau dihapus (-).
+    Return change_type ("cap-check" | "nonce" | "sanitization" |
+    "escaping" | "sql" | "other") or None when the hunk touches no
+    security pattern at all. Context lines (starting with a space) do
+    not count — only added (+) or removed (-) lines.
     """
     changed = [ln[1:] for ln in lines
                if ln.startswith(("+", "-")) and not ln.startswith(("+++", "---"))]
@@ -156,29 +157,29 @@ def _classify_hunk(lines):
     for change_type, pattern in _SECURITY_PATTERNS:
         if pattern.search(text):
             return change_type
-    # Capability string yang ditambah/dihapus tanpa current_user_can di
-    # baris yang sama (mis. array capability di add_menu_page) tetap
-    # perubahan otorisasi.
+    # Capability strings added/removed without current_user_can on the
+    # same line (e.g. a capability array in add_menu_page) are still
+    # an authorization change.
     if _CAP_RE.search(text):
         return "cap-check"
     return None
 
 
 def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
-    """Bandingkan dua versi plugin/tema dari wordpress.org.
+    """Compare two versions of a plugin/theme from wordpress.org.
 
-    Mengembalikan dict:
+    Returns a dict:
         {slug, old_ver, new_ver, kind,
          files_changed: [{file, status: added|removed|modified,
                           lines_added, lines_removed}],
          security_hunks: [{file, line, change_type, snippet}],
          summary: "..."}
 
-    - work_dir: direktori kerja (dibuat bila belum ada). Bila None,
-      dipakai direktori temp yang dihapus setelah selesai.
-    - Bila salah satu versi tidak bisa diunduh (mis. 404), hasil tetap
-      dikembalikan dengan kunci "error" dan files_changed kosong —
-      pemanggil CLI yang mengubahnya jadi exit code 1.
+    - work_dir: working directory (created when missing). When None,
+      a temp directory is used and deleted when done.
+    - When one version cannot be downloaded (e.g. 404), the result is
+      still returned with an "error" key and empty files_changed —
+      the CLI caller turns that into exit code 1.
     """
     template = _PLUGIN_URL if kind == "theme" else _PLUGIN_URL
     if kind == "theme":
@@ -196,7 +197,7 @@ def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
                 return {
                     "slug": slug, "old_ver": old_ver, "new_ver": new_ver,
                     "kind": kind, "files_changed": [], "security_hunks": [],
-                    "summary": "gagal mengunduh versi %s: %s" % (ver, msg),
+                    "summary": "failed to download version %s: %s" % (ver, msg),
                     "error": msg,
                 }
             roots[label] = _extract_zip(
@@ -210,8 +211,8 @@ def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
         security_hunks = []
         for rel in all_files:
             if rel not in old_files:
-                # File baru: tidak ada diff per baris, tapi bila isinya
-                # mengandung gate keamanan, catat sebagai hunk "added".
+                # New file: no per-line diff, but when its contents
+                # contain a security gate, record it as an "added" hunk.
                 new_lines = _read_lines(new_files[rel])
                 files_changed.append({
                     "file": rel, "status": "added",
@@ -227,14 +228,14 @@ def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
             old_lines = _read_lines(old_files[rel])
             new_lines = _read_lines(new_files[rel])
             if old_lines is None or new_lines is None:
-                # File biner: bandingkan byte, tanpa diff baris.
+                # Binary file: compare bytes, no line diff.
                 same = open(old_files[rel], "rb").read() == \
                     open(new_files[rel], "rb").read()
                 if not same:
                     files_changed.append({
                         "file": rel, "status": "modified",
                         "lines_added": 0, "lines_removed": 0,
-                        "note": "file biner berubah"})
+                        "note": "binary file changed"})
                 continue
             if old_lines == new_lines:
                 continue
@@ -248,7 +249,7 @@ def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
             files_changed.append({
                 "file": rel, "status": "modified",
                 "lines_added": added, "lines_removed": removed})
-            # Pecah diff jadi hunk (tiap blok diawali "@@"), klasifikasikan.
+            # Split the diff into hunks (each block starts with "@@"), classify them.
             hunk = []
             hunk_new_line = 0
             for ln in diff:
@@ -263,7 +264,7 @@ def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
                                 "snippet": "".join(hunk).rstrip("\n"),
                             })
                     hunk = []
-                    # @@ -a,b +c,d @@ -> nomor baris baru = c
+                    # @@ -a,b +c,d @@ -> new line number = c
                     match = re.search(r"\+(\d+)", ln)
                     hunk_new_line = int(match.group(1)) if match else 0
                     continue
@@ -281,11 +282,11 @@ def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
                     })
 
         n_sec = len(security_hunks)
-        summary = ("%s %s -> %s: %d file berubah, %d hunk "
-                   "security-relevant"
+        summary = ("%s %s -> %s: %d files changed, %d "
+                   "security-relevant hunks"
                    % (slug, old_ver, new_ver, len(files_changed), n_sec))
         if n_sec == 0 and files_changed:
-            summary += " (tidak ada perubahan gate keamanan yang terdeteksi)"
+            summary += " (no security gate change detected)"
         return {
             "slug": slug, "old_ver": old_ver, "new_ver": new_ver,
             "kind": kind, "files_changed": files_changed,
@@ -297,11 +298,11 @@ def diff_versions(slug, old_ver, new_ver, kind="plugin", work_dir=None):
 
 
 def cmd_diff(args):
-    """Titik masuk CLI: wp-audit diff <slug> <old-ver> <new-ver>.
+    """CLI entry point: wp-audit diff <slug> <old-ver> <new-ver>.
 
-    Mencetak ringkasan + hunk security ke stdout; bila --out diberikan,
-    menulis JSON lengkap ke file itu. Mengembalikan kode keluar
-    (0 = selesai, 1 = salah satu versi gagal diunduh).
+    Prints the summary + security hunks to stdout; when --out is given,
+    writes the full JSON to that file. Returns an exit code
+    (0 = done, 1 = one version failed to download).
     """
     result = diff_versions(args.slug, args.old_ver, args.new_ver,
                            kind=getattr(args, "kind", "plugin"),
@@ -322,14 +323,14 @@ def cmd_diff(args):
     if out_path:
         with open(out_path, "w", encoding="utf-8") as fh:
             json.dump(result, fh, indent=2, ensure_ascii=False)
-        print("Hasil diff ditulis ke %s" % out_path)
+        print("Diff result written to %s" % out_path)
     return 1 if result.get("error") else 0
 
 
 def register_parser(subparsers):
-    """Daftarkan subcommand `diff` ke parser argparse milik koordinator.
+    """Register the `diff` subcommand on the coordinator argparse parser.
 
-    Snippet wiring (di cli.py, di dalam build_parser atau main):
+    Wiring snippet (in cli.py, inside build_parser or main):
         sub = parser.add_subparsers(dest="command")
         from .diff import register_parser as _reg_diff
         _reg_diff(sub)
@@ -338,23 +339,23 @@ def register_parser(subparsers):
             return diff_mod.cmd_diff(opts)
     """
     parser = subparsers.add_parser(
-        "diff", help="bandingkan dua versi plugin/tema dari wordpress.org")
-    parser.add_argument("slug", help="slug plugin/tema wordpress.org")
-    parser.add_argument("old_ver", help="versi lama, mis. 1.7.1")
-    parser.add_argument("new_ver", help="versi baru, mis. 1.7.2")
+        "diff", help="compare two versions of a plugin/theme from wordpress.org")
+    parser.add_argument("slug", help="wordpress.org plugin/theme slug")
+    parser.add_argument("old_ver", help="old version, e.g. 1.7.1")
+    parser.add_argument("new_ver", help="new version, e.g. 1.7.2")
     parser.add_argument("--kind", choices=["plugin", "theme"],
-                        default="plugin", help="plugin atau tema")
+                        default="plugin", help="plugin or theme")
     parser.add_argument("--out", metavar="FILE", default=None,
-                        help="tulis hasil JSON lengkap ke file ini")
+                        help="write the full JSON result to this file")
     parser.add_argument("--work-dir", default=None,
-                        help="direktori kerja (default: temp, dihapus "
-                             "setelah selesai)")
+                        help="working directory (default: temp, deleted "
+                             "when done)")
     parser.set_defaults(func=cmd_diff)
     return parser
 
 
 if __name__ == "__main__":
-    # Pemakaian manual: python -m wpaudit.diff <slug> <old> <new> [--kind theme]
+    # Manual usage: python -m wpaudit.diff <slug> <old> <new> [--kind theme]
     import argparse as _argparse
     _p = _argparse.ArgumentParser(description=__doc__)
     _p.add_argument("slug")

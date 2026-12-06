@@ -1,16 +1,17 @@
-"""wp-audit — update database lokal (P2 STUB untuk v1.1).
+"""wp-audit — update the local database (P2 STUB for v1.1).
 
-Rencana v1.1: refresh data yang dipakai audit supaya tidak basi —
-riwayat CVE/patched per plugin yang pernah diaudit, probe library
-(data/probe_library.json), profil plugin (data/plugin_profiles.json),
-dan pola statis (data/patterns.json) — dari sumber publik yang sama
-dengan fetch.py (wordpress.org, Patchstack, NVD).
+v1.1 plan: refresh the data audits use so it does not go stale —
+CVE/patched history per plugin ever audited, the probe library
+(data/probe_library.json), plugin profiles
+(data/plugin_profiles.json), and static patterns (data/patterns.json)
+— from the same public sources as fetch.py (wordpress.org,
+Patchstack, NVD).
 
-STATUS: STUB. Fungsi inti ``update_db()`` sengaja melempar
-NotImplementedError("v1.1") — JANGAN pura-pura selesai. Yang sudah
-nyata di v1 ini: ``check_freshness()`` — membandingkan tanggal
-modifikasi tiap file data di data/ dengan hari ini, supaya Arief
-tahu file mana yang sudah basi (> 30 hari) sebelum audit jalan.
+STATUS: STUB. The core function ``update_db()`` deliberately raises
+NotImplementedError("v1.1") — do NOT pretend it is done. What is
+real in v1: ``check_freshness()`` — compares the modification date
+of each data file in data/ against today, so the user knows which
+files are already stale (> 30 days) before an audit runs.
 """
 
 import glob
@@ -19,7 +20,7 @@ from datetime import date
 
 __all__ = ["check_freshness", "update_db", "cmd_updatedb"]
 
-# File data dianggap basi bila lebih tua dari ini (hari).
+# A data file is considered stale when older than this (days).
 STALE_AFTER_DAYS = 30
 
 
@@ -31,14 +32,14 @@ def _data_dir(data_dir=None):
 
 
 def check_freshness(data_dir=None):
-    """Periksa umur tiap file data JSON di data_dir.
+    """Check the age of each JSON data file in data_dir.
 
-    Mengembalikan dict {"date", "files": {nama: {"days_old": n,
+    Returns a dict {"date", "files": {name: {"days_old": n,
     "stale": bool}}, "stale_files": [...], "newest_days_old": n|None}.
-    ``days_old`` dihitung dari mtime file (bukan dari isi file —
-    file data wp-audit tidak menyimpan tanggal di dalamnya).
-    Tidak pernah raise bila direktori/file hilang: file yang hilang
-    dicatat di "missing".
+    ``days_old`` is computed from the file mtime (not from the file
+    contents — wp-audit data files store no date inside).
+    Never raises when a directory/file is missing: missing files are
+    recorded under "missing".
     """
     directory = _data_dir(data_dir)
     result = {"date": date.today().isoformat(), "files": {},
@@ -64,59 +65,59 @@ def check_freshness(data_dir=None):
 
 
 def update_db(data_dir=None):
-    """STUB v1.1 — refresh data CVE/patched/probe library/profil.
+    """STUB v1.1 — refresh CVE/patched/probe-library/profile data.
 
-    Desain (belum diimplementasi): untuk tiap plugin yang pernah
-    diaudit (audits/) + tiap slug di watchlist, tarik ulang
-    fetch_patchstack + fetch_cve_history dan simpan snapshot-nya di
-    data/; lalu refresh data/probe_library.json dan
-    data/plugin_profiles.json dari sumber yang sama. Semua langkah
-    baca-saja terhadap sumber publik; penulisan hanya ke data/ lokal.
+    Design (not implemented yet): for each plugin ever audited
+    (audits/) + each slug on the watchlist, re-fetch
+    fetch_patchstack + fetch_cve_history and store their snapshots in
+    data/; then refresh data/probe_library.json and
+    data/plugin_profiles.json from the same sources. Every step is
+    read-only against public sources; writes go only to local data/.
 
-    Saat ini selalu melempar NotImplementedError("v1.1").
+    Currently always raises NotImplementedError("v1.1").
     """
     raise NotImplementedError(
-        "update_db() adalah fitur v1.1 (refresh database lokal) — belum "
-        "diimplementasi. Yang sudah bisa dipakai sekarang: "
-        "check_freshness() untuk melihat file data mana yang basi.")
+        "update_db() is a v1.1 feature (local database refresh) — not "
+        "implemented yet. What works now: "
+        "check_freshness() to see which data files are stale.")
 
 
 def cmd_updatedb(args):
-    """Handler CLI `wp-audit updatedb` (return exit code).
+    """CLI handler for `wp-audit updatedb` (returns an exit code).
 
-    Tanpa opsi: jalankan check_freshness() (nyata) dan cetak tabel
-    umur file data. `--refresh` meminta update_db() yang sesungguhnya
-    — karena itu STUB v1.1, kembalikan 3 dengan pesan yang jelas.
+    Without options: run check_freshness() (real) and print a table of
+    data-file ages. `--refresh` asks for the real update_db() —
+    because that is a v1.1 STUB, return 3 with a clear message.
     """
     if getattr(args, "refresh", False):
-        print("updatedb --refresh: STUB v1.1 — belum diimplementasi.")
-        print("Yang sudah bisa dipakai: `wp-audit updatedb` (tanpa "
-              "--refresh) untuk memeriksa umur file data.")
+        print("updatedb --refresh: STUB v1.1 — not implemented yet.")
+        print("What works now: `wp-audit updatedb` (without "
+              "--refresh) to check data-file ages.")
         return 3
     data_dir = getattr(args, "data_dir", None)
     result = check_freshness(data_dir)
     print("Freshness data (%s):" % result["date"])
     if not result["files"]:
-        print("  Tidak ada file *.json di %s." % _data_dir(data_dir))
+        print("  No *.json files in %s." % _data_dir(data_dir))
         return 0
     for name in sorted(result["files"]):
         info = result["files"][name]
-        print("  %-24s %3d hari lalu %s"
+        print("  %-24s %3d days ago %s"
               % (name, info["days_old"],
-                 "STALE (> %d hari)" % STALE_AFTER_DAYS
+                 "STALE (> %d days)" % STALE_AFTER_DAYS
                  if info["stale"] else ""))
     if result["stale_files"]:
-        print("File basi: %s — jalankan `wp-audit updatedb --refresh` "
-              "bila v1.1 sudah tersedia." % ", ".join(result["stale_files"]))
+        print("Stale files: %s — run `wp-audit updatedb --refresh` "
+              "once v1.1 is available." % ", ".join(result["stale_files"]))
     else:
-        print("Semua file data masih segar (<= %d hari)."
+        print("All data files are still fresh (<= %d days)."
               % STALE_AFTER_DAYS)
     return 0
 
 
 if __name__ == "__main__":
     _result = check_freshness()
-    print("check_freshness: %d file, %d basi"
+    print("check_freshness: %d files, %d stale"
           % (len(_result["files"]), len(_result["stale_files"])))
     try:
         update_db()

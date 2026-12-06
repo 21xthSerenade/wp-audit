@@ -1,9 +1,9 @@
-"""wp-audit — tahap fetch: metadata wordpress.org, Patchstack, CVE.
+"""wp-audit — fetch stage: wordpress.org metadata, Patchstack, CVE.
 
-Semua fungsi di sini hanya MEMBACA data publik. Tidak ada yang menyentuh
-lab atau situs live. Kegagalan satu sumber (mis. scrape Patchstack pecah
-atau NVD rate limit) dicatat di dict hasil, bukan dilempar sebagai
-exception — audit harus tetap bisa lanjut dengan status "not confirmed".
+All functions here only READ public data. Nothing touches the lab
+or live sites. One source failing (e.g. a broken Patchstack scrape
+or NVD rate limit) is recorded in the result dict, not raised as an
+exception — the audit must still be able to continue with status "not confirmed".
 """
 
 import html
@@ -17,8 +17,8 @@ from datetime import datetime, timezone
 from . import config
 from .utils import http_get
 
-# Kata kunci keamanan di changelog rilis terbaru (jebakan changelog:
-# Patchstack bisa ketinggalan mencatat rilis keamanan terbaru).
+# Security keywords in the latest release changelog (changelog trap:
+# Patchstack may lag behind in recording the newest security release).
 _SECURITY_WORDS = config.SECURITY_CHANGELOG_KEYWORDS
 
 
@@ -27,11 +27,11 @@ _SECURITY_WORDS = config.SECURITY_CHANGELOG_KEYWORDS
 # ---------------------------------------------------------------------------
 
 def _wporg_info(base_url, action, slug):
-    """Panggil API info wordpress.org (GET dulu, POST bila GET gagal).
+    """Call the wordpress.org info API (GET first, POST when GET fails).
 
-    Mengembalikan dict mentah hasil JSON, atau {"error": ...} bila gagal.
+    Return the raw JSON result dict, or {"error": ...} on failure.
     """
-    # GET: parameter request[slug] di query string.
+    # GET: request[slug] parameter in the query string.
     query = urllib.parse.urlencode({"action": action, "request[slug]": slug})
     status, body = http_get(base_url + "?" + query, timeout=config.HTTP_TIMEOUT)
     data = None
@@ -41,8 +41,8 @@ def _wporg_info(base_url, action, slug):
         except ValueError:
             data = None
     if not isinstance(data, dict) or data.get("slug") != slug:
-        # GET gagal / tidak mengembalikan slug yang diminta — coba POST,
-        # karena API 1.2 secara resmi memakai request sebagai POST field.
+        # GET failed / did not return the requested slug — try POST,
+        # because API 1.2 officially takes request as POST fields.
         post_body = urllib.parse.urlencode(
             {"action": action, "request[slug]": slug}
         ).encode("utf-8")
@@ -59,26 +59,26 @@ def _wporg_info(base_url, action, slug):
             with urllib.request.urlopen(req, timeout=config.HTTP_TIMEOUT) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="replace"))
         except Exception as exc:
-            return {"error": "wordpress.org %s gagal (GET %s, POST %s): %s"
-                    % (action, status, "gagal", exc)}
+            return {"error": "wordpress.org %s failed (GET %s, POST %s): %s"
+                    % (action, status, "failed", exc)}
     if not isinstance(data, dict):
-        return {"error": "wordpress.org %s: respons bukan JSON object" % action}
+        return {"error": "wordpress.org %s: response is not a JSON object" % action}
     if data.get("error"):
         return {"error": "wordpress.org: %s" % data["error"]}
     return data
 
 
 def _normalize_meta(raw, kind):
-    """Saring field yang dipakai audit dari respons mentah wordpress.org."""
+    """Filter the fields the audit uses from the raw wordpress.org response."""
     sections = raw.get("sections") or {}
     if not isinstance(sections, dict):
         sections = {}
     changelog = sections.get("changelog") or ""
-    # Changelog bisa berupa HTML — buang tag supaya keyword mudah dicari.
+    # A changelog can be HTML — strip tags so keywords are easy to find.
     changelog_text = re.sub(r"<[^>]+>", " ", changelog)
     changelog_text = re.sub(r"\s+", " ", changelog_text).strip()
-    # Nama dari wordpress.org bisa mengandung HTML entities (mis.
-    # &#8211;) — decode supaya tampil bersih di laporan.
+    # Names from wordpress.org can contain HTML entities (e.g.
+    # &#8211;) — decode so they display cleanly in reports.
     name = raw.get("name")
     if isinstance(name, str):
         name = html.unescape(re.sub(r"<[^>]+>", " ", name)).strip()
@@ -101,7 +101,7 @@ def _normalize_meta(raw, kind):
 
 
 def fetch_plugin(slug):
-    """Metadata plugin dari wordpress.org API v1.2 (termasuk download_link)."""
+    """Plugin metadata from the wordpress.org API v1.2 (including download_link)."""
     raw = _wporg_info(config.WPORG_PLUGIN_API, "plugin_information", slug)
     if raw.get("error"):
         return {"kind": "plugin", "slug": slug, "error": raw["error"]}
@@ -109,7 +109,7 @@ def fetch_plugin(slug):
 
 
 def fetch_theme(slug):
-    """Metadata tema dari wordpress.org API v1.2 (setara fetch_plugin)."""
+    """Theme metadata from the wordpress.org API v1.2 (same as fetch_plugin)."""
     raw = _wporg_info(config.WPORG_THEME_API, "theme_information", slug)
     if raw.get("error"):
         return {"kind": "theme", "slug": slug, "error": raw["error"]}
@@ -117,15 +117,15 @@ def fetch_theme(slug):
 
 
 def query_popular(kind="plugin", page=1, per_page=50, browse="popular"):
-    """Daftar plugin/tema populer dari wordpress.org API v1.2.
+    """List of popular plugins/themes from the wordpress.org API v1.2.
 
-    Dipakai `wp-audit hunt` untuk mengumpulkan kandidat dalam satu band
-    installs. Mengembalikan list dict {slug, name, version,
-    active_installs, last_updated} (bisa kosong bila gagal — pemanggil
-    yang memutuskan lanjut/berhenti, JANGAN raise).
+    Used by `wp-audit hunt` to collect candidates in one installs band.
+    Returns a list of dicts {slug, name, version,
+    active_installs, last_updated} (may be empty on failure — the caller
+    decides continue/stop, do NOT raise).
 
-    API query (action query_plugins / query_themes) mengembalikan
-    {"plugins": [...]} / {"themes": [...]}; tiap item sudah membawa
+    The query API (action query_plugins / query_themes) returns
+    {"plugins": [...]} / {"themes": [...]}; each item already carries
     slug + active_installs + last_updated.
     """
     base = (config.WPORG_PLUGIN_API if kind == "plugin"
@@ -146,7 +146,7 @@ def query_popular(kind="plugin", page=1, per_page=50, browse="popular"):
         except ValueError:
             data = None
     if not isinstance(data, dict) or not isinstance(data.get(key), list):
-        # GET gagal — coba POST (API 1.2 resmi memakai POST field).
+        # GET failed — try POST (API 1.2 officially takes POST fields).
         post_body = urllib.parse.urlencode({
             "action": action,
             "request[browse]": browse,
@@ -191,24 +191,24 @@ def query_popular(kind="plugin", page=1, per_page=50, browse="popular"):
 
 
 # ---------------------------------------------------------------------------
-# Patchstack Vulnerability Database (scrape — TIDAK ada API publik)
+# Patchstack Vulnerability Database (scrape — NO public API)
 # ---------------------------------------------------------------------------
 
 def fetch_patchstack(slug, kind="plugin"):
-    """Scrape halaman Patchstack DB untuk satu plugin/tema.
+    """Scrape the Patchstack DB page for one plugin/theme.
 
-    PERINGATAN: Patchstack TIDAK menyediakan API publik, jadi fungsi ini
-    mengandalkan pola HTML halaman mereka. Scraper ini RAPUH — bila
-    Patchstack mengubah markup, hitungan present/patched dan status VDP
-    bisa salah atau hilang. Karena itu:
-      - bila scrape gagal, kembalikan dict dengan kunci "error" dan
-        vdp_status "not confirmed" — JANGAN crash, biarkan audit lanjut
-        dan catat statusnya sebagai tidak terkonfirmasi;
-      - JANGAN pernah menebak status VDP dari ketiadaan data.
+    WARNING: Patchstack provides NO public API, so this function relies
+    on their page HTML patterns. This scraper is FRAGILE — when
+    Patchstack changes markup, the present/patched counts and VDP status
+    can be wrong or missing. Therefore:
+      - when the scrape fails, return a dict with an "error" key and
+        vdp_status "not confirmed" — do NOT crash, let the audit continue
+        and record the status as unconfirmed;
+      - NEVER guess the VDP status from missing data.
 
-    Mengembalikan dict: slug, kind, url, present (int|None),
+    Returns a dict: slug, kind, url, present (int|None),
     patched (int|None), vdp_status ("active"|"none"|"not confirmed"),
-    error (bila ada).
+    error (when present).
     """
     if kind == "theme":
         url = config.PATCHSTACK_THEME_URL.format(slug=slug)
@@ -224,23 +224,23 @@ def fetch_patchstack(slug, kind="plugin"):
     }
     status, html = http_get(url, timeout=config.HTTP_TIMEOUT)
     if status == 0:
-        result["error"] = "Patchstack tidak bisa dijangkau: %s" % html
+        result["error"] = "Patchstack unreachable: %s" % html
         return result
     if status == 404:
-        result["error"] = "Patchstack: halaman %s tidak ditemukan (404) — " \
-            "plugin/tema mungkin belum ada di database mereka" % url
+        result["error"] = "Patchstack: page %s not found (404) — " \
+            "plugin/theme may not be in their database yet" % url
         return result
     if status != 200:
         result["error"] = "Patchstack: HTTP %s" % status
         return result
 
-    text = re.sub(r"<[^>]+>", " ", html)          # buang tag HTML
-    text = re.sub(r"\s+", " ", text)              # rapikan whitespace
-    # Jumlah kerentanan: halaman menampilkan "N present M patched" di
-    # dekat judul plugin. Pola berpasangan ini yang dipakai dulu, karena
-    # pola longgar ("N vulnerabilities") rawan menangkap angka lain —
-    # mis. tahun dari tanggal di tabel riwayat ("15/05/2007
-    # Vulnerabilities" pernah terbaca sebagai present=2007).
+    text = re.sub(r"<[^>]+>", " ", html)          # strip HTML tags
+    text = re.sub(r"\s+", " ", text)              # tidy whitespace
+    # Vulnerability count: the page shows "N present M patched" near
+    # the plugin title. This paired pattern is tried first, because a
+    # loose pattern ("N vulnerabilities") risks catching other numbers —
+    # e.g. a year from a date in the history table ("15/05/2007
+    # Vulnerabilities" was once read as present=2007).
     m = re.search(r"(\d[\d,]*)\s+present\s+(\d[\d,]*)\s+patched",
                   text, re.IGNORECASE)
     if m:
@@ -263,31 +263,31 @@ def fetch_patchstack(slug, kind="plugin"):
                 result["patched"] = int(m.group(1).replace(",", ""))
             except ValueError:
                 pass
-    # Status VDP: labelnya muncul tepat setelah "WordPress Plugin/Theme"
-    # di header halaman ("WordPress Plugin No VDP ..."). Pola berjangkar
-    # ini yang dipakai — pencarian bebas "Active VDP" di seluruh halaman
-    # pernah false positive karena menu footer mengandung frasa
-    # "Active VDP directory".
+    # VDP status: the label appears right after "WordPress Plugin/Theme"
+    # in the page header ("WordPress Plugin No VDP ..."). This anchored
+    # pattern is used — a free "Active VDP" search across the whole page
+    # once gave a false positive because the footer menu contains the
+    # phrase "Active VDP directory".
     m = re.search(r"WordPress\s+(?:Plugin|Theme)\s+(No\s+VDP|Active\s+VDP)",
                   text, re.IGNORECASE)
     if m:
         label = re.sub(r"\s+", " ", m.group(1)).lower()
         result["vdp_status"] = "active" if label == "active vdp" else "none"
-    # Bila tidak ada pola yang cocok, tetap "not confirmed" — jangan tebak.
+    # When no pattern matches, stay "not confirmed" — do not guess.
     if result["present"] is None and result["patched"] is None \
             and result["vdp_status"] == "not confirmed":
-        result["error"] = "Patchstack: pola scrape tidak cocok dengan HTML " \
-            "halaman saat ini — hitungan & status VDP tidak terkonfirmasi " \
-            "(mungkin markup berubah)"
+        result["error"] = "Patchstack: scrape pattern does not match the " \
+            "current page HTML — counts & VDP status unconfirmed " \
+            "(markup may have changed)"
     return result
 
 
 # ---------------------------------------------------------------------------
-# Riwayat CVE: NVD (+ WPScan bila token ada)
+# CVE history: NVD (+ WPScan when a token exists)
 # ---------------------------------------------------------------------------
 
 def _nvd_cvss(vuln):
-    """Ambil skor CVSS 3.1 dari satu entri NVD (bila ada)."""
+    """Get the CVSS 3.1 score from one NVD entry (when present)."""
     metrics = vuln.get("metrics") or {}
     for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
         entries = metrics.get(key)
@@ -298,12 +298,12 @@ def _nvd_cvss(vuln):
 
 
 def _fetch_nvd(slug):
-    """Cari CVE di NVD API v2 berdasarkan keyword = slug.
+    """Search CVEs in NVD API v2 by keyword = slug.
 
-    Tanpa API key, NVD membatasi 5 request / 30 detik — bila kena 403/429,
-    kembalikan list berisi satu dict {"error": ...} dengan pesan yang
-    jelas, supaya pemanggil tahu datanya tidak lengkap (bukan "tidak ada
-    CVE"). Dengan key di env NVD_API_KEY, limit naik dan header dikirim.
+    Without an API key, NVD limits to 5 requests / 30 seconds — on 403/429,
+    return a list with one dict {"error": ...} with a clear message, so the
+    caller knows the data is incomplete (not "no CVEs"). With a key in env
+    NVD_API_KEY, the limit rises and the header is sent.
     """
     params = {"keywordSearch": slug, "resultsPerPage": 50}
     url = config.NVD_API_BASE + "?" + urllib.parse.urlencode(params)
@@ -313,18 +313,18 @@ def _fetch_nvd(slug):
         headers["apiKey"] = api_key
     status, body = http_get(url, timeout=config.HTTP_TIMEOUT, headers=headers)
     if status in (403, 429):
-        return [{"error": "NVD rate limit / akses ditolak (HTTP %s). "
-                          "Tanpa API key NVD membatasi 5 request/30 detik; "
-                          "tunggu sebentar lalu ulangi, atau isi env "
+        return [{"error": "NVD rate limit / access denied (HTTP %s). "
+                          "Without an API key NVD limits to 5 requests/30 seconds; "
+                          "wait a moment then retry, or set env "
                           "NVD_API_KEY." % status}]
     if status == 0:
-        return [{"error": "NVD tidak bisa dijangkau: %s" % body}]
+        return [{"error": "NVD unreachable: %s" % body}]
     if status != 200:
         return [{"error": "NVD: HTTP %s" % status}]
     try:
         data = json.loads(body)
     except ValueError:
-        return [{"error": "NVD: respons bukan JSON"}]
+        return [{"error": "NVD: response is not JSON"}]
     out = []
     for item in data.get("vulnerabilities") or []:
         cve = item.get("cve") or {}
@@ -344,10 +344,10 @@ def _fetch_nvd(slug):
 
 
 def _fetch_wpscan(slug, kind, token):
-    """Cari entri WPScan API v3 — hanya bila token diberikan.
+    """Search WPScan API v3 entries — only when a token is given.
 
-    Token TIDAK PERNAH wajib: tanpa token fungsi ini mengembalikan list
-    kosong dan audit tetap jalan dengan data NVD saja.
+    A token is NEVER required: without one this function returns an empty
+    list and the audit still runs with NVD data only.
     """
     base = config.WPSCAN_PLUGIN_URL if kind == "plugin" \
         else config.WPSCAN_THEME_URL
@@ -355,21 +355,21 @@ def _fetch_wpscan(slug, kind, token):
     headers = {"Authorization": "Token token=%s" % token}
     status, body = http_get(url, timeout=config.HTTP_TIMEOUT, headers=headers)
     if status in (401, 403):
-        return [{"error": "WPScan: token ditolak (HTTP %s) — cek WPSCAN_TOKEN"
+        return [{"error": "WPScan: token rejected (HTTP %s) — check WPSCAN_TOKEN"
                           % status}]
     if status == 404:
-        return []  # slug tidak ada di WPScan — bukan error
+        return []  # slug not in WPScan — not an error
     if status == 0:
-        return [{"error": "WPScan tidak bisa dijangkau: %s" % body}]
+        return [{"error": "WPScan unreachable: %s" % body}]
     if status != 200:
         return [{"error": "WPScan: HTTP %s" % status}]
     try:
         data = json.loads(body)
     except ValueError:
-        return [{"error": "WPScan: respons bukan JSON"}]
+        return [{"error": "WPScan: response is not JSON"}]
     out = []
     for vuln in data.get("vulnerabilities") or []:
-        # ID utama: CVE dari references bila ada, kalau tidak pakai ID WPScan.
+        # Primary ID: CVE from references when present, otherwise the WPScan ID.
         cve_id = None
         for ref in vuln.get("references") or []:
             m = re.search(r"CVE-\d{4}-\d+", ref.get("url") or "",
@@ -389,12 +389,12 @@ def _fetch_wpscan(slug, kind, token):
 
 
 def fetch_cve_history(slug, token=None, kind="plugin"):
-    """Riwayat CVE: NVD selalu, WPScan hanya bila token tersedia.
+    """CVE history: NVD always, WPScan only when a token is available.
 
-    Token diambil dari argumen, kalau kosong dari env WPSCAN_TOKEN.
-    Mengembalikan list dict {id, published, description, cvss, source}.
-    Bila satu sumber gagal, entrinya berupa {"error": ...} di dalam list
-    supaya pemanggil tahu datanya tidak lengkap.
+    The token comes from the argument, or from env WPSCAN_TOKEN when empty.
+    Returns a list of dicts {id, published, description, cvss, source}.
+    When one source fails, its entry is an {"error": ...} inside the list
+    so the caller knows the data is incomplete.
     """
     token = token or os.environ.get("WPSCAN_TOKEN")
     results = _fetch_nvd(slug)
@@ -404,11 +404,11 @@ def fetch_cve_history(slug, token=None, kind="plugin"):
 
 
 # ---------------------------------------------------------------------------
-# Freshness gate — peringatan sebelum audit dimulai
+# Freshness gate — warnings before the audit starts
 # ---------------------------------------------------------------------------
 
 def _parse_last_updated(value):
-    """Parse tanggal last_updated wordpress.org (beberapa format)."""
+    """Parse a wordpress.org last_updated date (several formats)."""
     if not value:
         return None
     value = value.strip()
@@ -418,7 +418,7 @@ def _parse_last_updated(value):
             return datetime.strptime(value, fmt).replace(tzinfo=timezone.utc)
         except ValueError:
             continue
-    # Fallback: ambil 10 karakter pertama YYYY-MM-DD bila cocok.
+    # Fallback: take the first 10 characters YYYY-MM-DD when they match.
     m = re.match(r"(\d{4})-(\d{2})-(\d{2})", value)
     if m:
         try:
@@ -430,68 +430,68 @@ def _parse_last_updated(value):
 
 
 def freshness_gate(meta, ps, exclude_slugs=None):
-    """Daftar peringatan kelayakan target (aturan hunt Arief + strict mode).
+    """List of target eligibility warnings (hunt rules + strict mode).
 
-    Ini PERINGATAN, bukan hard stop — kecuali slug ada di exclude_slugs
-    (sudah pernah diaudit). Keputusan akhir tetap di tangan Arief.
-    Argumen exclude_slugs: daftar slug yang sudah diaudit, disuplai
-    pemanggil (mis. dari ledger) — fungsi ini TIDAK membaca file shortlist
-    sendiri supaya tetap deterministik dan mudah dites.
+    These are WARNINGS, not a hard stop — unless the slug is in exclude_slugs
+    (already audited). The final decision stays with the user.
+    The exclude_slugs argument: a list of already-audited slugs, supplied
+    by the caller (e.g. from the ledger) — this function does NOT read the
+    shortlist file itself, to stay deterministic and easy to test.
     """
     warnings = []
     slug = meta.get("slug")
     if meta.get("error"):
-        warnings.append("metadata wordpress.org gagal diambil: %s"
+        warnings.append("wordpress.org metadata failed to fetch: %s"
                         % meta["error"])
-        return warnings  # tanpa metadata, gate lain tidak bisa dinilai
+        return warnings  # without metadata, other gates cannot be scored
     if not meta.get("version"):
-        warnings.append("versi terbaru tidak bisa dikonfirmasi dari "
-                        "wordpress.org — audit tidak boleh jalan sebelum "
-                        "versi dipastikan")
+        warnings.append("latest version cannot be confirmed from "
+                        "wordpress.org — the audit must not run before "
+                        "the version is confirmed")
     if not meta.get("download_link"):
-        warnings.append("tidak ada download_link — plugin/tema mungkin "
-                        "closed di wordpress.org (gagal aturan publicly "
-                        "available)")
-    # Umur rilis terakhir (> 3 tahun = di luar jendela Patchstack).
+        warnings.append("no download_link — plugin/theme may be "
+                        "closed on wordpress.org (fails the publicly "
+                        "available rule)")
+    # Age of the latest release (> 3 years = outside the Patchstack window).
     updated = _parse_last_updated(meta.get("last_updated"))
     if updated is None:
-        warnings.append("tanggal last_updated tidak bisa dibaca: %r"
+        warnings.append("last_updated date unreadable: %r"
                         % meta.get("last_updated"))
     else:
         age_days = (datetime.now(timezone.utc) - updated).days
         if age_days > config.MAX_LAST_UPDATED_DAYS:
-            warnings.append("terakhir diperbarui %s (%d hari lalu, > 3 "
-                            "tahun) — di luar jendela eligibility Patchstack"
+            warnings.append("last updated %s (%d days ago, > 3 "
+                            "years) — outside the Patchstack eligibility window"
                             % (meta.get("last_updated"), age_days))
-    # Jebakan changelog: rilis terbaru menambal keamanan — Patchstack bisa
-    # ketinggalan mencatatnya, jadi kelas itu rawan duplikat / sudah fix.
+    # Changelog trap: the latest release patches security — Patchstack may
+    # lag behind in recording it, so that class risks duplicates / already fixed.
     changelog_head = (meta.get("changelog") or "")[:2000].lower()
     hit = [w for w in _SECURITY_WORDS if w in changelog_head]
     if hit:
-        warnings.append("changelog rilis terbaru mengandung kata keamanan "
-                        "(%s) — kemungkinan rilis keamanan; cek dulu apakah "
-                        "fix-nya lengkap sebelum audit" % ", ".join(hit))
-    # Aturan hunt Arief: < 50.000 installs = peringatan (bukan hard stop;
-    # Patchstack sendiri menerima >= 100, tapi hunt menargetkan > 50K).
+        warnings.append("latest release changelog contains security words "
+                        "(%s) — possibly a security release; check first whether "
+                        "the fix is complete before auditing" % ", ".join(hit))
+    # Hunt rule: < 50,000 installs = warning (not a hard stop;
+    # Patchstack itself accepts >= 100, but the hunt targets > 50K).
     installs = meta.get("active_installs")
     if isinstance(installs, int) and installs < config.MIN_ACTIVE_INSTALLS:
-        warnings.append("active_installs %d < %d (aturan hunt Arief) — "
-                        "tetap bisa diaudit, tapi di bawah target hunt"
+        warnings.append("active_installs %d < %d (hunt rule) — "
+                        "still auditable, but below the hunt target"
                         % (installs, config.MIN_ACTIVE_INSTALLS))
-    # Status VDP Patchstack.
+    # Patchstack VDP status.
     if isinstance(ps, dict):
         if ps.get("error"):
-            warnings.append("Patchstack tidak terkonfirmasi: %s" % ps["error"])
+            warnings.append("Patchstack unconfirmed: %s" % ps["error"])
         elif ps.get("vdp_status") == "none":
-            warnings.append("No VDP di Patchstack — peran Contributor ke "
-                            "atas out of scope; fallback-nya vendor "
-                            "disclosure, bukan Patchstack")
+            warnings.append("No VDP on Patchstack — Contributor and higher "
+                            "roles out of scope; fallback is vendor "
+                            "disclosure, not Patchstack")
         elif ps.get("vdp_status") == "not confirmed":
-            warnings.append("status VDP Patchstack tidak terkonfirmasi — "
-                            "jangan andalkan peran Contributor sebelum dicek "
-                            "manual")
-    # Sudah pernah diaudit (daftar disuplai pemanggil).
+            warnings.append("Patchstack VDP status unconfirmed — "
+                            "do not rely on the Contributor role before a "
+                            "manual check")
+    # Already audited (list supplied by the caller).
     if exclude_slugs and slug in set(exclude_slugs):
-        warnings.append("slug %s sudah pernah diaudit (daftar exclusion) — "
-                        "lewati, jangan audit ulang tanpa alasan" % slug)
+        warnings.append("slug %s already audited (exclusion list) — "
+                        "skip, do not re-audit without a reason" % slug)
     return warnings

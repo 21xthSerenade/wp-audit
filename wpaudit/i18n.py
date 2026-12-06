@@ -105,7 +105,35 @@ STRINGS = {
     },
     "hunt_exhausted": {
         "id": "has been audit all — sudah di audit semua",
-        "en": "has been audit all — everything audited",
+        "en": "all targets have been audited",
+    },
+    "hunt_cold_label": {
+        "id": "SEPI",
+        "en": "COLD",
+    },
+    "cookie_jar_not_available": {
+        "id": "cookie jar tidak tersedia",
+        "en": "cookie jar not available",
+    },
+    "cookie_jar_role_not_available": {
+        "id": "cookie jar untuk role {role} tidak tersedia",
+        "en": "cookie jar for role {role} not available",
+    },
+    "confirm_yes_prompt": {
+        "id": "Ketik YA untuk lanjut: ",
+        "en": "Type YES to continue: ",
+    },
+    "below_100k": {
+        "id": "DI BAWAH 100K",
+        "en": "BELOW 100K",
+    },
+    "without_control_pair": {
+        "id": "tanpa control pair",
+        "en": "without control pair",
+    },
+    "control_pair_failed": {
+        "id": "control pair gagal — jangan klaim finding",
+        "en": "control pair failed — do not claim finding",
     },
     "rate_limit_forced": {
         "id": "Rate limiting dipaksa ON (--allow-remote-lab mengabaikan "
@@ -136,15 +164,16 @@ def set_lang(lang):
 
 
 def get_lang():
-    """Bahasa aktif saat ini."""
+    """Current active language."""
     return _LANG
 
 
 def t(key, lang=None, **kwargs):
-    """Ambil string katalog (format dengan kwargs bila ada).
+    """Fetch a catalog string (format with kwargs when given).
 
-    ``lang`` None -> bahasa aktif. Kunci hilang -> fallback English,
-    lalu kunci itu sendiri. Format yang gagal -> string mentah.
+    ``lang`` None -> active language. Missing key -> fall back to
+    English, then to the key itself. A failed format returns the
+    raw string.
     """
     lang = lang or _LANG
     entry = STRINGS.get(key)

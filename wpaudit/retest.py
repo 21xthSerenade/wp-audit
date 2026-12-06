@@ -1,46 +1,46 @@
-"""retest.py — CVE re-test + retest mode untuk wp-audit.
+"""retest.py — CVE re-test + retest mode for wp-audit.
 
-Dua mode retest, keduanya LAB-ONLY (localhost saja — guard diwarisi dari
-probes.run_probe, modul ini TIDAK PERNAH mem-bypass guard itu):
+Two retest modes, both LAB-ONLY (localhost only — the guard is inherited
+from probes.run_probe, this module NEVER bypasses that guard):
 
-1. CVE re-test (cve_retest): untuk tiap CVE dari riwayat plugin, verifikasi
-   dua lapis — (a) statis: apakah pola sink kelas bug-nya masih ada di kode
-   (memakai static.verify_cve_history, diimpor bukan diduplikasi), dan
-   (b) dinamis: re-probe kelas bug-nya di lab lewat probes.run_probe.
-   Pola ini meniru audit manual:
-   - Redirection 5.10.1 P11: CVE-2011-4562 (Referer XSS di log view)
-     dikonfirmasi tertutup secara dinamis — payload Referer/User-Agent
-     masuk log tapi sudah disanitasi (sanitize_url / sanitize_text_field),
-     admin membacanya tanpa payload mentah -> CLOSED.
-   - Instagram Feed 6.17.2 P4: fix CVE-2026-12002 (CSRF overwrite token
-     oEmbed) dikonfirmasi dinamis — handler kini menuntut nonce sbi_con,
-     request tanpa nonce ditolak -> CLOSED.
-   Jadi "fixed" di sini berarti: kode tidak lagi mengandung sink-nya DAN
-   probe dinamis kelas bug-nya tertutup. Satu lapis saja tidak cukup
-   untuk klaim penuh — bila salah satu lapis tidak bisa diputuskan,
-   verdict-nya "inconclusive", bukan "fixed".
+1. CVE re-test (cve_retest): for each CVE from the plugin's history, verify
+   in two layers — (a) static: whether the bug class's sink pattern is still
+   in the code (using static.verify_cve_history, imported not duplicated),
+   and (b) dynamic: re-probe the bug class in the lab via probes.run_probe.
+   This pattern mirrors manual audits:
+   - Redirection 5.10.1 P11: CVE-2011-4562 (Referer XSS in the log view)
+     confirmed closed dynamically — the Referer/User-Agent payload
+     entered the log but was already sanitised (sanitize_url /
+     sanitize_text_field), and the admin read it without raw payload -> CLOSED.
+   - Instagram Feed 6.17.2 P4: fix for CVE-2026-12002 (CSRF oEmbed token
+     overwrite) confirmed dynamically — the handler now requires the sbi_con
+     nonce, requests without a nonce are refused -> CLOSED.
+   So "fixed" here means: the code no longer contains the sink AND
+   the dynamic probe of the bug class is closed. One layer alone is not
+   enough for a full claim — when one layer cannot be decided,
+   the verdict is "inconclusive", not "fixed".
 
-2. Retest mode (retest): jalankan ulang SET probe yang sama dari audit
-   lama (dynamic.json) terhadap versi BARU plugin di lab, lalu bandingkan
-   verdict lama vs baru. Pola ini meniru retest URE F1+B-5:
-   - Baseline direproduksi dulu di versi LAMA bila memungkinkan (di sini
-     baseline = verdict yang tercatat di dynamic.json audit lama; bila lab
-     versi lama masih tersedia, jalankan retest terhadap lab lama dulu
-     untuk memastikan baseline-nya masih mereproduksi — jangan percaya
-     buta pada file lama bila lab-nya sudah berubah).
-   - Lalu versi BARU dites dengan probe yang SAMA PERSIS (id probe sama,
-     bukan probe baru yang mirip) — hanya dengan begitu "fixed" berarti
-     perbaikannya yang menutup, bukan probe-nya yang berubah.
-   - Hasil: fixed (dulu CONFIRMED, kini closed), still_open (masih
-     CONFIRMED), new (dulu closed, kini CONFIRMED = regresi), inconclusive
-     (salah satu sisi tidak bisa diputuskan — JANGAN diklaim fixed).
+2. Retest mode (retest): re-run the SAME probe set from an old audit
+   (dynamic.json) against the NEW version of the plugin in the lab, then
+   compare the old vs new verdicts. This pattern mirrors the URE F1+B-5 retest:
+   - The baseline is reproduced first on the OLD version when possible (here
+     the baseline = the verdict recorded in the old audit's dynamic.json;
+     when the old-version lab is still available, run the retest against
+     the old lab first to make sure the baseline still reproduces — do not
+     trust old files blindly when the lab has changed).
+   - Then the NEW version is tested with the EXACT SAME probes (same probe
+     ids, not new probes that look similar) — only then does "fixed" mean
+     the fix closed it, not that the probe changed.
+   - Results: fixed (was CONFIRMED, now closed), still_open (still
+     CONFIRMED), new (was closed, now CONFIRMED = regression), inconclusive
+     (one side cannot be decided — NEVER claim fixed).
 
-Keterbatasan jujur: probe library bersifat generik (URL/template contoh).
-Untuk CVE/probe yang butuh fixture spesifik plugin (mis. shortcode dengan
-payload, token asli), re-probe otomatis hanya memberi sinyal awal — bukti
-penuh tetap butuh probe yang disesuaikan manual, seperti P4/P5/P11 di
-audit manual. Kelas tanpa probe di library dicatat "manual-only" dan
-tidak pernah diklaim fixed dari dinamis.
+Honest limits: the probe library is generic (example URLs/templates).
+For CVEs/probes needing plugin-specific fixtures (e.g. a shortcode with a
+payload, a real token), automatic re-probing only gives an early signal —
+full proof still needs a manually adapted probe, like P4/P5/P11 in
+manual audits. Classes with no probe in the library are recorded as
+"manual-only" and are never claimed fixed from dynamic testing.
 """
 
 import argparse
@@ -50,7 +50,7 @@ import os
 try:
     from .probes import load_library, run_probe
     from .static import verify_cve_history
-except Exception:  # pragma: no cover - dipakai langsung di luar paket
+except Exception:  # pragma: no cover - used directly outside the package
     import sys as _sys
     _sys.path.insert(0, os.path.join(os.path.dirname(
         os.path.abspath(__file__)), ".."))
@@ -59,25 +59,25 @@ except Exception:  # pragma: no cover - dipakai langsung di luar paket
 
 
 # ---------------------------------------------------------------------------
-# Tabel mapping kelas CVE -> probe id di data/probe_library.json
+# Mapping table: CVE class -> probe id in data/probe_library.json
 # ---------------------------------------------------------------------------
-# Setiap id di bawah ini ADA di probe_library.json (dicek saat impor test).
-# Kelas yang tidak punya probe yang memadai dicatat di
-# CVE_CLASS_MANUAL_ONLY — re-probe otomatis tidak bisa membuktikannya.
+# Every id below EXISTS in probe_library.json (checked at test import).
+# Classes without an adequate probe are recorded in
+# CVE_CLASS_MANUAL_ONLY — automatic re-probing cannot prove them.
 CVE_CLASS_TO_PROBES = {
-    # Stored XSS: nilai tersimpan (display_name, caption, dsb.) tampil mentah.
+    # Stored XSS: stored values (display_name, caption, etc.) render raw.
     "stored-xss": ["stored-xss-display", "shortcode-xss",
                    "second-order-diff"],
-    # Reflected XSS: payload dari request langsung terpantul di respons.
-    # Library belum punya probe reflected-XSS murni; shortcode/dom adalah
-    # proksi terdekat — lihat CVE_CLASS_MANUAL_ONLY.
+    # Reflected XSS: the payload from the request reflects directly in the response.
+    # The library has no pure reflected-XSS probe yet; shortcode/dom are
+    # the closest proxies — see CVE_CLASS_MANUAL_ONLY.
     "reflected-xss": ["shortcode-xss", "dom-xss-hash"],
     "sqli": ["sqli-error"],
     "idor": ["idor-object", "info-disclosure-private-post"],
-    # Missing auth: endpoint tanpa permission_callback / cap check.
+    # Missing auth: endpoint without permission_callback / cap check.
     "missing-auth": ["rest-no-perm", "unauth-ajax-nopriv",
                      "auth-ajax-no-cap"],
-    # Priv-esc: tidak ada probe khusus; proksi AJAX/REST + manual-only.
+    # Priv-esc: no dedicated probe; AJAX/REST proxies + manual-only.
     "priv-esc": ["auth-ajax-no-cap", "rest-wrong-method"],
     "csrf": ["csrf-no-nonce"],
     "ssrf": ["ssrf-webhook"],
@@ -87,21 +87,21 @@ CVE_CLASS_TO_PROBES = {
     "info-disclosure": ["info-disclosure-private-post", "idor-object"],
 }
 
-# Kelas yang re-probe otomatisnya HANYA proksi — verdict dinamis untuk
-# kelas ini tidak boleh berdiri sendiri; butuh konfirmasi manual.
+# Classes whose automatic re-probe is ONLY a proxy — the dynamic verdict for
+# these classes must not stand alone; manual confirmation is needed.
 CVE_CLASS_MANUAL_ONLY = {
-    "reflected-xss": ("Library belum punya probe reflected-XSS murni; "
-                      "shortcode-xss/dom-xss-hash hanya proksi. Bukti penuh "
-                      "butuh request dengan payload di parameter lalu cek "
-                      "pantulan mentah di respons, seperti P11 Redirection."),
-    "priv-esc": ("Tidak ada probe priv-esc khusus di library; "
-                 "auth-ajax-no-cap/rest-wrong-method hanya menguji guard "
-                 "capability di jalurnya. Eskalasi peran penuh (mis. "
-                 "Subscriber -> Admin) harus dibuktikan manual dua akun, "
-                 "seperti retest URE F1/B-5."),
+    "reflected-xss": ("The library has no pure reflected-XSS probe yet; "
+                      "shortcode-xss/dom-xss-hash are only proxies. Full proof "
+                      "needs a request with a payload in a parameter, then checking "
+                      "for a raw reflection in the response, like Redirection P11."),
+    "priv-esc": ("No dedicated priv-esc probe in the library; "
+                 "auth-ajax-no-cap/rest-wrong-method only test the "
+                 "capability guard on their path. Full role escalation (e.g. "
+                 "Subscriber -> Admin) must be proven manually with two accounts, "
+                 "like the URE F1/B-5 retest."),
 }
 
-# Kata kunci deskripsi CVE -> kelas (urutan penting: yang spesifik dulu).
+# CVE description keywords -> class (order matters: specific first).
 _CVE_CLASS_KEYWORDS = [
     (("stored cross-site scripting", "stored xss"), "stored-xss"),
     (("reflected cross-site scripting", "reflected xss"), "reflected-xss"),
@@ -123,10 +123,10 @@ _CVE_CLASS_KEYWORDS = [
 
 
 def classify_cve(cve):
-    """Tebak kelas CVE dari deskripsinya. Kembalikan nama kelas atau None.
+    """Guess a CVE's class from its description. Return the class name or None.
 
-    None = kelas tidak dikenali -> manual-only (jangan ditebak ke kelas
-    lain; salah kelas = probe salah = verdict menyesatkan).
+    None = unrecognised class -> manual-only (do not guess another class;
+    wrong class = wrong probe = misleading verdict).
     """
     desc = (cve.get("description") or "").lower()
     for keywords, cls in _CVE_CLASS_KEYWORDS:
@@ -136,7 +136,7 @@ def classify_cve(cve):
 
 
 def _normalise_cve(entry):
-    """Terima dict {id, description} atau string "CVE-...: deskripsi"."""
+    """Accept a dict {id, description} or a string "CVE-...: description"."""
     if isinstance(entry, dict):
         return {"id": entry.get("id", "?"),
                 "description": entry.get("description", "")}
@@ -150,9 +150,9 @@ def _normalise_cve(entry):
 def _fix_in_code(static_verdict):
     """static.verify_cve_history -> True/False/None.
 
-    True  = "likely-fixed (pattern not found)" (sink tidak ditemukan).
-    False = "needs-manual-review" + sink masih ada di kode.
-    None  = "needs-manual-review" tanpa sink terpetakan (soal gate/role).
+    True  = "likely-fixed (pattern not found)" (sink not found).
+    False = "needs-manual-review" + sink still in the code.
+    None  = "needs-manual-review" with no mapped sink (a gate/role issue).
     """
     if not static_verdict:
         return None
@@ -170,18 +170,18 @@ def _fix_in_code(static_verdict):
 
 def cve_retest(slug, version, lab_url, audit_dir, cve_list, static_root,
                cookies=None, context=None):
-    """Re-test riwayat CVE: verifikasi statis + re-probe dinamis per CVE.
+    """Re-test CVE history: static verification + dynamic re-probe per CVE.
 
-    slug/version: plugin yang sedang dites. lab_url: lab lokal (guard
-    localhost diwarisi run_probe — host non-lokal ditolak). audit_dir:
-    direktori tempat cve-retest.json ditulis. cve_list: list dict
-    {id, description} (atau string "ID: deskripsi"). static_root: root
-    direktori kode plugin yang sudah diekstrak (dipakai verify_cve_history).
-    cookies/context: diteruskan ke run_probe (jar cookie per peran,
-    placeholder fixture) — opsional.
+    slug/version: the plugin being tested. lab_url: local lab (the
+    localhost guard is inherited from run_probe — non-local hosts are refused).
+    audit_dir: the directory where cve-retest.json is written. cve_list: list
+    of dicts {id, description} (or strings "ID: description"). static_root:
+    the root directory of the extracted plugin code (used by
+    verify_cve_history). cookies/context: passed to run_probe (per-role
+    cookie jar, fixture placeholders) — optional.
 
-    Kembalikan dict payload yang sama dengan yang ditulis ke
-    audit_dir/cve-retest.json. Tiap entri:
+    Return the same dict payload that is written to
+    audit_dir/cve-retest.json. Each entry:
     {cve, class, fix_in_code, static, probe_results,
      verdict: "fixed" | "still-vulnerable" | "inconclusive"}.
     """
@@ -190,7 +190,7 @@ def cve_retest(slug, version, lab_url, audit_dir, cve_list, static_root,
     library = load_library()
     cves = [_normalise_cve(c) for c in (cve_list or [])]
 
-    # Satu sapuan statis untuk semua CVE (verify_cve_history yang bekerja).
+    # One static sweep for all CVEs (verify_cve_history does the work).
     static_results = verify_cve_history(static_root, cves) if cves else []
     static_by_id = {r.get("id"): r for r in static_results}
 
@@ -207,8 +207,8 @@ def cve_retest(slug, version, lab_url, audit_dir, cve_list, static_root,
         for probe_id in probe_ids:
             probe = library.get(probe_id)
             if probe is None:
-                # Probe id di tabel tapi tidak ada di library: catat,
-                # jangan diam-diam dilewati.
+                # Probe id in the table but missing from the library: record it,
+                # do not silently skip it.
                 missing_probes.append(probe_id)
                 continue
             result = run_probe(lab_url, probe, cookies=cookies,
@@ -223,44 +223,44 @@ def cve_retest(slug, version, lab_url, audit_dir, cve_list, static_root,
                 "evidence": result.get("evidence", "")[:300],
             })
 
-        # --- verdict gabungan (dua lapis, jujur soal yang tidak tahu) ---
+        # --- combined verdict (two layers, honest about the unknown) ---
         manual_note = CVE_CLASS_MANUAL_ONLY.get(cls, "") if cls else ""
         if any(r["verdict"] == "CONFIRMED" for r in probe_results):
             verdict = "still-vulnerable"
-            reason = ("Probe dinamis kelas %s masih CONFIRMED di lab — "
-                      "CVE masih hidup di versi ini." % cls)
+            reason = ("Dynamic probe of class %s still CONFIRMED in the lab — "
+                      "CVE still alive in this version." % cls)
         elif probe_results and all(r["verdict"] == "closed"
                                    for r in probe_results):
             verdict = "fixed"
-            reason = ("Semua probe kelas %s tertutup di lab"
+            reason = ("All probes of class %s are closed in the lab"
                       % cls)
             if fix_in_code is True:
-                reason += " dan pola sink tidak ditemukan lagi di kode."
+                reason += " and the sink pattern is no longer found in the code."
             elif fix_in_code is False:
-                reason += (" (catatan: pola sink terkait masih ada di kode "
-                           "— kemungkinan sink itu sudah diamankan di "
-                           "sekitarnya, cek manual bila ragu).")
+                reason += (" (note: the related sink pattern is still in the code "
+                           "— the sink may have been secured around it, "
+                           "check manually when in doubt).")
             else:
-                reason += (" (verifikasi statis tidak bisa memutuskan — "
-                           "kelas ini soal gate, bukan sink).")
+                reason += (" (static verification cannot decide — "
+                           "this class is about gates, not sinks).")
         elif not probe_results and fix_in_code is True:
-            # Manual-only + statis bersih: klaim terbatas, bukan bukti penuh.
+            # Manual-only + clean static scan: limited claim, not full proof.
             verdict = "fixed"
-            reason = ("Tidak ada probe dinamis untuk kelas ini; pola sink "
-                      "tidak ditemukan lagi di kode. Klaim terbatas — "
-                      "butuh konfirmasi manual.")
+            reason = ("No dynamic probe for this class; the sink pattern "
+                      "is no longer found in the code. Limited claim — "
+                      "manual confirmation needed.")
         else:
             verdict = "inconclusive"
-            reason = ("Tidak bisa diputuskan: "
-                      + ("kelas %s tidak dikenali / tanpa probe; " % cls
+            reason = ("Cannot decide: "
+                      + ("class %s unrecognised / no probe; " % cls
                          if not probe_results else "")
-                      + ("sebagian probe inconclusive; " if probe_results
+                      + ("some probes inconclusive; " if probe_results
                          else "")
-                      + "jalankan probe manual / baca diff versi.")
+                      + "run a manual probe / read the version diff.")
         if manual_note:
             reason += " " + manual_note
         if missing_probes:
-            reason += (" Probe hilang dari library: %s."
+            reason += (" Probe missing from the library: %s."
                        % ", ".join(missing_probes))
 
         results.append({
@@ -305,12 +305,12 @@ def cve_retest(slug, version, lab_url, audit_dir, cve_list, static_root,
 
 
 # ---------------------------------------------------------------------------
-# 2. Retest mode — jalankan ulang probe audit lama di versi baru
+# 2. Retest mode — re-run old audit probes on the new version
 # ---------------------------------------------------------------------------
 
 def _resolve_old_audit_dir(report_path):
-    """report_path boleh direktori audit lama atau file di dalamnya
-    (mis. report.md / dynamic.json) — kembalikan direktori auditnya."""
+    """report_path may be an old audit directory or a file inside it
+    (e.g. report.md / dynamic.json) — return the audit directory."""
     path = os.path.abspath(report_path)
     if os.path.isdir(path):
         return path
@@ -319,36 +319,36 @@ def _resolve_old_audit_dir(report_path):
 
 def retest(slug, report_path, lab_url, audit_dir, cookies=None,
            context=None):
-    """Jalankan ulang probe dari audit lama terhadap versi baru di lab.
+    """Re-run probes from an old audit against the new version in the lab.
 
-    Pola URE F1+B-5 (didokumentasikan di sini supaya tidak hilang):
-    1. Baseline dulu. dynamic.json audit lama adalah baseline tertulis.
-       Bila lab versi LAMA masih tersedia, jalankan retest ini terhadap
-       lab lama dulu — baseline harus mereproduksi (probe yang dulu
-       CONFIRMED harus tetap CONFIRMED di versi lama). Bila tidak
-       mereproduksi, fixture/lab-nya yang berubah, bukan pluginnya —
-       perbaiki lab dulu, jangan lanjut ke versi baru.
-    2. Probe SAMA PERSIS. Tiap probe dijalankan ulang dengan id yang sama
-       dari probe_library.json (bukan probe baru yang "mirip"). Hanya
-       dengan begitu perbandingan verdict lama vs baru bermakna.
-    3. Bandingkan verdict lama vs baru per probe:
+    URE F1+B-5 pattern (documented here so it is not lost):
+    1. Baseline first. The old audit's dynamic.json is the written baseline.
+       When the OLD-version lab is still available, run this retest against
+       the old lab first — the baseline must reproduce (probes that were
+       CONFIRMED must stay CONFIRMED on the old version). When it does
+       not reproduce, the fixture/lab changed, not the plugin —
+       fix the lab first, do not move on to the new version.
+    2. The EXACT SAME probes. Each probe is re-run with the same id
+       from probe_library.json (not a new probe that "looks similar"). Only
+       then is the old-vs-new verdict comparison meaningful.
+    3. Compare old vs new verdict per probe:
        - CONFIRMED -> closed        = "fixed"
        - CONFIRMED -> CONFIRMED     = "still_open"
-       - closed    -> CONFIRMED     = "new" (regresi di versi baru!)
-       - closed    -> closed        = "unchanged_closed" (tetap aman)
-       - inconclusive di salah satu sisi (atau probe hilang dari library,
-         atau dulu "skipped") = "inconclusive" — jangan klaim fixed.
-    4. Kontrol positif ikut dihitung: probe yang dulu "closed" karena
-       guard bekerja harus tetap closed — bila berubah jadi CONFIRMED,
-       itu regresi, bukan temuan baru yang tidak sengaja.
+       - closed    -> CONFIRMED     = "new" (regression in the new version!)
+       - closed    -> closed        = "unchanged_closed" (still safe)
+       - inconclusive on either side (or probe missing from the library,
+         or previously "skipped") = "inconclusive" — do not claim fixed.
+    4. Positive controls count too: probes that were "closed" because
+       the guard worked must stay closed — when one turns CONFIRMED,
+       that is a regression, not an accidental new finding.
 
-    slug: slug plugin. report_path: direktori audit lama ATAU file di
-    dalamnya (dynamic.json dibaca dari direktori itu). lab_url: lab lokal
-    berisi versi BARU (guard localhost diwarisi run_probe). audit_dir:
-    direktori tempat retest.json ditulis.
+    slug: plugin slug. report_path: old audit directory OR a file
+    inside it (dynamic.json is read from that directory). lab_url: local lab
+    containing the NEW version (localhost guard inherited from run_probe).
+    audit_dir: the directory where retest.json is written.
 
-    Kembalikan dict {fixed, still_open, new, inconclusive,
-    unchanged_closed, skipped, summary, details} dan tulis retest.json.
+    Return a dict {fixed, still_open, new, inconclusive,
+    unchanged_closed, skipped, summary, details} and write retest.json.
     """
     audit_dir = os.path.abspath(audit_dir)
     os.makedirs(audit_dir, exist_ok=True)
@@ -356,8 +356,8 @@ def retest(slug, report_path, lab_url, audit_dir, cookies=None,
     old_dynamic_path = os.path.join(old_dir, "dynamic.json")
     if not os.path.exists(old_dynamic_path):
         raise FileNotFoundError(
-            "dynamic.json audit lama tidak ditemukan: %s "
-            "(retest butuh hasil probe audit lama sebagai baseline)"
+            "old audit dynamic.json not found: %s "
+            "(retest needs old audit probe results as the baseline)"
             % old_dynamic_path)
     with open(old_dynamic_path, "r", encoding="utf-8") as handle:
         old_payload = json.load(handle)
@@ -383,17 +383,17 @@ def retest(slug, report_path, lab_url, audit_dir, cookies=None,
         probe = library.get(probe_id)
         if probe is None:
             entry["bucket"] = "inconclusive"
-            entry["note"] = ("Probe %s tidak ada lagi di probe_library.json "
-                             "— tidak bisa dijalankan ulang." % probe_id)
+            entry["note"] = ("Probe %s is no longer in probe_library.json "
+                             "— it cannot be re-run." % probe_id)
             inconclusive.append(probe_id)
             details.append(entry)
             continue
         if old_verdict == "skipped":
-            # Dulu dilewati (biasanya peran Contributor+ tanpa mVDP):
-            # jangan diam-diam dijalankan sekarang — catat dilewati.
+            # Skipped before (usually a Contributor+ role without mVDP):
+            # do not silently run it now — record it as skipped.
             entry["bucket"] = "skipped"
-            entry["note"] = ("Dulu skipped di audit lama (peran di luar "
-                             "scope) — tidak dijalankan ulang otomatis.")
+            entry["note"] = ("Previously skipped in the old audit (role out of "
+                             "scope) — not re-run automatically.")
             skipped.append(probe_id)
             details.append(entry)
             continue
@@ -407,26 +407,26 @@ def retest(slug, report_path, lab_url, audit_dir, cookies=None,
 
         if old_verdict == "CONFIRMED" and new_verdict == "closed":
             entry["bucket"] = "fixed"
-            entry["note"] = "Dulu CONFIRMED, kini closed — perbaikan bekerja."
+            entry["note"] = "Was CONFIRMED, now closed — the fix works."
             fixed.append(probe_id)
         elif old_verdict == "CONFIRMED" and new_verdict == "CONFIRMED":
             entry["bucket"] = "still_open"
-            entry["note"] = "Masih CONFIRMED di versi baru — belum diperbaiki."
+            entry["note"] = "Still CONFIRMED in the new version — not fixed yet."
             still_open.append(probe_id)
         elif old_verdict == "closed" and new_verdict == "CONFIRMED":
             entry["bucket"] = "new"
-            entry["note"] = ("REGRESI: dulu closed, kini CONFIRMED di versi "
-                             "baru — guard yang dulu bekerja kini lolos.")
+            entry["note"] = ("REGRESSION: was closed, now CONFIRMED in the new "
+                             "version — a guard that used to work now lets it through.")
             new.append(probe_id)
         elif old_verdict == "closed" and new_verdict == "closed":
             entry["bucket"] = "unchanged_closed"
-            entry["note"] = "Tetap closed — guard masih bekerja."
+            entry["note"] = "Still closed — the guard still works."
             unchanged_closed.append(probe_id)
         else:
             entry["bucket"] = "inconclusive"
-            entry["note"] = ("Salah satu sisi inconclusive (lama=%s, baru=%s) "
-                             "— butuh kontrol lanjutan / baca manual, jangan "
-                             "klaim fixed." % (old_verdict, new_verdict))
+            entry["note"] = ("One side inconclusive (old=%s, new=%s) "
+                             "— needs further controls / manual reading, do not "
+                             "claim fixed." % (old_verdict, new_verdict))
             inconclusive.append(probe_id)
         details.append(entry)
 
@@ -460,12 +460,12 @@ def retest(slug, report_path, lab_url, audit_dir, cookies=None,
 
 
 # ---------------------------------------------------------------------------
-# 3. Titik masuk CLI
+# 3. CLI entry points
 # ---------------------------------------------------------------------------
 
 def _load_cve_list(args):
-    """Kumpulkan daftar CVE dari --cve-file (JSON) dan/atau --cve berulang
-    ("ID: deskripsi"). Kembalikan list dict {id, description}."""
+    """Collect the CVE list from --cve-file (JSON) and/or repeated --cve
+    ("ID: description"). Return a list of dicts {id, description}."""
     cves = []
     if getattr(args, "cve_file", None):
         with open(args.cve_file, "r", encoding="utf-8") as handle:
@@ -480,8 +480,8 @@ def _load_cve_list(args):
 
 
 def _find_static_root(audit_dir, slug, explicit=None):
-    """Cari root kode plugin: eksplisit dulu, lalu <audit_dir>/source/<slug>,
-    lalu <audit_dir>/source. Kembalikan path atau None."""
+    """Find the plugin code root: explicit first, then <audit_dir>/source/<slug>,
+    then <audit_dir>/source. Return the path or None."""
     if explicit and os.path.isdir(explicit):
         return explicit
     for candidate in (os.path.join(audit_dir, "source", slug),
@@ -492,11 +492,11 @@ def _find_static_root(audit_dir, slug, explicit=None):
 
 
 def cmd_retest(args):
-    """Titik masuk CLI `wp-audit retest <report_path>`.
+    """CLI entry `wp-audit retest <report_path>`.
 
-    args: report_path (direktori audit lama atau file di dalamnya),
-    lab_url, out (direktori audit baru), slug (opsional; bila kosong
-    diambil dari nama direktori audit lama). Kembalikan exit code.
+    args: report_path (old audit directory or a file inside it),
+    lab_url, out (new audit directory), slug (optional; when empty
+    it is taken from the old audit directory name). Return the exit code.
     """
     slug = getattr(args, "slug", None)
     if not slug:
@@ -515,29 +515,29 @@ def cmd_retest(args):
           % (slug, summary["total"], summary["fixed"],
              summary["still_open"], summary["new"], summary["inconclusive"],
              summary["unchanged_closed"], summary["skipped"]))
-    print("ditulis: %s" % os.path.join(audit_dir, "retest.json"))
+    print("written: %s" % os.path.join(audit_dir, "retest.json"))
     return 0 if not payload["still_open"] and not payload["new"] else 1
 
 
 def cmd_cve_retest(args):
-    """Titik masuk CLI `wp-audit cve-retest <slug>`.
+    """CLI entry `wp-audit cve-retest <slug>`.
 
-    args: slug, version, lab_url, out, cve_file dan/atau cve berulang,
-    static_root (opsional; bila kosong dicari di <out>/source/<slug>).
-    Kembalikan exit code.
+    args: slug, version, lab_url, out, cve_file and/or repeated cve,
+    static_root (optional; when empty it is searched in <out>/source/<slug>).
+    Return the exit code.
     """
     audit_dir = getattr(args, "out", None) or os.path.join(
         os.getcwd(), "audits", "%s-%s" % (args.slug, args.version or "x"))
     cves = _load_cve_list(args)
     if not cves:
-        print("wp-audit cve-retest: tidak ada CVE — beri --cve-file JSON "
-              "atau --cve \"ID: deskripsi\" (boleh berulang).")
+        print("wp-audit cve-retest: no CVEs — give --cve-file JSON "
+              "or --cve \"ID: description\" (repeatable).")
         return 2
     static_root = _find_static_root(
         audit_dir, args.slug, getattr(args, "static_root", None))
     if not static_root:
-        print("wp-audit cve-retest: root kode plugin tidak ditemukan — beri "
-              "--static-root <dir> (atau letakkan kode di "
+        print("wp-audit cve-retest: plugin code root not found — give "
+              "--static-root <dir> (or place the code in "
               "<out>/source/<slug>/).")
         return 2
     payload = cve_retest(args.slug, args.version or "?", args.lab_url,
@@ -550,68 +550,68 @@ def cmd_cve_retest(args):
              summary["inconclusive"]))
     for item in payload["results"]:
         print("  %-18s %-10s %s" % (item["cve"], item["verdict"],
-                                    item["class"] or "kelas-tak-dikenal"))
-    print("ditulis: %s" % os.path.join(audit_dir, "cve-retest.json"))
+                                    item["class"] or "unknown-class"))
+    print("written: %s" % os.path.join(audit_dir, "cve-retest.json"))
     return 0 if not summary["still_vulnerable"] else 1
 
 
 def add_subparsers(subparsers):
-    """Daftarkan subcommand `retest` dan `cve-retest` ke argparse.
+    """Register the `retest` and `cve-retest` subcommands with argparse.
 
-    Dipakai koordinator di cli.py — contoh wiring:
+    Used by the coordinator in cli.py — wiring example:
         sub = parser.add_subparsers(dest="command")
         from wpaudit.retest import add_subparsers
         add_subparsers(sub)
-    lalu di main(): bila opts.command == "retest": return cmd_retest(opts),
-    bila "cve-retest": return cmd_cve_retest(opts).
-    (cli.py saat ini memakai _split_command, bukan subparsers — lihat
-    snippet wiring di bawah fungsi ini.)
+    then in main(): when opts.command == "retest": return cmd_retest(opts),
+    when "cve-retest": return cmd_cve_retest(opts).
+    (cli.py currently uses _split_command, not subparsers — see the
+    wiring snippet below this function.)
     """
     p_retest = subparsers.add_parser(
         "retest",
-        help="jalankan ulang probe audit lama di versi baru (lab-only)")
+        help="re-run old audit probes on the new version (lab-only)")
     p_retest.add_argument("report_path",
-                          help="direktori audit lama atau file di dalamnya "
-                               "(dynamic.json dibaca dari direktori itu)")
+                          help="old audit directory or a file inside it "
+                               "(dynamic.json is read from that directory)")
     p_retest.add_argument("--slug", default=None,
-                          help="slug plugin (default: nama direktori lama)")
+                          help="plugin slug (default: old directory name)")
     p_retest.add_argument("--lab-url", default="http://127.0.0.1:8080",
-                          help="URL lab lokal berisi versi BARU")
+                          help="local lab URL containing the NEW version")
     p_retest.add_argument("--out", metavar="DIR", default=None,
-                          help="direktori audit baru (default "
+                          help="new audit directory (default "
                                "audits/<slug>-retest/)")
     p_retest.set_defaults(func=cmd_retest)
 
     p_cve = subparsers.add_parser(
         "cve-retest",
-        help="re-test riwayat CVE: verifikasi statis + re-probe dinamis")
-    p_cve.add_argument("slug", help="slug plugin wordpress.org")
+        help="re-test CVE history: static verification + dynamic re-probe")
+    p_cve.add_argument("slug", help="wordpress.org plugin slug")
     p_cve.add_argument("--version", default="?",
-                       help="versi plugin yang dites")
+                       help="version of the plugin being tested")
     p_cve.add_argument("--lab-url", default="http://127.0.0.1:8080",
-                       help="URL lab lokal (HARUS localhost)")
+                       help="local lab URL (MUST be localhost)")
     p_cve.add_argument("--out", metavar="DIR", default=None,
-                       help="direktori audit (default audits/<slug>-<versi>/)")
+                       help="audit directory (default audits/<slug>-<version>/)")
     p_cve.add_argument("--cve-file", metavar="FILE", default=None,
-                       help="file JSON berisi list {id, description}")
+                       help="JSON file containing a list {id, description}")
     p_cve.add_argument("--cve", action="append", default=None,
                        metavar="\"ID: deskripsi\"",
-                       help="satu CVE (boleh berulang)")
+                       help="one CVE (repeatable)")
     p_cve.add_argument("--static-root", metavar="DIR", default=None,
-                       help="root kode plugin (default <out>/source/<slug>)")
+                       help="plugin code root (default <out>/source/<slug>)")
     p_cve.set_defaults(func=cmd_cve_retest)
     return subparsers
 
 
 # ---------------------------------------------------------------------------
-# Snippet wiring untuk koordinator (cli.py saat ini memakai _split_command,
-# bukan subparsers argparse — tempel potongan ini):
+# Wiring snippet for the coordinator (cli.py currently uses _split_command,
+# not argparse subparsers — paste this snippet):
 #
-#     # di _split_command(): tambah "retest" dan "cve-retest" ke tuple
-#     # perintah yang dikenali:
+#     # in _split_command(): add "retest" and "cve-retest" to the tuple
+#     # recognised commands:
 #     #     if tok in ("lab", "theme", "retest", "cve-retest"):
 #     #
-#     # di main(), setelah blok `if command == "lab": ...`:
+#     # in main(), after the `if command == "lab": ...` block:
 #     #     if command == "retest":
 #     #         from wpaudit.retest import cmd_retest, build_retest_parser
 #     #         parser = build_retest_parser()
@@ -623,19 +623,19 @@ def add_subparsers(subparsers):
 #     #         opts = parser.parse_args(rest)
 #     #         return cmd_cve_retest(opts)
 #     #
-#     # Validasi --lab-url yang sudah ada di main() berlaku juga untuk
-#     # kedua perintah ini (lab_url HARUS localhost — guard ganda dengan
+#     # The existing --lab-url validation in main() also applies to
+#     # both commands (lab_url MUST be localhost — double guard with
 #     # _require_local di probes.run_probe).
 # ---------------------------------------------------------------------------
 
 def build_retest_parser():
-    """Parser mandiri untuk `wp-audit retest` (dipakai snippet di atas)."""
+    """Standalone parser for `wp-audit retest` (used by the snippet above)."""
     parser = argparse.ArgumentParser(
         prog="wp-audit retest",
-        description="Jalankan ulang probe audit lama di versi baru "
-                    "(lab-only, localhost saja).")
+        description="Re-run old audit probes on the new version "
+                    "(lab-only, localhost only).")
     parser.add_argument("report_path",
-                        help="direktori audit lama atau file di dalamnya")
+                        help="old audit directory or a file inside it")
     parser.add_argument("--slug", default=None)
     parser.add_argument("--lab-url", default="http://127.0.0.1:8080")
     parser.add_argument("--out", metavar="DIR", default=None)
@@ -643,11 +643,11 @@ def build_retest_parser():
 
 
 def build_cve_parser():
-    """Parser mandiri untuk `wp-audit cve-retest` (dipakai snippet di atas)."""
+    """Standalone parser for `wp-audit cve-retest` (used by the snippet above)."""
     parser = argparse.ArgumentParser(
         prog="wp-audit cve-retest",
-        description="Re-test riwayat CVE: verifikasi statis + re-probe "
-                    "dinamis (lab-only, localhost saja).")
+        description="Re-test CVE history: static verification + dynamic re-probe "
+                    "(lab-only, localhost only).")
     parser.add_argument("slug")
     parser.add_argument("--version", default="?")
     parser.add_argument("--lab-url", default="http://127.0.0.1:8080")
@@ -660,18 +660,18 @@ def build_cve_parser():
 
 
 if __name__ == "__main__":
-    # Diagnostik cepat: mapping kelas -> probe, dan probe mana yang hilang
-    # dari library (harus kosong — bila ada, tabel perlu diperbaiki).
+    # Quick diagnostics: class -> probe mapping, and which probes are missing
+    # from the library (must be empty — when present, the table needs fixing).
     _library = load_library()
     _missing = set()
     for _cls, _ids in CVE_CLASS_TO_PROBES.items():
         for _pid in _ids:
             if _pid not in _library:
                 _missing.add(_pid)
-    print("kelas CVE: %d, probe id unik: %d, hilang dari library: %s"
+    print("CVE classes: %d, unique probe ids: %d, missing from library: %s"
           % (len(CVE_CLASS_TO_PROBES),
              len({p for ids in CVE_CLASS_TO_PROBES.values() for p in ids}),
-             sorted(_missing) or "tidak ada"))
+             sorted(_missing) or "none"))
     for _cls in sorted(CVE_CLASS_TO_PROBES):
         _tag = " [manual-only]" if _cls in CVE_CLASS_MANUAL_ONLY else ""
         print(" - %-16s %s%s" % (_cls,

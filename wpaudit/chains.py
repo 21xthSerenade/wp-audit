@@ -1,21 +1,22 @@
-"""chains.py — gabungkan dua temuan lemah jadi satu rantai eskalasi (P1).
+"""chains.py — combine two weak findings into one escalation chain (P1).
 
-Dua temuan yang masing-masing di bawah strict gate kadang berantai menjadi
-dampak yang lebih besar: baca data lalu tulis, simpan payload lalu picu,
-atau second-order yang baru terlihat di langkah kedua.
+Two findings each below the strict gate sometimes chain into bigger
+impact: read data then write, store a payload then trigger it,
+or a second-order effect only visible at the second step.
 
-- propose_chains(findings, probe_results): usulkan chain dari daftar
-  temuan (statis/dinamis) berdasarkan aturan pasangan kind.
-- test_chain(chain, lab_url, cookies, context): jalankan langkah chain
-  end-to-end di lab (probe pertama lalu kedua, memakai hasil pertama
-  sebagai input kedua bila ada variabelnya).
-- prove_impact(finding, lab_url, cookies, context): untuk temuan
-  CONFIRMED bertipe stored-xss/second-order, cek apakah marker/canary
-  terlihat tereksekusi di konteks korban (dummy admin). JUJUR: bila
-  tidak bisa dibuktikan otomatis, proven=False + alasan — jangan klaim.
+- propose_chains(findings, probe_results): propose chains from a
+  findings list (static/dynamic) based on kind-pair rules.
+- test_chain(chain, lab_url, cookies, context): run the chain steps
+  end-to-end in the lab (first probe then second, using the first
+  result as input to the second when its variables exist).
+- prove_impact(finding, lab_url, cookies, context): for a CONFIRMED
+  finding of type stored-xss/second-order, check whether the
+  marker/canary shows as executed in the victim context (dummy admin).
+  HONEST: when it cannot be proven automatically, proven=False + a
+  reason — do not claim.
 
-Lab-only + dummy accounts only. TIDAK PERNAH raise karena satu chain
-gagal — kegagalan dicatat di hasil.
+Lab-only + dummy accounts only. NEVER raise because one chain
+failed — failures are recorded in the result.
 """
 
 import json
@@ -30,7 +31,7 @@ except Exception:  # pragma: no cover
     def _require_local(lab_url):
         host = urllib.parse.urlparse(lab_url).hostname or ""
         if host.lower() not in {"127.0.0.1", "localhost", "::1"}:
-            raise ValueError("lab_url harus localhost, bukan %r" % host)
+            raise ValueError("lab_url must be localhost, not %r" % host)
 
 try:
     from .utils import run_curl
@@ -50,39 +51,39 @@ except Exception:  # pragma: no cover
 
 try:
     from .probes import run_plan
-except Exception:  # pragma: no cover - probes belum bisa diimpor
+except Exception:  # pragma: no cover - probes cannot be imported yet
     run_plan = None
 
 
-# Aturan pasangan kind -> eskalasi. Urutan pasangan tidak penting.
+# Kind-pair rules -> escalation. Pair order does not matter.
 _CHAIN_RULES = [
     {
         "pair": ("info-disclosure", "missing-cap-check"),
-        "description": ("Baca data sensitif lewat info-disclosure, lalu "
-                        "pakai data itu (id/nonce) untuk menulis lewat "
-                        "endpoint tanpa cap-check."),
-        "escalation": "baca data lalu tulis",
+        "description": ("Read sensitive data via info-disclosure, then "
+                        "use that data (id/nonce) to write via an "
+                        "endpoint without a cap-check."),
+        "escalation": "read data then write",
     },
     {
         "pair": ("stored-xss", "missing-cap-check"),
-        "description": ("Simpan payload XSS lewat endpoint tanpa "
-                        "cap-check, lalu payload tereksekusi saat korban "
-                        "(admin) membuka halaman yang merendernya."),
-        "escalation": "simpan payload lalu picu",
+        "description": ("Store an XSS payload via an endpoint without "
+                        "a cap-check, then the payload executes when the "
+                        "victim (admin) opens the page that renders it."),
+        "escalation": "store payload then trigger",
     },
     {
         "pair": ("second-order", "info-disclosure"),
-        "description": ("Nilai yang disimpan di langkah pertama berubah "
-                        "makna di langkah kedua (second-order), lalu bocor "
-                        "ke peran yang tidak seharusnya lewat "
+        "description": ("A value stored in the first step changes "
+                        "meaning in the second step (second-order), then "
+                        "leaks to a role that should not see it via "
                         "info-disclosure."),
-        "escalation": "rantai second-order",
+        "escalation": "second-order chain",
     },
 ]
 
 
 def _finding_kind(finding):
-    """Kind mesin temuan: field kind, atau tebak dari judul/kind teks."""
+    """Machine kind of a finding: the kind field, or guessed from the title/kind text."""
     if not isinstance(finding, dict):
         return ""
     kind = str(finding.get("kind") or "").strip().lower()
@@ -99,8 +100,8 @@ def _finding_kind(finding):
 
 
 def _is_low(finding):
-    """True bila temuan tergolong Low: severity Low, atau CVSS < 4.0,
-    atau kind info-disclosure tanpa skor (kelas ini hampir selalu Low)."""
+    """True when a finding counts as Low: severity Low, or CVSS < 4.0,
+    or kind info-disclosure without a score (this class is almost always Low)."""
     if not isinstance(finding, dict):
         return False
     severity = str(finding.get("severity") or "").strip().lower()
@@ -113,9 +114,10 @@ def _is_low(finding):
 
 
 def _is_confirmed(finding, probe_results):
-    """True bila temuan ini terkonfirmasi di hasil probe (bila ada data
-    probe). Bila probe_results kosong/None, kembalikan True — penyaringan
-    konfirmasi diserahkan ke pemanggil (chain ditandai needs_confirmation).
+    """True when this finding is confirmed in the probe results (when probe
+    data exists). When probe_results is empty/None, return True —
+    confirmation filtering is left to the caller (the chain is marked
+    needs_confirmation).
     """
     if not probe_results:
         return True
@@ -125,7 +127,7 @@ def _is_confirmed(finding, probe_results):
             continue
         if result.get("id") == finding_id and result.get("verdict") == "CONFIRMED":
             return True
-        # hasil probe yang merujuk temuan ini lewat static_ref
+        # probe result referring to this finding via static_ref
         if finding_id and finding_id in (result.get("static_ref") or []) \
                 and result.get("verdict") == "CONFIRMED":
             return True
@@ -133,14 +135,14 @@ def _is_confirmed(finding, probe_results):
 
 
 def propose_chains(findings, probe_results):
-    """Usulkan chain dari daftar temuan. Kembalikan list chain
+    """Propose chains from a findings list. Return a list of chains
     {findings: [id1, id2], description, escalation, rule, needs_confirmation}.
 
-    Satu chain per pasangan temuan yang cocok dengan satu aturan (dua
-    temuan yang sama tidak diusulkan dua kali). Bila probe_results
-    diberikan, hanya pasangan yang KEDUA temuannya CONFIRMED yang
-    diusulkan; bila tidak ada data probe, chain tetap diusulkan tapi
-    ditandai needs_confirmation=True (belum terbukti — jangan klaim).
+    One chain per finding pair matching one rule (the same two findings
+    are not proposed twice). When probe_results is given, only pairs
+    where BOTH findings are CONFIRMED are proposed; when there is no
+    probe data, chains are still proposed but marked
+    needs_confirmation=True (not yet proven — do not claim).
     """
     findings = [f for f in (findings or []) if isinstance(f, dict)]
     chains = []
@@ -174,29 +176,29 @@ def propose_chains(findings, probe_results):
 
 
 def test_chain(chain, lab_url, cookies, context):
-    """Jalankan langkah-langkah chain end-to-end di lab.
+    """Run the chain steps end-to-end in the lab.
 
-    chain["steps"]: list probe (dict) — langkah pertama lalu kedua, dengan
-    depends_on/variables bila langkah kedua memakai hasil pertama.
-    Kembalikan {"chain", "steps": [...hasil probe...], "escalated": bool,
-    "evidence": ...}. escalated True HANYA bila langkah kedua
-    menghasilkan dampak yang langkah pertama sendiri tidak punya
-    (verdict CONFIRMED di langkah kedua sementara langkah pertama bukan
-    CONFIRMED, atau marker rentan baru muncul di langkah kedua).
-    Bila chain tidak punya steps, kembalikan escalated=False + alasan
-    (jangan pura-pura menguji).
+    chain["steps"]: list of probes (dict) — first step then second, with
+    depends_on/variables when the second step uses the first result.
+    Return {"chain", "steps": [...probe results...], "escalated": bool,
+    "evidence": ...}. escalated is True ONLY when the second step
+    produces impact the first step alone does not have
+    (verdict CONFIRMED on the second step while the first step is not
+    CONFIRMED, or a new vulnerable marker appears on the second step).
+    When the chain has no steps, return escalated=False + a reason
+    (do not pretend to test).
     """
     _require_local(lab_url)
     steps = (chain or {}).get("steps") or []
     chain_id = (chain or {}).get("findings") or (chain or {}).get("id")
     if not steps:
         return {"chain": chain_id, "steps": [], "escalated": False,
-                "evidence": ("chain tanpa langkah probe — tidak bisa diuji "
-                             "otomatis; tulis steps (probe dict dengan "
-                             "depends_on/variables) dulu")}
+                "evidence": ("chain without probe steps — cannot be tested "
+                             "automatically; write steps first (probe dicts "
+                             "with depends_on/variables)")}
     if run_plan is None:
         return {"chain": chain_id, "steps": [], "escalated": False,
-                "evidence": "wpaudit.probes tidak bisa diimpor — chain tidak bisa diuji"}
+                "evidence": "wpaudit.probes cannot be imported — chain cannot be tested"}
     audit_dir = tempfile.mkdtemp(prefix="wp-audit-chain-")
     try:
         run_plan(lab_url, steps, [], audit_dir, cookies=cookies,
@@ -206,7 +208,7 @@ def test_chain(chain, lab_url, cookies, context):
             step_results = json.load(handle).get("probes", [])
     except Exception as exc:
         return {"chain": chain_id, "steps": [], "escalated": False,
-                "evidence": "gagal menjalankan chain: %s" % exc}
+                "evidence": "failed to run chain: %s" % exc}
     finally:
         try:
             for name in ("dynamic.json", "manual-test.md", "probes.log"):
@@ -218,7 +220,7 @@ def test_chain(chain, lab_url, cookies, context):
             pass
     if not step_results:
         return {"chain": chain_id, "steps": [], "escalated": False,
-                "evidence": "tidak ada hasil probe dari chain"}
+                "evidence": "no probe results from the chain"}
     first = step_results[0]
     last = step_results[-1]
     first_impact = (first.get("verdict") == "CONFIRMED"
@@ -227,70 +229,70 @@ def test_chain(chain, lab_url, cookies, context):
                    or bool(last.get("vulnerable_marker_found")))
     escalated = bool(last_impact and not first_impact)
     evidence = {
-        "langkah_pertama": {"id": first.get("id"),
+        "first_step": {"id": first.get("id"),
                             "verdict": first.get("verdict"),
                             "status": first.get("status_code")},
-        "langkah_terakhir": {"id": last.get("id"),
+        "last_step": {"id": last.get("id"),
                              "verdict": last.get("verdict"),
                              "status": last.get("status_code"),
                              "marker": last.get("vulnerable_marker_found")},
-        "penjelasan": ("langkah kedua menimbulkan dampak yang langkah "
-                       "pertama sendiri tidak punya"
+        "explanation": ("the second step causes impact the first step "
+                       "alone does not have"
                        if escalated else
-                       "tidak ada eskalasi: langkah kedua tidak menambah "
-                       "dampak di luar langkah pertama"),
+                       "no escalation: the second step adds no impact "
+                       "beyond the first step"),
     }
     return {"chain": chain_id, "steps": step_results,
             "escalated": escalated, "evidence": evidence}
 
 
 def prove_impact(finding, lab_url, cookies, context):
-    """Buktikan dampak temuan CONFIRMED bertipe stored-xss/second-order
-    di konteks korban (dummy admin).
+    """Prove the impact of a CONFIRMED finding of type stored-xss/second-order
+    in the victim context (dummy admin).
 
-    Ambil halaman/konteks korban (finding["victim_url"] /
-    finding["context_url"] / context["victim_url"]) dengan cookie admin,
-    lalu cek apakah marker/canary temuan terlihat di sana.
-    Kembalikan {"finding_id", "proven": bool, "evidence": ...}.
-    JUJUR: bila jenis temuan bukan stored-xss/second-order, tidak ada
-    URL korban, tidak ada marker, atau cookie admin tidak tersedia —
-    proven=False + alasan (jangan klaim dampak yang tidak terlihat).
+    Fetch the victim page/context (finding["victim_url"] /
+    finding["context_url"] / context["victim_url"]) with the admin cookie,
+    then check whether the finding marker/canary shows up there.
+    Return {"finding_id", "proven": bool, "evidence": ...}.
+    HONEST: when the finding type is not stored-xss/second-order, there is
+    no victim URL, no marker, or the admin cookie is not available —
+    proven=False + a reason (do not claim impact that is not visible).
     """
     _require_local(lab_url)
     finding_id = finding.get("id") if isinstance(finding, dict) else None
     kind = _finding_kind(finding or {})
     if kind not in ("stored-xss", "second-order"):
         return {"finding_id": finding_id, "proven": False,
-                "evidence": ("prove_impact hanya untuk stored-xss / "
-                             "second-order, bukan kind %r" % kind)}
+                "evidence": ("prove_impact is only for stored-xss / "
+                             "second-order, not kind %r" % kind)}
     status = str((finding or {}).get("status") or
                  (finding or {}).get("verdict") or "").lower()
     if status and status != "confirmed":
         return {"finding_id": finding_id, "proven": False,
-                "evidence": ("temuan belum CONFIRMED (status %r) — "
-                             "buktikan dulu di lab sebelum prove_impact"
+                "evidence": ("finding not yet CONFIRMED (status %r) — "
+                             "prove it in the lab first before prove_impact"
                              % status)}
     victim_url = ((finding or {}).get("victim_url")
                   or (finding or {}).get("context_url")
                   or (context or {}).get("victim_url"))
     if not victim_url:
         return {"finding_id": finding_id, "proven": False,
-                "evidence": ("tidak ada URL konteks korban (victim_url) — "
-                             "tidak bisa dibuktikan otomatis; buka halaman "
-                             "korban manual sebagai admin dummy dan cari "
-                             "markernya")}
+                "evidence": ("no victim context URL (victim_url) — "
+                             "cannot be proven automatically; open the "
+                             "victim page manually as the dummy admin and "
+                             "look for the marker")}
     marker = ((finding or {}).get("marker") or (finding or {}).get("canary")
               or (finding or {}).get("vulnerable_marker")
               or (context or {}).get("marker"))
     if not marker:
         return {"finding_id": finding_id, "proven": False,
-                "evidence": ("tidak ada marker/canary temuan — tidak ada "
-                             "yang bisa dicari di halaman korban")}
+                "evidence": ("no finding marker/canary — nothing to "
+                             "look for on the victim page")}
     admin_jar = (cookies or {}).get("admin") or (cookies or {}).get("administrator")
     if not admin_jar:
         return {"finding_id": finding_id, "proven": False,
-                "evidence": ("cookie admin tidak tersedia — konteks korban "
-                             "tidak bisa diambil; sediakan cookies "
+                "evidence": ("admin cookie not available — victim context "
+                             "cannot be fetched; provide cookies "
                              "{'admin': <jar>}")}
     if victim_url.startswith("{lab}"):
         victim_url = victim_url.replace("{lab}", lab_url.rstrip("/"))
@@ -309,16 +311,16 @@ def prove_impact(finding, lab_url, cookies, context):
         "evidence": {
             "victim_url": victim_url,
             "marker": marker,
-            "marker_terlihat": proven,
+            "marker_visible": proven,
             "curl_returncode": returncode,
-            "potongan_body": body[:500],
-            "penjelasan": ("marker terlihat di halaman korban (admin) — "
-                           "dampak terbukti di konteks korban"
+            "body_snippet": body[:500],
+            "explanation": ("marker visible on the victim page (admin) — "
+                           "impact proven in the victim context"
                            if proven else
-                           "marker TIDAK terlihat di halaman korban — "
-                           "dampak belum terbukti (mungkin payload belum "
-                           "tersimpan, halaman korban salah, atau sesi "
-                           "admin kedaluwarsa)"),
+                           "marker NOT visible on the victim page — "
+                           "impact not yet proven (payload may not be "
+                           "stored yet, wrong victim page, or the admin "
+                           "session expired)"),
         },
     }
 

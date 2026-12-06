@@ -1,23 +1,23 @@
-"""Listener collaborator lab-lokal untuk probe SSRF (blind SSRF).
+"""Local lab collaborator listener for SSRF probes (blind SSRF).
 
-Dipakai probe SSRF (vector ssrf-collaborator): engine menyalakan listener
-ini, memberikan URL-nya sebagai {collaborator_url} ke handler plugin yang
-diduga SSRF (oEmbed, import-by-URL, webhook, preview link), lalu memeriksa
-apakah server lab melakukan outbound request ke listener tersebut \u2014 dan
-data apa yang ikut terkirim (path, header, body).
+Used by SSRF probes (vector ssrf-collaborator): the engine starts this
+listener, gives its URL as {collaborator_url} to the plugin handler
+suspected of SSRF (oEmbed, import-by-URL, webhook, preview link), then
+checks whether the lab server makes an outbound request to the listener
+\u2014 and what data comes along (path, headers, body).
 
-Keamanan (LAB-ONLY):
-- HANYA bind 127.0.0.1. start_listener() menolak bind ke alamat lain; tidak
-  ada parameter host yang bisa diubah pemanggil.
-- Listener ini TIDAK boleh diekspos ke internet atau ke jaringan lain.
-- Yang dicatat hanya request yang MASUK ke listener lab sendiri (server lab
-  yang memanggil URL collaborator). Tidak ada request keluar ke situs live.
+Security (LAB-ONLY):
+- ONLY binds 127.0.0.1. start_listener() refuses to bind to any other
+  address; there is no host parameter the caller can change.
+- This listener must NOT be exposed to the internet or any other network.
+- Only requests that ARRIVE at the lab own listener are recorded (the lab
+  server calling the collaborator URL). No outbound requests to live sites.
 
-Isi hit: {"path", "headers", "body", "time"} \u2014 cukup untuk membuktikan
-SSRF + melihat data yang ter-exfiltrasi (mis. token di header, path yang
-memuat data internal).
+Hit contents: {"path", "headers", "body", "time"} \u2014 enough to prove
+SSRF + see what data got exfiltrated (e.g. a token in a header, a path
+carrying internal data).
 
-Python 3.8+ stdlib saja (http.server dalam thread). Komentar Bahasa Indonesia.
+Python 3.8+ stdlib only (http.server in a thread). English comments.
 """
 
 import json
@@ -25,25 +25,25 @@ import threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# Host satu-satunya yang diizinkan. Jangan diubah: listener collaborator
-# adalah umpan lab-lokal, bukan layanan publik.
+# The only allowed host. Do not change: the collaborator listener
+# is a local-lab decoy, not a public service.
 _LOCALHOST = "127.0.0.1"
 
-# Batas body yang dibaca/disimpan per hit (supaya listener tidak dibanjiri).
+# Body limit read/stored per hit (so the listener is not flooded).
 _MAX_BODY_BYTES = 65536
 
 
 class CollaboratorReceiver:
-    """Penampung hasil listener: daftar hit + handle server/thread.
+    """Listener result container: hit list + server/thread handles.
 
-    Atribut:
-        hits: list dict {"path", "headers", "body", "time"} (urutan datang).
-        url: URL listener (mis. "http://127.0.0.1:54321").
-        port: port yang benar-benar dipakai (bila start dengan port=0,
-            port dipilih OS secara acak).
-        server / thread: handle internal (dipakai stop_listener).
-    Thread-safe: hits dilindungi lock karena handler berjalan di thread
-    terpisah per request (ThreadingHTTPServer).
+    Attributes:
+        hits: list of dicts {"path", "headers", "body", "time"} (arrival order).
+        url: listener URL (e.g. "http://127.0.0.1:54321").
+        port: the port actually used (when started with port=0,
+            the OS picks a random port).
+        server / thread: internal handles (used by stop_listener).
+    Thread-safe: hits are protected by a lock because the handler runs in
+    a separate thread per request (ThreadingHTTPServer).
     """
 
     def __init__(self):
@@ -55,7 +55,7 @@ class CollaboratorReceiver:
         self.thread = None
 
     def record(self, path, headers, body):
-        """Simpan satu hit (dipanggil handler HTTP)."""
+        """Store one hit (called by the HTTP handler)."""
         with self.lock:
             self.hits.append({
                 "path": path,
@@ -65,16 +65,16 @@ class CollaboratorReceiver:
             })
 
     def to_json(self):
-        """Kembalikan semua hit sebagai string JSON (untuk laporan audit)."""
+        """Return all hits as a JSON string (for the audit report)."""
         with self.lock:
             return json.dumps(list(self.hits), indent=2, ensure_ascii=False)
 
 
 def _make_handler(receiver):
-    """Buat handler HTTP yang mencatat tiap request ke receiver."""
+    """Create an HTTP handler that records each request to the receiver."""
 
     class Handler(BaseHTTPRequestHandler):
-        # Jangan tulis log akses ke stderr (audit butuh output bersih).
+        # Do not write access logs to stderr (audits need clean output).
         def log_message(self, *args):
             pass
 
@@ -89,7 +89,7 @@ def _make_handler(receiver):
                 raw = self.rfile.read(min(panjang, _MAX_BODY_BYTES))
                 body = raw.decode("utf-8", errors="replace")
             receiver.record(self.path, self.headers, body)
-            # Jawab 200 polos: cukup untuk membuktikan request sampai.
+            # Plain 200 reply: enough to prove the request arrived.
             payload = b"wp-audit-collaborator-ok"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
@@ -109,24 +109,24 @@ def _make_handler(receiver):
 
 
 def start_listener(port=0):
-    """Nyalakan listener collaborator di 127.0.0.1 (thread latar).
+    """Start the collaborator listener on 127.0.0.1 (background thread).
 
-    Argumen:
-        port: port yang diminta. 0 = biarkan OS memilih port bebas
-            (disarankan, menghindari bentrok). Port di luar 0-65535
-            ditolak (ValueError).
+    Arguments:
+        port: the requested port. 0 = let the OS pick a free port
+            (recommended, avoids conflicts). Ports outside 0-65535
+            are rejected (ValueError).
 
-    Returns: (url, receiver) \u2014 url dipakai sebagai {collaborator_url}
-        di probe SSRF; receiver.hits berisi semua request yang masuk.
+    Returns: (url, receiver) \u2014 url is used as {collaborator_url}
+        in SSRF probes; receiver.hits holds all incoming requests.
 
     Raises:
-        ValueError: bila port di luar rentang 0-65535.
-        OSError: bila port sudah dipakai / tidak bisa di-bind.
-    Keamanan: bind SELALU ke 127.0.0.1; tidak ada cara meminta host lain
-    lewat fungsi ini.
+        ValueError: when the port is outside 0-65535.
+        OSError: when the port is already in use / cannot be bound.
+    Security: ALWAYS binds to 127.0.0.1; there is no way to ask for
+    another host through this function.
     """
     if not isinstance(port, int) or not 0 <= port <= 65535:
-        raise ValueError("port harus 0-65535, diberi: %r" % (port,))
+        raise ValueError("port must be 0-65535, given: %r" % (port,))
     receiver = CollaboratorReceiver()
     server = ThreadingHTTPServer(
         (_LOCALHOST, port), _make_handler(receiver))
@@ -141,11 +141,11 @@ def start_listener(port=0):
 
 
 def stop_listener(receiver):
-    """Matikan listener dan bebaskan port-nya.
+    """Stop the listener and free its port.
 
-    Argumen: receiver dari start_listener(). Aman dipanggil dua kali
-    (panggilan kedua tidak melakukan apa-apa). Setelah stop, receiver.hits
-    tetap bisa dibaca untuk laporan.
+    Argument: receiver from start_listener(). Safe to call twice
+    (the second call does nothing). After stopping, receiver.hits
+    can still be read for the report.
     """
     server = getattr(receiver, "server", None)
     if server is None:
@@ -162,16 +162,16 @@ def stop_listener(receiver):
 
 
 if __name__ == "__main__":
-    # Uji cepat manual: python3 -m wpaudit.collaborator
-    # Nyalakan listener, cetak URL-nya, tunggu Enter, lalu cetak hit.
+    # Quick manual test: python3 -m wpaudit.collaborator
+    # Start the listener, print its URL, wait for Enter, then print hits.
     url, receiver = start_listener()
-    print("listener jalan di:", url)
-    print("curl ke URL itu, lalu tekan Enter...")
+    print("listener running at:", url)
+    print("curl that URL, then press Enter...")
     try:
         input()
     except EOFError:
         pass
-    print("hit tercatat:", len(receiver.hits))
+    print("hits recorded:", len(receiver.hits))
     print(receiver.to_json())
     stop_listener(receiver)
-    print("listener berhenti.")
+    print("listener stopped.")

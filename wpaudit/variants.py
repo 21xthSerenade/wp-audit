@@ -1,15 +1,16 @@
-"""Variant hunter wp-audit — cari varian temuan statis di codebase yang sama.
+"""wp-audit variant hunter — find variants of static findings in the same codebase.
 
-Ide (attack-vector-thinking): satu temuan statis hampir tidak pernah
-berdiri sendiri. Bila satu handler AJAX lupa capability check, handler
-lain dengan pola yang sama kemungkinan besar juga lupa. Modul ini
-memakai kembali hasil static.analyze() (entry point + gate + sink) dan
-untuk tiap temuan asal mencari SEMUA handler/endpoint/sink lain yang
-berpola sama — lalu mengembalikan temuan varian berstatus "candidate"
-dengan hypothesis/guard/missing_condition terisi, siap dibuktikan di lab.
+Idea (attack-vector-thinking): one static finding almost never stands
+alone. When one AJAX handler forgets a capability check, another
+handler with the same pattern very likely forgot it too. This module
+reuses static.analyze() results (entry point + gate + sink) and, for
+each origin finding, looks for ALL other handlers/endpoints/sinks
+with the same pattern — then returns variant findings with status
+"candidate" and hypothesis/guard/missing_condition filled in, ready
+to be proven in the lab.
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia supaya Arief bisa
-belajar dari kode.
+Python 3.8+ stdlib only. Comments in English so the user can learn
+from the code.
 """
 
 import json
@@ -17,34 +18,34 @@ import os
 
 from . import static as static_mod
 
-# Kind temuan statis yang bisa dicari variannya, dan apa yang dicari
-# untuk tiap kind. "gate" = gate yang hilang pada temuan asal.
+# Static finding kinds whose variants can be hunted, and what to look
+# for per kind. "gate" = the gate missing on the origin finding.
 _VARIANT_RULES = {
-    # Handler AJAX/admin-post tanpa capability check -> handler lain
-    # (jenis apa pun) yang juga tanpa capability check.
+    # AJAX/admin-post handler without a capability check -> other
+    # handlers (of any kind) that also lack a capability check.
     "missing-cap-check": {
         "entry_types": ("ajax-auth", "ajax-nopriv", "admin-post",
                         "admin-post-nopriv", "admin-action"),
         "gate_missing": "has_cap_check",
-        "label": "handler lain tanpa capability check",
+        "label": "other handlers without a capability check",
     },
-    # Handler tanpa nonce -> handler lain yang juga tanpa nonce.
+    # Handler without a nonce -> other handlers that also lack a nonce.
     "missing-nonce": {
         "entry_types": ("ajax-auth", "ajax-nopriv", "admin-post",
                         "admin-post-nopriv", "admin-action"),
         "gate_missing": "has_nonce",
-        "label": "handler lain tanpa nonce check",
+        "label": "other handlers without a nonce check",
     },
-    # REST route publik -> route REST lain yang juga publik.
+    # Public REST route -> other REST routes that are also public.
     "rest-no-perm": {
         "entry_types": ("rest",),
         "gate_missing": "has_permission_callback",
-        "label": "route REST lain yang juga publik",
+        "label": "other REST routes that are also public",
     },
 }
 
-# Kind sink yang bisa dicari variannya: sink lain dengan kind yang sama
-# di file berbeda (atau baris berbeda) adalah kandidat varian.
+# Sink kinds whose variants can be hunted: another sink with the same
+# kind in a different file (or a different line) is a variant candidate.
 _SINK_KINDS = {
     "sink-echo", "sink-sql", "sink-unserialize", "sink-include",
     "sink-eval", "sink-upload", "sink-file-put", "sink-ssrf",
@@ -54,13 +55,13 @@ _SINK_KINDS = {
 
 
 def _same_entry(a_file, a_line, b_file, b_line):
-    """True bila dua lokasi menunjuk entry point yang sama (temuan asal)."""
+    """True when two locations point to the same entry point (the origin finding)."""
     return a_file == b_file and a_line == b_line
 
 
 def _variant_dict(variant_id, origin, title, file, line, snippet,
                   role, kind):
-    """Bangun satu temuan varian mengikuti skema temuan ARCHITECTURE.md."""
+    """Build one variant finding following the ARCHITECTURE.md finding schema."""
     return {
         "id": variant_id,
         "kind": kind,
@@ -73,38 +74,39 @@ def _variant_dict(variant_id, origin, title, file, line, snippet,
         "variant_of": origin.get("id", "?"),
         "status": "candidate",
         "hypothesis": (
-            "Varian dari %s (%s): pola yang sama — %s — ditemukan di "
-            "lokasi lain. Bila temuan asal terbukti, varian ini "
-            "kemungkinan besar punya akar masalah yang sama."
+            "Variant of %s (%s): the same pattern — %s — was found at "
+            "another location. If the origin finding is proven, this "
+            "variant very likely shares the same root cause."
             % (origin.get("id", "?"), origin.get("title", "?"),
                origin.get("kind", "?"))),
-        "guard": "belum dicek dinamis",
+        "guard": "not yet checked dynamically",
         "missing_condition": (
-            "perlu bukti curl dari role %s bahwa lokasi ini benar-benar "
-            "bisa dipicu dan menimbulkan dampak (bukan sekadar pola "
-            "kode yang sama)." % role),
+            "needs curl proof from role %s that this location can "
+            "really be triggered and cause impact (not just the same "
+            "code pattern)." % role),
     }
 
 
 def find_variants(static_findings, root_dir):
-    """Cari varian untuk tiap temuan statis di dalam codebase root_dir.
+    """Find variants for each static finding inside the root_dir codebase.
 
-    - static_findings: list temuan dari static.analyze() (skema
-      ARCHITECTURE.md, minimal berisi id/kind/file/line/role).
-    - root_dir: direktori plugin/tema yang sudah di-extract.
-    Mengembalikan list temuan varian (id V1, V2, ...), masing-masing
-    dengan field variant_of = id temuan asal dan status "candidate".
-    Bila tidak ada varian, kembalikan [] — itu hasil yang valid, bukan
-    error (bukan berarti temuan asal aman, hanya berarti polanya unik).
+    - static_findings: list of findings from static.analyze()
+      (ARCHITECTURE.md schema, at minimum id/kind/file/line/role).
+    - root_dir: the extracted plugin/theme directory.
+    Returns a list of variant findings (ids V1, V2, ...), each with
+    variant_of = the origin finding's id and status "candidate".
+    When there are no variants, returns [] — that is a valid result,
+    not an error (it does not mean the origin finding is safe, only
+    that its pattern is unique).
     """
-    # Satu kali sapu codebase (entry point + gate + sink) dipakai untuk
-    # semua temuan asal — jauh lebih cepat daripada analyze per temuan.
+    # One sweep of the codebase (entry point + gate + sink) is reused
+    # for all origin findings — much faster than analyze per finding.
     analysis = static_mod.analyze(root_dir)
     entry_points = analysis.get("entry_points", [])
     sinks = analysis.get("sinks", [])
 
     variants = []
-    seen = set()  # (kind, file, line) supaya varian tidak duplikat
+    seen = set()  # (kind, file, line) so variants are not duplicated
     counter = 0
 
     def _add(variant):
@@ -127,20 +129,20 @@ def find_variants(static_findings, root_dir):
                     continue
                 if _same_entry(origin.get("file"), origin.get("line"),
                                entry.get("file"), entry.get("line")):
-                    continue  # ini temuan asalnya sendiri, bukan varian
+                    continue  # this is the origin finding itself, not a variant
                 gates = entry.get("gates", {})
                 if kind == "rest-no-perm":
-                    # Route publik = tanpa permission_callback, atau
+                    # Public route = no permission_callback, or
                     # permission_callback = __return_true.
                     is_public = (not gates.get("has_permission_callback")
                                  or gates.get("permission_callback_true"))
                     if not is_public:
                         continue
                 elif gates.get(gate_missing):
-                    continue  # gate-nya ada -> bukan varian pola ini
+                    continue  # the gate exists -> not a variant of this pattern
                 _add(_variant_dict(
                     "", origin,
-                    "Varian %s: %s %s (%s)" % (
+                    "Variant %s: %s %s (%s)" % (
                         origin.get("id", "?"), entry.get("type"),
                         entry.get("name"), rule["label"]),
                     entry.get("file"), entry.get("line"),
@@ -149,10 +151,10 @@ def find_variants(static_findings, root_dir):
             continue
 
         if kind in _SINK_KINDS:
-            # Sink lain dengan kind yang sama, di file/baris berbeda.
-            # Sink di kode vendored (mis. Composer ClassLoader) bukan
-            # permukaan plugin sendiri — jangan jadi varian, sama
-            # seperti static.py yang tidak menaikkannya jadi temuan.
+            # Another sink with the same kind, in a different file/line.
+            # Sinks in vendored code (e.g. Composer ClassLoader) are not
+            # the plugin's own surface — do not make them variants, just
+            # as static.py does not raise them as findings.
             for sink in sinks:
                 if sink.get("kind") != kind:
                     continue
@@ -163,29 +165,28 @@ def find_variants(static_findings, root_dir):
                     continue
                 _add(_variant_dict(
                     "", origin,
-                    "Varian %s: sink %s lain di %s:%d" % (
+                    "Variant %s: another %s sink at %s:%d" % (
                         origin.get("id", "?"), kind,
                         sink.get("file"), sink.get("line")),
                     sink.get("file"), sink.get("line"),
                     sink.get("snippet", ""),
                     origin.get("role", "unauthenticated"), kind))
             continue
-        # Kind lain (mis. hipotesis H*) tidak punya aturan varian —
-        # dilewati dengan diam, bukan error.
+        # Other kinds (e.g. H* hypotheses) have no variant rules —
+        # skipped silently, not an error.
 
     return variants
 
 
 def run_variants(audit_dir, static_json_path, root_dir):
-    """Orkestrasi variant hunter: baca static.json -> cari varian.
+    """Variant hunter orchestration: read static.json -> find variants.
 
-    Menulis variants.json ke audit_dir dan mengembalikan dict:
+    Writes variants.json to audit_dir and returns a dict:
         {variants: [...], count: n, static_json: ..., root_dir: ...}
-    - static_json_path: path ke static.json (atau file JSON lain yang
-      berisi kunci "findings").
-    - root_dir: direktori plugin/tema yang sudah di-extract (bila None,
-      dipakai root_dir yang tercatat di static.json, relatif terhadap
-      audit_dir).
+    - static_json_path: path to static.json (or another JSON file that
+      holds a "findings" key).
+    - root_dir: the extracted plugin/theme directory (when None, use
+      the root_dir recorded in static.json, relative to audit_dir).
     """
     audit_dir = os.path.abspath(audit_dir)
     os.makedirs(audit_dir, exist_ok=True)
@@ -205,7 +206,7 @@ def run_variants(audit_dir, static_json_path, root_dir):
         "count": len(variants),
         "static_json": static_json_path,
         "root_dir": root_dir,
-        "summary": "%d varian kandidat dari %d temuan statis"
+        "summary": "%d candidate variants from %d static findings"
                    % (len(variants), len(findings)),
     }
     out_path = os.path.join(audit_dir, "variants.json")
@@ -216,11 +217,11 @@ def run_variants(audit_dir, static_json_path, root_dir):
 
 
 if __name__ == "__main__":
-    # Pemakaian manual:
+    # Manual use:
     #   python -m wpaudit.variants <static.json> <root_dir_plugin>
     import sys
     if len(sys.argv) < 3:
-        print("pakai: python -m wpaudit.variants <static.json> "
+        print("usage: python -m wpaudit.variants <static.json> "
               "<root_dir_plugin> [audit_dir]")
         raise SystemExit(2)
     audit_dir = sys.argv[3] if len(sys.argv) > 3 else os.path.dirname(
@@ -228,7 +229,7 @@ if __name__ == "__main__":
     res = run_variants(audit_dir, sys.argv[1], sys.argv[2])
     print(res["summary"])
     for var in res["variants"]:
-        print("  %s [varian dari %s] %s:%d — %s" % (
+        print("  %s [variant of %s] %s:%d — %s" % (
             var["id"], var["variant_of"], var["file"], var["line"],
             var["title"]))
-    print("Ditulis ke %s" % res["variants_json"])
+    print("Written to %s" % res["variants_json"])

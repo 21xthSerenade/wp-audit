@@ -1,17 +1,17 @@
-"""selftest.py — `wp-audit selftest`: cek kesehatan instalasi tool.
+"""selftest.py — `wp-audit selftest`: check the tool installation's health.
 
 - `run_selftest(send_test=False, lab_url=None)` -> {"checks": [...],
   "passed": bool}
-- `cmd_selftest(args)` -> cetak hasil, return 0/1.
+- `cmd_selftest(args)` -> print results, return 0/1.
 
-Status tiap check: "pass" | "fail" | "skip" | "warn".
-- "warn" (mis. tool eksternal tidak lengkap) TIDAK menggagalkan selftest.
-- "skip" (mis. Telegram belum dikonfigurasi) juga tidak menggagalkan.
-- "fail" menggagalkan (passed = False).
+Status of each check: "pass" | "fail" | "skip" | "warn".
+- "warn" (e.g. external tools incomplete) does NOT fail the selftest.
+- "skip" (e.g. Telegram not configured yet) does not fail it either.
+- "fail" fails it (passed = False).
 
-Check yang dijalankan:
-  interpreter, modul inti bisa diimpor, data files ada + JSON valid,
-  external tools, lab reachable, telegram config (+ kirim tes bila diminta).
+Checks run:
+  interpreter, core modules importable, data files present + JSON valid,
+  external tools, lab reachable, telegram config (+ send test when requested).
 """
 
 import importlib
@@ -19,7 +19,7 @@ import json
 import os
 import sys
 
-# Modul inti yang wajib bisa diimpor agar audit jalan.
+# Core modules that must be importable for an audit to run.
 CORE_MODULES = (
     "wpaudit.cli",
     "wpaudit.fetch",
@@ -33,7 +33,7 @@ CORE_MODULES = (
     "wpaudit.notify",
 )
 
-# File data yang wajib ada dan berisi JSON valid.
+# Data files that must exist and contain valid JSON.
 DATA_FILES = (
     "data/attack_matrix.json",
     "data/probe_library.json",
@@ -42,20 +42,20 @@ DATA_FILES = (
     "data/skills/skills_index.json",
 )
 
-# Tool eksternal yang wajib ada supaya status external tools = pass.
+# External tools that must exist for the external tools status to be pass.
 REQUIRED_TOOLS = ("curl", "python3")
 
-# Pesan tes Telegram (sama seperti TEST_MESSAGE di telegram.py).
-TEST_MESSAGE = "wp-audit selftest: notifikasi Telegram jalan \u2705"
+# Telegram test message (same as TEST_MESSAGE in telegram.py).
+TEST_MESSAGE = "wp-audit selftest: Telegram notification working \u2705"
 
 
 def _repo_root():
-    """Root repo: satu level di atas direktori paket wpaudit/."""
+    """Repo root: one level above the wpaudit/ package directory."""
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _check(name, status, detail, fix=""):
-    """Satu entri check: {"name", "status", "detail", "fix"}."""
+    """One check entry: {"name", "status", "detail", "fix"}."""
     return {"name": name, "status": status, "detail": detail, "fix": fix}
 
 
@@ -65,87 +65,87 @@ def _check_interpreter():
     if sys.version_info >= (3, 8):
         return _check("interpreter", "pass", "Python %s" % version)
     return _check("interpreter", "fail",
-                  "Python %s terlalu lama (butuh >= 3.8)" % version,
-                  "upgrade Python ke 3.8+")
+                  "Python %s too old (needs >= 3.8)" % version,
+                  "upgrade Python to 3.8+")
 
 
 def _check_core_modules():
-    """Impor tiap modul inti satu per satu; kegagalan dicatat per modul."""
+    """Import each core module one by one; failures are recorded per module."""
     checks = []
     for module_name in CORE_MODULES:
         try:
             importlib.import_module(module_name)
             checks.append(_check("import %s" % module_name, "pass",
-                                 "modul bisa diimpor"))
+                                 "module imports fine"))
         except Exception as exc:
             checks.append(_check(
                 "import %s" % module_name, "fail",
-                "gagal diimpor: %s: %s" % (type(exc).__name__, exc),
-                "periksa file wpaudit/%s.py dan dependensinya"
+                "failed to import: %s: %s" % (type(exc).__name__, exc),
+                "check wpaudit/%s.py and its dependencies"
                 % module_name.rsplit(".", 1)[-1]))
     return checks
 
 
 def _check_data_files():
-    """Tiap file data ada + JSON valid."""
+    """Each data file exists + JSON valid."""
     root = _repo_root()
     checks = []
     for rel in DATA_FILES:
         path = os.path.join(root, rel)
         if not os.path.isfile(path):
             checks.append(_check("data %s" % rel, "fail",
-                                 "file tidak ada: %s" % path,
-                                 "pulihkan file data dari repo (git "
-                                 "checkout / unduh ulang)"))
+                                 "file missing: %s" % path,
+                                 "restore the data file from the repo (git "
+                                 "checkout / re-download)"))
             continue
         try:
             with open(path, "r", encoding="utf-8") as handle:
                 json.load(handle)
             checks.append(_check("data %s" % rel, "pass",
-                                 "ada dan JSON valid"))
+                                 "present and JSON valid"))
         except ValueError as exc:
             checks.append(_check("data %s" % rel, "fail",
-                                 "JSON tidak valid: %s" % exc,
-                                 "perbaiki %s (cek koma/kurung terakhir)"
+                                 "invalid JSON: %s" % exc,
+                                 "fix %s (check the last comma/bracket)"
                                  % rel))
         except OSError as exc:
             checks.append(_check("data %s" % rel, "fail",
-                                 "tidak bisa dibaca: %s" % exc,
-                                 "periksa permission %s" % rel))
+                                 "cannot be read: %s" % exc,
+                                 "check permissions on %s" % rel))
     return checks
 
 
 def _check_external_tools():
-    """Deteksi tool eksternal via wpaudit.tools.detect_tools().
+    """Detect external tools via wpaudit.tools.detect_tools().
 
-    pass bila curl+python3 ada; warn bila tool lain dari inventaris
-    tidak ada (bukan fail — tool eksternal hanya dipakai tahap 3).
+    pass when curl+python3 exist; warn when another tool from the inventory
+    is missing (not fail — external tools are only used in stage 3).
     """
     try:
         from . import tools as tools_mod
         detected = tools_mod.detect_tools()
     except Exception as exc:
         return _check("external tools", "warn",
-                      "modul wpaudit.tools tidak bisa dipakai: %s" % exc,
-                      "periksa wpaudit/tools.py dan data/tools.json")
+                      "wpaudit.tools module cannot be used: %s" % exc,
+                      "check wpaudit/tools.py and data/tools.json")
     missing_required = [t for t in REQUIRED_TOOLS
                         if not detected.get(t, {}).get("present")]
     if missing_required:
         return _check("external tools", "fail",
-                      "tool wajib hilang: %s" % ", ".join(missing_required),
-                      "instal tool yang hilang: apt install %s"
+                      "required tools missing: %s" % ", ".join(missing_required),
+                      "install the missing tools: apt install %s"
                       % " ".join(missing_required))
     present = [n for n, info in detected.items() if info.get("present")]
     missing = [n for n, info in detected.items() if not info.get("present")]
     if missing:
         return _check("external tools", "warn",
-                      "%d/%d tool ada (%s); tidak ada: %s"
+                      "%d/%d tools present (%s); missing: %s"
                       % (len(present), len(detected), ", ".join(present),
                          ", ".join(missing)),
-                      "instal tool yang hilang bila butuh tahap 3: "
+                      "install missing tools when stage 3 is needed: "
                       "scripts/install-tools.sh")
     return _check("external tools", "pass",
-                  "semua %d tool inventaris ada" % len(detected))
+                  "all %d inventory tools present" % len(detected))
 
 
 def _check_lab(lab_url):
@@ -155,71 +155,71 @@ def _check_lab(lab_url):
         status = lab_status(lab_url)
     except ValueError as exc:
         return _check("lab reachable", "fail",
-                      "lab_url ditolak: %s" % exc,
-                      "pakai URL localhost (http://127.0.0.1:8080)")
+                      "lab_url refused: %s" % exc,
+                      "use a localhost URL (http://127.0.0.1:8080)")
     except Exception as exc:
         return _check("lab reachable", "fail",
-                      "gagal mengecek lab %s: %s" % (lab_url, exc),
-                      "nyalakan lab: wp-audit lab up")
+                      "failed to check lab %s: %s" % (lab_url, exc),
+                      "start the lab: wp-audit lab up")
     if status.get("wordpress"):
         return _check("lab reachable", "pass",
                       "%s: wp-json OK (HTTP %s)"
                       % (lab_url, status.get("http")))
     return _check("lab reachable", "fail",
-                  "%s tidak jalan / wp-json tidak OK (HTTP %s)"
+                  "%s not running / wp-json not OK (HTTP %s)"
                   % (lab_url, status.get("http") or 0),
-                  "nyalakan lab: wp-audit lab up")
+                  "start the lab: wp-audit lab up")
 
 
 def _check_telegram(send_test):
-    """Konfigurasi Telegram + (bila diminta) kirim pesan tes.
+    """Telegram configuration + (when requested) sending a test message.
 
-    Tidak terkonfigurasi -> "skip" (bukan fail). Pesan tes HANYA dikirim
-    bila terkonfigurasi DAN send_test True.
+    Not configured -> "skip" (not fail). The test message is ONLY sent
+    when configured AND send_test is True.
     """
     try:
         from . import telegram as telegram_mod
     except Exception as exc:
         return _check("telegram config", "skip",
-                      "modul telegram tidak bisa diimpor: %s" % exc,
-                      "periksa wpaudit/telegram.py")
+                      "telegram module cannot be imported: %s" % exc,
+                      "check wpaudit/telegram.py")
     try:
         token, chat_id = telegram_mod.load_config()
     except Exception as exc:
         return _check("telegram config", "skip",
-                      "gagal membaca config Telegram: %s" % exc,
-                      "periksa ~/.config/wp-audit/telegram.conf")
+                      "failed to read Telegram config: %s" % exc,
+                      "check ~/.config/wp-audit/telegram.conf")
     if not token or not chat_id:
         return _check(
             "telegram config", "skip",
-            "Telegram belum dikonfigurasi (token/chat id tidak ada)",
-            "setup: buat bot via @BotFather, isi "
-            "~/.config/wp-audit/telegram.conf (BOT_TOKEN=... dan "
-            "CHAT_ID=...) mode 0600, atau set env WP_AUDIT_TG_TOKEN / "
+            "Telegram not configured yet (no token/chat id)",
+            "setup: create a bot via @BotFather, fill in "
+            "~/.config/wp-audit/telegram.conf (BOT_TOKEN=... and "
+            "CHAT_ID=...) mode 0600, or set env WP_AUDIT_TG_TOKEN / "
             "WP_AUDIT_TG_CHAT_ID")
     if not send_test:
         return _check("telegram config", "pass",
-                      "token + chat id terkonfigurasi "
-                      "(pakai --send-test untuk kirim pesan tes)")
+                      "token + chat id configured "
+                      "(use --send-test to send a test message)")
     try:
         sent = telegram_mod.send_message(TEST_MESSAGE)
     except Exception as exc:
         return _check("telegram test", "fail",
-                      "pengiriman pesan tes melempar: %s" % exc,
-                      "periksa token/chat id dan koneksi ke api.telegram.org")
+                      "sending the test message raised: %s" % exc,
+                      "check the token/chat id and the connection to api.telegram.org")
     if sent:
         return _check("telegram test", "pass",
-                      "pesan tes terkirim ke Telegram")
+                      "test message sent to Telegram")
     return _check("telegram test", "fail",
-                  "pesan tes gagal terkirim (cek stderr telegram.py)",
-                  "periksa token/chat id dan koneksi ke api.telegram.org")
+                  "test message failed to send (check telegram.py stderr)",
+                  "check the token/chat id and the connection to api.telegram.org")
 
 
 def run_selftest(send_test=False, lab_url=None):
-    """Jalankan semua selftest. Kembalikan {"checks": [...], "passed": bool}.
+    """Run all selftests. Return {"checks": [...], "passed": bool}.
 
-    `passed` False bila ada SATU pun check "fail". Status "skip" dan
-    "warn" tidak menggagalkan.
+    `passed` is False when ANY check is "fail". Statuses "skip" and
+    "warn" do not fail it.
     """
     lab_url = lab_url or "http://127.0.0.1:8080"
     checks = []
@@ -234,10 +234,10 @@ def run_selftest(send_test=False, lab_url=None):
     for step in steps:
         try:
             result = step()
-        except Exception as exc:  # pengaman: satu step crash -> fail
+        except Exception as exc:  # safety net: one step crashing -> fail
             result = _check(getattr(step, "__name__", "check"), "fail",
                             "selftest step crash: %s" % exc,
-                            "laporkan bug ini")
+                            "report this bug")
         if isinstance(result, list):
             checks.extend(result)
         else:
@@ -249,9 +249,9 @@ def run_selftest(send_test=False, lab_url=None):
 def cmd_selftest(args):
     """Handler CLI `wp-audit selftest`.
 
-    Cetak per check `[PASS]/[FAIL]/[SKIP]` (warn -> `[WARN]`), lalu
-    ringkasan. Return 0 bila semua PASS (SKIP/WARN tidak menggagalkan),
-    1 bila ada FAIL. `args` punya `send_test` bool dan `lab_url`.
+    Print per check `[PASS]/[FAIL]/[SKIP]` (warn -> `[WARN]`), then
+    a summary. Return 0 when all PASS (SKIP/WARN do not fail it),
+    1 when there is a FAIL. `args` has `send_test` bool and `lab_url`.
     """
     result = run_selftest(send_test=getattr(args, "send_test", False),
                           lab_url=getattr(args, "lab_url", None))
@@ -262,26 +262,26 @@ def cmd_selftest(args):
         counts[status] = counts.get(status, 0) + 1
         print("[%s] %s — %s" % (labels.get(status, status.upper()),
                                 check["name"], check["detail"]))
-    print("\nRingkasan: %d PASS, %d FAIL, %d SKIP, %d WARN"
+    print("\nSummary: %d PASS, %d FAIL, %d SKIP, %d WARN"
           % (counts["pass"], counts["fail"], counts["skip"], counts["warn"]))
     failures = [c for c in result["checks"] if c["status"] == "fail"]
     skips = [c for c in result["checks"]
              if c["status"] in ("skip", "warn") and c.get("fix")]
     if failures:
-        print("\nYang perlu diperbaiki:")
+        print("\nWhat needs fixing:")
         for check in failures:
             print("  - %s: %s" % (check["name"], check["fix"]))
     if skips:
-        print("\nCatatan (tidak menggagalkan):")
+        print("\nNotes (not failing):")
         for check in skips:
             print("  - [%s] %s: %s"
                   % (check["status"].upper(), check["name"], check["fix"]))
-    print("Selftest %s." % ("LULUS" if result["passed"] else "GAGAL"))
+    print("Selftest %s." % ("PASSED" if result["passed"] else "FAILED"))
     return 0 if result["passed"] else 1
 
 
 if __name__ == "__main__":
-    # Pemakaian manual: python3 -m wpaudit.selftest [--send-test]
+    # Manual use: python3 -m wpaudit.selftest [--send-test]
     #   [--lab-url URL]
     import argparse
 

@@ -135,8 +135,8 @@ def read_events(path=None, limit=None):
 #           else:
 #               handler = _COMMAND_HANDLERS.get(cmd)
 #               if handler is None:
-#                   print("Perintah tidak dikenal: %s" % cmd)
-#                   print("Jalankan `wp-audit --help` untuk daftar perintah.")
+#                   print("Unknown command: %s" % cmd)
+#                   print("Run `wp-audit --help` for the command list.")
 #                   code = 2
 #               else:
 #                   code = handler(rest, cfg)
@@ -144,7 +144,7 @@ def read_events(path=None, limit=None):
 #           print("Error: %s" % exc)
 #           code = 1
 #       except KeyboardInterrupt:
-#           print("\nDibatalkan oleh pengguna.")
+#           print("\nCancelled by user.")
 #           code = 130
 #       # NEW (spec #9): log every dispatched command + exit code.
 #       # Never let logging change the exit code.

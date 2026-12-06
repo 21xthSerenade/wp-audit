@@ -1,20 +1,20 @@
-"""probes.py — menjalankan probe dinamis di lab lokal, SATU curl per panggilan.
+"""probes.py — run dynamic probes in the local lab, ONE curl per call.
 
-Pelajaran dari audit manual (lessons-learned.md): JANGAN pernah menulis file
-script berisi banyak payload lalu mengeksekusinya — itu yang kena blokir
-runtime classifier. Setiap probe = SATU perintah curl yang dibangun sebagai
-list argumen dan dijalankan via utils.run_curl (subprocess, tanpa shell).
+Lesson from audit manual (lessons-learned.md): DO NOT ever write file
+a script containing many payloads then executing them — that is what gets blocked
+runtime classifier. Each probe = ONE curl command built as
+list arguments and run via utils.run_curl (subprocess, without shell).
 
 Alur verdict:
-- expected_status tercapai + expected_marker (tanda blokir/aman) ada -> "closed"
-- status 200 padahal diharapkan 401/403 + vulnerable_marker (tanda dampak)
-  ditemukan di body -> "CONFIRMED" (lanjutkan kontrol, jangan berhenti diam-diam)
-- selain itu -> "inconclusive" (butuh kontrol lanjutan / baca manual)
+- expected_status reached + expected_marker (marker blocked/safe) exists -> "closed"
+- status 200 whereas expected 401/403 + vulnerable_marker (impact marker)
+  found in body -> "CONFIRMED" (continue the control, do not stop silently)
+- other than that -> "inconclusive" (need control follow-up / read manual)
 
-Penegakan scope peran Patchstack: probe dinamis hanya memakai peran
-Unauthenticated / Subscriber / Customer. Probe Contributor+ dilewati
-run_plan secara default (verdict "skipped") kecuali include_out_of_scope
-diminta eksplisit, dan hasilnya selalu dilabeli scope/scope_reason.
+Patchstack role-scope enforcement: dynamic probes only use roles
+Unauthenticated / Subscriber / Customer. Probe Contributor+ skipped
+run_plan by default (verdict "skipped") except when include_out_of_scope
+requested explicit, and the result always labelled scope/scope_reason.
 """
 
 import datetime
@@ -27,15 +27,15 @@ import tempfile
 import time
 import urllib.parse
 
-# run_curl dari utils.py (pemilik fetch/cli). Kontraknya: args TANPA "curl"
-# di depan — utils yang menambahkan ["curl", "-sS", "--max-time", ...].
-# Fallback lokal memakai kontrak yang SAMA supaya run_probe tidak perlu
-# tahu dari mana run_curl berasal.
+# run_curl from utils.py (owner: fetch/cli). Its contract: args WITHOUT "curl"
+# in front — utils that add ["curl", "-sS", "--max-time", ...].
+# The local fallback uses the SAME contract so that run_probe does not need to
+# know where run_curl comes from.
 try:
     from .utils import run_curl
-except Exception:  # pragma: no cover - utils belum ditulis subagent lain
+except Exception:  # pragma: no cover - utils not yet written subagent other
     def run_curl(args, timeout=30):
-        """Jalankan curl (args tanpa "curl" di depan). (rc, stdout, stderr)."""
+        """Run curl (args without "curl" in front). (rc, stdout, stderr)."""
         cmd = ["curl", "-sS", "--max-time", str(timeout)] + list(args)
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True,
@@ -46,7 +46,7 @@ except Exception:  # pragma: no cover - utils belum ditulis subagent lain
         except Exception as exc:
             return 1, "", str(exc)
 
-# Label scope probe dari scope.py; fallback inline bila scope.py belum ada.
+# Probe scope label from scope.py; inline fallback if scope.py is not yet present.
 try:
     from .scope import STANDARD_ROLES, probe_scope
 except Exception:  # pragma: no cover
@@ -57,31 +57,31 @@ except Exception:  # pragma: no cover
         role = str((probe or {}).get("role") or "").strip().lower()
         note = (probe or {}).get("scope_note") or ""
         if declared == "never-submit":
-            return "never-submit", note or "kelas never-submit Patchstack"
+            return "never-submit", note or "class never-submit Patchstack"
         if declared == "out-of-scope-mvdp-only" or role in (
                 "contributor", "author", "editor", "admin"):
             if mvdp_confirmed:
                 return "in-scope", "mVDP confirmed — in scope"
-            return "out-of-scope", "Contributor+ tanpa mVDP"
-        return "in-scope", note or "peran Unauthenticated/Subscriber/Customer"
+            return "out-of-scope", "Contributor+ without mVDP"
+        return "in-scope", note or "role Unauthenticated/Subscriber/Customer"
 
 try:
     from .lab import _require_local
 except Exception:  # pragma: no cover
     def _require_local(lab_url):
-        # Fallback bila lab.py tidak bisa diimpor: aturan sama, termasuk
-        # safety lock env WP_AUDIT_ALLOW_REMOTE_LAB (lihat lab.py).
+        # Fallback if lab.py cannot be imported: same rules, including
+        # safety lock env WP_AUDIT_ALLOW_REMOTE_LAB (see lab.py).
         host = urllib.parse.urlparse(lab_url).hostname or ""
         if (host.lower() not in {"127.0.0.1", "localhost", "::1"}
                 and os.environ.get("WP_AUDIT_ALLOW_REMOTE_LAB") != "1"):
-            raise ValueError("lab_url harus localhost, bukan %r" % host)
+            raise ValueError("lab_url must localhost, not %r" % host)
 
 def _clean_curl_args(args):
-    """Buang pasangan -o <file-body>, -w %{http_code}, dan -D <file-header>
-    dari argumen curl.
+    """Discard pair -o <file-body>, -w %{http_code}, and -D <file-header>
+    from arguments curl.
 
-    Perintah yang direkam harus bisa dijalankan ulang manual oleh Arief —
-    file body/header sementara (-o/-D /tmp/...) tidak berguna di
+    A recorded command must be re-runnable manually by the user —
+    file body/header while (-o/-D /tmp/...) not useful in
     manual-test.md.
     """
     clean = []
@@ -98,17 +98,17 @@ def _clean_curl_args(args):
 
 
 def _clean_curl_command(args):
-    """Perintah curl lengkap sebagai string, siap copy-paste manual."""
+    """Command curl complete as string, ready copy-paste manual."""
     return "curl " + " ".join(shlex.quote(str(a)) for a in _clean_curl_args(args))
 
 
 def _record_probe(output_dir, probe_id, args, status_code, verdict):
-    """Catat SATU probe persis seperti dieksekusi ke probes.log.
+    """Record ONE probe exactly as executed to probes.log.
 
-    Probe recorder (P0, spec #2): tiap baris log berisi timestamp,
-    id probe, perintah curl lengkap (bersih, bisa dijalankan ulang),
-    HTTP status, dan verdict. File ini adalah sumber kebenaran untuk
-    manual-test.md — bukan teks karangan.
+    Probe recorder (P0, spec #2): each log line contains a timestamp,
+    probe id, full curl command (clean, re-runnable),
+    HTTP status, and verdict. File this is source truth for
+    manual-test.md — not text made-up.
     """
     if not output_dir:
         return
@@ -122,28 +122,28 @@ def _record_probe(output_dir, probe_id, args, status_code, verdict):
                   encoding="utf-8") as handle:
             handle.write(line)
     except OSError:
-        pass  # pencatatan gagal tidak boleh menggagalkan probe
+        pass  # failed recording must not fail the probe
 
 
 def render_manual_test(audit_dir, results, lang="en"):
-    """Hasilkan manual-test.md DARI perintah probe yang benar-benar dieksekusi.
+    """Generate manual-test.md FROM the probe commands that were actually executed.
 
-    Bukan teks karangan: tiap langkah memakai perintah curl persis dari
-    hasil run_probe (raw_request dibersihkan dari -o/-w sementara),
-    status yang didapat, status yang diharapkan, dan verdict-nya.
-    Kembalikan path file yang ditulis.
+    Not made-up text: each step uses the exact curl command from
+    result run_probe (raw_request cleaned from -o/-w while),
+    the status obtained, the status expected, and its verdict.
+    Return path file that written.
 
     Language split (spec #9): `en` (default) = English; `id` =
-    Indonesian. Ini manual-test hasil probe (di direktori audit);
-    manual-test per finding di results folder dirender report.py.
+    Indonesian. This is the manual-test result of the probe (in the audit directory);
+    manual-test per finding in results folder rendered report.py.
     """
     is_id = str(lang or "en").lower().startswith("id")
     if is_id:
-        lines = ["# Tes Manual — probe yang sudah dijalankan",
+        lines = ["# Test Manual — probe that already run",
                  "",
-                 "Perintah di bawah ini adalah perintah curl persis yang "
-                 "dijalankan tool (dari `probes.log`). Jalankan satu per satu "
-                 "dari terminal untuk mengulang hasil yang sama.",
+                 "Command below is command curl exact that "
+                 "run tool (from `probes.log`). Run one by one "
+                 "from the terminal to repeat the same result.",
                  ""]
     else:
         lines = ["# Manual test — probes already run",
@@ -156,12 +156,12 @@ def render_manual_test(audit_dir, results, lang="en"):
         if result.get("verdict") == "skipped":
             lines.append("## %s — %s (%s)"
                          % (result.get("id"),
-                            "DILEWATI" if is_id else "SKIPPED",
+                            "SKIPPED" if is_id else "SKIPPED",
                             result.get("scope_reason", "")))
             lines.append("")
             continue
         raw = result.get("raw_request", "")
-        # raw_request masih mengandung -o <tmp> -w %{http_code}; bersihkan.
+        # raw_request still contains -o <tmp> -w %{http_code}; clean it up.
         parts = shlex.split(raw) if raw.startswith("curl ") else []
         clean = _clean_curl_command(parts[1:]) if parts else raw
         lines.append("## %s — %s" % (result.get("id"),
@@ -194,7 +194,7 @@ def _library_path():
 
 
 def load_library():
-    """Baca data/probe_library.json. Kembalikan dict {id: probe}."""
+    """Read data/probe_library.json. Return a dict {id: probe}."""
     global _LIBRARY_CACHE
     if _LIBRARY_CACHE is not None:
         return _LIBRARY_CACHE
@@ -208,8 +208,8 @@ def load_library():
 
 
 def _fill(template, lab_url, context):
-    """Ganti placeholder {lab} {post_id} {user_id} {private_post_id}
-    {draft_post_id} {page_id} di template URL/data."""
+    """Replace placeholder {lab} {post_id} {user_id} {private_post_id}
+    {draft_post_id} {page_id} in template URL/data."""
     text = template.replace("{lab}", lab_url.rstrip("/"))
     for key, value in (context or {}).items():
         text = text.replace("{%s}" % key, str(value))
@@ -217,11 +217,11 @@ def _fill(template, lab_url, context):
 
 
 def _cookie_jar_for(cookies, auth):
-    """Pilih cookie jar dari dict cookies berdasarkan field auth probe.
+    """Choose the cookie jar from the cookies dict based on the probe's auth field.
 
-    cookies: dict role -> path file jar (atau dict role -> string cookie).
-    auth: "none" atau "cookie:<role>".
-    Kembalikan path jar, string cookie mentah, atau None.
+    cookies: dict role -> path file jar (or dict role -> string cookie).
+    auth: "none" or "cookie:<role>".
+    Return path jar, string cookie raw, or None.
     """
     if not auth or auth == "none":
         return None
@@ -231,10 +231,10 @@ def _cookie_jar_for(cookies, auth):
     return None
 
 
-# Peringkat hak akses peran — dipakai differential probing untuk
-# menentukan peran mana yang "lebih rendah" (seharusnya melihat lebih
-# sedikit). subscriber dan customer dianggap setara (sama-sama peran
-# rendah Patchstack).
+# Role permission ranking — used for differential probing to
+# determine which role is "lower" (should see less
+# few). subscriber and customer considered equal (same-same role
+# low Patchstack).
 _PRIVILEGE_RANK = {
     "unauthenticated": 0,
     "subscriber": 1,
@@ -249,12 +249,12 @@ _PRIVILEGE_RANK = {
 
 def _execute_request(lab_url, probe, cookies, context, output_dir,
                      capture_headers=False, auth_override=None):
-    """Satu request HTTP via SATU curl. Kembalikan dict eksekusi mentah.
+    """One HTTP request via ONE curl. Return the raw execution dict.
 
-    Dipakai run_probe, kontrol, dan run_differential — supaya ketiganya
-    membangun perintah curl dengan cara yang persis sama. Probe lama yang
-    tidak memakai field baru melewati jalur yang sama seperti sebelumnya
-    (tanpa -D bila capture_headers=False).
+    Used by run_probe, the control, and run_differential — so that all three
+    build command curl with how that exact same. Probe old that
+    does not use the new field, it skips the same path as previously
+    (without -D if capture_headers=False).
     """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
@@ -266,8 +266,8 @@ def _execute_request(lab_url, probe, cookies, context, output_dir,
     url = _fill(probe["url_template"], base, context)
     method = (probe.get("method") or "GET").upper()
 
-    # --- bangun SATU perintah curl sebagai list argumen (tanpa shell) ---
-    # Kontrak utils.run_curl: args TANPA "curl" di depan.
+    # --- build ONE curl command as a list of arguments (without a shell) ---
+    # utils.run_curl contract: args WITHOUT "curl" in front.
     tmp_fd, tmp_path = tempfile.mkstemp(prefix="wp-audit-probe-",
                                         suffix=".body",
                                         dir=output_dir)
@@ -336,12 +336,12 @@ def _execute_request(lab_url, probe, cookies, context, output_dir,
 
 
 def _run_control(lab_url, probe, control, cookies, context, output_dir):
-    """Jalankan SATU kontrol (positive/negative) sebagai role tertentu.
+    """Run ONE control (positive/negative) as role specific.
 
-    Kontrol = request yang sama seperti probe utama, tapi dengan cookie
-    jar role kontrol. Kembalikan dict {role, expected_status, status_code,
-    passed, note, raw_request}. TIDAK PERNAH raise — kegagalan dicatat
-    sebagai passed=False supaya verdict utama tidak dipertahankan diam-diam.
+    Control = the same request as the main probe, but with a cookie
+    jar role control. Return dict {role, expected_status, status_code,
+    passed, note, raw_request}. NEVER raises — failure recorded
+    as passed=False so that the main verdict is not kept silently.
     """
     role = str(control.get("role") or "unauthenticated").strip().lower()
     expected = control.get("expected_status")
@@ -351,17 +351,17 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
         if not (cookies or {}).get(role):
             return {"role": role, "expected_status": expected,
                     "status_code": None, "passed": False,
-                    "note": ("cookie jar untuk role %r tidak tersedia — "
-                             "kontrol tidak bisa dijalankan" % role),
+                    "note": ("cookie jar for role %r not available — "
+                             "control cannot run" % role),
                     "raw_request": ""}
         auth = "cookie:%s" % role
     try:
         result = _execute_request(lab_url, probe, cookies, context,
                                   output_dir, auth_override=auth)
-    except Exception as exc:  # lab mati / URL tidak valid
+    except Exception as exc:  # lab dead / URL not valid
         return {"role": role, "expected_status": expected,
                 "status_code": None, "passed": False,
-                "note": "kontrol gagal dieksekusi: %s" % exc,
+                "note": "control failed executed: %s" % exc,
                 "raw_request": ""}
     status = result["status_code"]
     return {"role": role, "expected_status": expected,
@@ -370,24 +370,24 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
 
 
 def run_differential(lab_url, probe, cookies, context=None, keep_body=False):
-    """Jalankan request yang sama sebagai dua role, bandingkan hasilnya.
+    """Run the same request as two roles and compare the results.
 
-    probe["differential_roles"]: list 2 role, mis.
-    ["unauthenticated", "subscriber"]. Kembalikan dict {role_a, role_b,
+    probe["differential_roles"]: list of 2 roles, e.g.
+    ["unauthenticated", "subscriber"]. Return dict {role_a, role_b,
     low_role, high_role, status_a, status_b, body_diff, leaked_markers,
-    verdict, note, ...}. Bila keep_body=True, body penuh kedua role ikut
-    disertakan (body_low/body_high) untuk chaining variabel.
+    verdict, note, ...}. If keep_body=True, the full body of both roles is included
+    included (body_low/body_high) for chaining variable.
 
-    Verdict (pakai probe["vulnerable_marker"]):
-    - "CONFIRMED" bila peran penyerang (probe["role"]) melihat marker
-      sementara peran pembanding tidak — atau bila peran pembanding yang
-      peringkatnya LEBIH TINGGI (mis. admin) juga melihatnya (konten
-      istimewa bocor ke peran rendah).
-    - "closed" bila peran penyerang tidak melihat marker.
-    - "inconclusive" bila marker terlihat oleh kedua role dan peran
-      pembanding peringkatnya lebih rendah (konten kemungkinan publik),
-      atau bila probe tidak punya vulnerable_marker (tanpa marker,
-      perbedaan body saja bukan bukti).
+    Verdict (use probe["vulnerable_marker"]):
+    - "CONFIRMED" if the attacker role (probe["role"]) sees the marker
+      while the comparison role does not — or if the comparison role that
+      its rank is HIGHER (e.g. admin) also sees it (content
+      special leak to role low).
+    - "closed" if the attacker role does not see the marker.
+    - "inconclusive" if the marker is visible to both roles and the role
+      the comparison role's rank is lower (content likely public),
+      or if the probe does not have a vulnerable_marker (without a marker,
+      a body difference alone is not evidence).
     """
     _require_local(lab_url)
     roles = probe.get("differential_roles") or []
@@ -395,7 +395,7 @@ def run_differential(lab_url, probe, cookies, context=None, keep_body=False):
         return {"role_a": None, "role_b": None, "status_a": None,
                 "status_b": None, "body_diff": False, "leaked_markers": [],
                 "verdict": "inconclusive",
-                "note": ("differential_roles harus list 2 role, dapat %r"
+                "note": ("differential_roles must list 2 roles, got %r"
                          % (roles,))}
     role_a, role_b = [str(r).strip().lower() for r in roles]
     for role in (role_a, role_b):
@@ -403,9 +403,9 @@ def run_differential(lab_url, probe, cookies, context=None, keep_body=False):
             return {"role_a": role_a, "role_b": role_b, "status_a": None,
                     "status_b": None, "body_diff": False,
                     "leaked_markers": [], "verdict": "inconclusive",
-                    "note": ("cookie jar untuk role %r tidak tersedia — "
-                             "differential tidak bisa dijalankan" % role)}
-    # peran rendah = rank lebih kecil (seharusnya melihat lebih sedikit)
+                    "note": ("cookie jar for role %r not available — "
+                             "differential cannot run" % role)}
+    # role low = rank smaller (should sees fewer)
     if _PRIVILEGE_RANK.get(role_a, 99) <= _PRIVILEGE_RANK.get(role_b, 99):
         low_role, high_role = role_a, role_b
     else:
@@ -419,8 +419,8 @@ def run_differential(lab_url, probe, cookies, context=None, keep_body=False):
     body_high = execs[high_role]["body"]
     marker = probe.get("vulnerable_marker")
     leaked = []
-    # Peran penyerang = role probe itu sendiri bila ada di pasangan,
-    # kalau tidak pakai peran yang peringkatnya lebih tinggi.
+    # The attacker role = the probe role itself if present in the pair,
+    # if not, use the role with the higher rank.
     attack_role = probe.get("role", "")
     attack_role = str(attack_role or "").strip().lower()
     if attack_role not in (role_a, role_b):
@@ -430,35 +430,35 @@ def run_differential(lab_url, probe, cookies, context=None, keep_body=False):
     body_other = execs[other_role]["body"]
     if marker:
         if marker in body_attack and marker not in body_other:
-            # peran penyerang (rendah) melihat marker yang peran
-            # pembanding tidak lihat -> disclosure ke peran rendah terbukti
+            # role attacker (low) sees marker that role
+            # the comparison role does not see it -> disclosure to a low role proven
             verdict = "CONFIRMED"
-            note = ("role %s melihat marker yang tidak terlihat oleh %s"
+            note = ("role %s sees marker that not visible by %s"
                     % (attack_role, other_role))
             leaked = [marker]
         elif marker in body_attack and marker in body_other:
             if _PRIVILEGE_RANK.get(other_role, 99) > \
                     _PRIVILEGE_RANK.get(attack_role, 99):
-                # peran penyerang melihat konten yang hanya peran lebih
-                # tinggi (mis. admin) yang seharusnya lihat -> bocor
+                # the attacker role sees content that only a higher role
+                # high (e.g. admin) that should see it -> leak
                 verdict = "CONFIRMED"
-                note = ("role %s melihat marker yang seharusnya hanya "
-                        "terlihat oleh %s" % (attack_role, other_role))
+                note = ("role %s sees marker that should only "
+                        "visible by %s" % (attack_role, other_role))
                 leaked = [marker]
             else:
-                # peran yang peringkatnya LEBIH RENDAH pun melihat marker
-                # -> konten itu publik, bukan kebocoran ke peran penyerang
+                # role that its rank LOWER even sees marker
+                # -> content that public, not leak to role attacker
                 verdict = "inconclusive"
-                note = ("marker terlihat oleh kedua role (termasuk %s yang "
-                        "peringkatnya lebih rendah) — kemungkinan konten "
-                        "memang publik, bandingkan body manual" % other_role)
+                note = ("marker visible by both roles (including %s that "
+                        "rank is lower) — the content is likely "
+                        "really public, compare the body manually" % other_role)
         else:
             verdict = "closed"
-            note = "marker tidak terlihat oleh role %s" % attack_role
+            note = "marker not visible by role %s" % attack_role
     else:
         verdict = "inconclusive"
-        note = ("tanpa vulnerable_marker — tidak bisa memutuskan apakah "
-                "perbedaan body berarti kebocoran; bandingkan body manual")
+        note = ("without vulnerable_marker — cannot decides whether "
+                "difference body means leak; compare body manual")
     result = {
         "role_a": role_a, "role_b": role_b,
         "low_role": low_role, "high_role": high_role,
@@ -488,77 +488,77 @@ def run_differential(lab_url, probe, cookies, context=None, keep_body=False):
 # ---------------------------------------------------------------------------
 
 def _extract_variable(spec, results_by_id):
-    """Ekstrak SATU variabel dari hasil probe sebelumnya.
+    """Extract ONE variable from result probe previously.
 
-    spec: {"from_probe": id, "extract": regex dengan SATU grup tangkap,
-    "from": "body"|"headers"}. Kembalikan (nilai_atau_None,
-    pesan_error_atau_None). Regex TANPA grup tangkap atau yang tidak cocok
-    = gagal, BUKAN ditebak.
+    spec: {"from_probe": id, "extract": regex with ONE group capture,
+    "from": "body"|"headers"}. Return (nilai_atau_None,
+    pesan_error_atau_None). Regex WITHOUT a capture group or one that does not match
+    = failed, NOT guessed.
     """
     if not isinstance(spec, dict):
-        return None, "spesifikasi variabel bukan dict"
+        return None, "variable specification is not a dict"
     source_id = spec.get("from_probe")
     pattern = spec.get("extract")
     source_field = str(spec.get("from") or "body").strip().lower()
     source = results_by_id.get(source_id)
     if source is None:
-        return None, "probe sumber %r belum dijalankan" % source_id
+        return None, "probe source %r not yet run" % source_id
     if source.get("verdict") == "skipped":
-        return None, "probe sumber %r dilewati (skipped)" % source_id
+        return None, "probe source %r skipped (skipped)" % source_id
     if source_field == "headers":
         text = source.get("response_headers") or ""
         if not text:
-            return None, ("header respons probe %r tidak direkam — "
-                          "pastikan probe sumber dijalankan dengan "
+            return None, ("header response probe %r not recorded — "
+                          "make sure the probe source runs with "
                           "capture_headers" % source_id)
     elif source_field == "body":
         text = source.get("response_body")
         if text is None:
-            # sumber bukan probe chaining (body penuh tidak disimpan) —
-            # pakai potongan evidence (500 karakter) apa adanya
+            # source not probe chaining (body full not saved) —
+            # use a fragment of the evidence (500 characters) as-is
             text = source.get("evidence") or ""
     else:
-        return None, "field sumber %r tidak dikenal (pakai body/headers)" % source_field
+        return None, "field source %r not known (use body/headers)" % source_field
     if not pattern:
-        return None, "variabel tanpa pola extract"
+        return None, "variable without pattern extract"
     try:
         compiled = re.compile(pattern)
     except re.error as exc:
-        return None, "regex extract tidak valid %r: %s" % (pattern, exc)
+        return None, "regex extract not valid %r: %s" % (pattern, exc)
     if compiled.groups < 1:
-        return None, ("regex extract %r tidak punya grup tangkap — "
-                      "tulis satu grup, mis. nonce=([a-z0-9]+)"
+        return None, ("regex extract %r not has group capture — "
+                      "write one group, e.g. nonce=([a-z0-9]+)"
                       % pattern)
     match = compiled.search(text)
     if not match:
-        return None, ("regex %r tidak cocok di %s probe %r — variabel "
-                      "tidak bisa diekstrak" % (pattern, source_field,
+        return None, ("regex %r not match in %s probe %r — variable "
+                      "cannot extracted" % (pattern, source_field,
                                                 source_id))
     return match.group(1), None
 
 
 def _resolve_variables(probe, results_by_id):
-    """Ekstrak semua variabel yang dideklarasikan probe dari hasil probe
-    sebelumnya. Kembalikan (dict_variabel, pesan_gagal_atau_None). Bila
-    SATU variabel gagal -> gagal seluruhnya (probe dilewati, bukan ditebak).
+    """Extract all variable that declared probe from result probe
+    previously. Return (dict_variabel, pesan_gagal_atau_None). If
+    ONE variable failed -> failed entirely (probe skipped, not guessed).
     """
     extracted = {}
     for name, spec in (probe.get("variables") or {}).items():
         value, error = _extract_variable(spec, results_by_id)
         if error is not None:
-            return {}, "variabel %r gagal: %s" % (name, error)
+            return {}, "variable %r failed: %s" % (name, error)
         extracted[name] = value
     return extracted, None
 
 
 def _order_plan(plan):
-    """Urutkan plan mengikuti depends_on (topological stabil).
+    """Sort the plan following depends_on (topological sort, stable).
 
-    Urutan asli dipertahankan sebisa mungkin; probe yang dependensinya
-    belum jalan digeser ke belakang. Kembalikan (ordered, cycle_ids,
-    missing_deps): cycle_ids = id probe yang terjebak siklus depends_on,
-    missing_deps = {id: [dep yang tidak ada di plan]}. Keduanya TIDAK
-    dijalankan — dicatat skipped oleh run_plan.
+    Original order kept as much as possible; probes whose dependencies
+    not yet running are moved to the back. Return (ordered, cycle_ids,
+    missing_deps): cycle_ids = ids of probes stuck in a depends_on cycle,
+    missing_deps = {id: [dep that is not present in the plan]}. Both do NOT
+    run — recorded skipped by run_plan.
     """
     by_id = {}
     for probe in plan:
@@ -591,8 +591,8 @@ def _order_plan(plan):
 
 
 def _chaining_sources(plan):
-    """Id probe yang body/header penuhnya harus disimpan karena dipakai
-    sebagai sumber variabel oleh probe lain. Kembalikan
+    """Id probe that body/header fully must saved because used
+    as source variable by probe other. Return
     (keep_body_ids, capture_header_ids)."""
     keep_body = set()
     capture_headers = set()
@@ -610,9 +610,9 @@ def _chaining_sources(plan):
 
 
 def _skipped_result(probe, note, scope=None, scope_reason=None):
-    """Entri hasil skipped dengan bentuk yang sama seperti skip peran di
-    run_plan — supaya chaining skip (siklus/variabel gagal) tercatat,
-    bukan hilang diam-diam."""
+    """Skipped result entry with the same shape as a role skip in
+    run_plan — so that chaining skip (cycle/variable failed) recorded,
+    not missing silently."""
     if scope is None or scope_reason is None:
         scope, scope_reason = probe_scope(probe)
     return {
@@ -640,9 +640,9 @@ def _skipped_result(probe, note, scope=None, scope_reason=None):
 
 def _run_differential_result(lab_url, probe, cookies, context, output_dir,
                              mvdp_confirmed, keep_body=False):
-    """Jalankan probe differential dan bungkus hasilnya jadi SATU entri
-    results yang bentuknya sama seperti hasil run_probe (supaya
-    dynamic.json dan report.py tidak perlu berubah)."""
+    """Run probe differential and wrap the result so ONE entry
+    results whose shape is the same as a run_probe result (so that
+    dynamic.json and report.py does not need to changes)."""
     diff = run_differential(lab_url, probe, cookies, context,
                             keep_body=keep_body)
     scope, scope_reason = probe_scope(probe, mvdp_confirmed=mvdp_confirmed)
@@ -669,43 +669,43 @@ def _run_differential_result(lab_url, probe, cookies, context, output_dir,
         "differential": diff,
     }
     if keep_body:
-        # body penuh role rendah (untuk chaining variabel dari hasil ini)
+        # body full role low (for chaining variable from result this)
         result["response_body"] = diff.get("body_low", "")
     return result
 
 
 def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
               mvdp_confirmed=False, capture_headers=False, keep_body=False):
-    """Jalankan SATU probe via satu curl. Kembalikan dict hasil terstruktur.
+    """Run ONE probe via one curl. Return the structured result dict.
 
-    cookies: dict role -> path jar cookie (atau string cookie mentah).
-    context: dict placeholder, mis. {"post_id": 12, "user_id": 5}.
-    output_dir: direktori tempat menyimpan body sementara; bila None pakai
-    direktori temp sistem (file dihapus lagi setelah dibaca).
-    mvdp_confirmed: True bila plugin terkonfirmasi mVDP — mengubah label
-    scope probe Contributor+ menjadi in-scope (bukan izin auto-run;
-    izin auto-run diatur run_plan via include_out_of_scope).
-    capture_headers: True bila header respons harus direkam (untuk
-    chaining variabel dari header). keep_body: True bila body penuh harus
-    disimpan di result["response_body"] (untuk chaining variabel).
+    cookies: dict role -> path jar cookie (or string cookie raw).
+    context: dict placeholder, e.g. {"post_id": 12, "user_id": 5}.
+    output_dir: directory where the body is saved temporarily; if None, use
+    directory temp system (file deleted again after read).
+    mvdp_confirmed: True if the plugin is confirmed as mVDP — change the label
+    Contributor+ probe scope becomes in-scope (no auto-run permission;
+    permission auto-run set run_plan via include_out_of_scope).
+    capture_headers: True if the response header must be recorded (for
+    chaining variables from the header). keep_body: True if the full body must
+    saved in result["response_body"] (for chaining variable).
 
-    Control pair (spec update #6): bila probe mendeklarasikan
-    positive_control + negative_control, kedua kontrol dijalankan setelah
-    probe utama (satu curl tiap kontrol). Verdict CONFIRMED hanya
-    dipertahankan bila KEDUA kontrol lulus; bila salah satu gagal, verdict
-    turun jadi "inconclusive". Hasil kontrol ada di result["controls"].
-    Bila probe tidak mendeklarasikan kontrol, perilaku lama tetap
-    (CONFIRMED dari status+marker) dan note mencatat "tanpa control pair".
+    Control pair (spec update #6): if the probe declares
+    positive_control + negative_control, second control run after
+    probe main (one curl each control). Verdict CONFIRMED only
+    kept if BOTH controls pass; if either one fails, the verdict
+    drops to "inconclusive". The control result exists in result["controls"].
+    If the probe does not declare a control, the old behavior still
+    (CONFIRMED from status+marker) and note record "without control pair".
     """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
     context = context or {}
-    # default placeholder supaya template tetap valid tanpa fixture
+    # default placeholder so that template still valid without fixture
     for key in ("post_id", "user_id", "private_post_id", "draft_post_id",
                 "page_id"):
         context.setdefault(key, 1)
 
-    # --- SATU curl untuk probe utama (dibangun _execute_request) ---
+    # --- ONE curl for probe main (built _execute_request) ---
     exec_result = _execute_request(lab_url, probe, cookies, context,
                                    output_dir,
                                    capture_headers=capture_headers)
@@ -722,26 +722,26 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
     marker_found = bool(expected_marker) and expected_marker in body
     vuln_found = bool(vulnerable_marker) and vulnerable_marker in body
 
-    # --- verdict (logika lama, tidak berubah untuk probe tanpa field baru) ---
+    # --- verdict (logic old, not changes for probe without field new) ---
     if vuln_found and status_code == 200:
         verdict = "CONFIRMED"
     elif status_code == expected:
-        # status yang diharapkan tercapai = endpoint memblokir seperti seharusnya
+        # expected status reached = endpoint blocked as it should be
         verdict = "closed"
     elif status_code == 200 and expected in (401, 403):
-        # lolos dari guard tapi tanpa marker dampak yang jelas -> belum bisa
-        # diputuskan; JANGAN klaim CONFIRMED tanpa bukti dampak
+        # passed the guard but without a clear impact marker -> cannot
+        # be decided yet; DO NOT claim CONFIRMED without evidence of impact
         verdict = "inconclusive"
     elif status_code == 0:
         verdict = "inconclusive"
     else:
         verdict = "inconclusive"
 
-    note = ("Lolos guard tapi tanpa marker dampak — jalankan kontrol "
-            "dan baca body manual sebelum menyimpulkan."
+    note = ("Passed guard but without marker impact — run control "
+            "and read body manual before conclude."
             if verdict == "inconclusive" else "")
 
-    # --- control pair: jalankan SETELAH probe utama ---
+    # --- control pair: run AFTER probe main ---
     controls = None
     positive = probe.get("positive_control")
     negative = probe.get("negative_control")
@@ -755,33 +755,33 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
         pos_ok = bool(controls["positive"].get("passed"))
         neg_ok = bool(controls["negative"].get("passed"))
         if verdict == "CONFIRMED" and not (pos_ok and neg_ok):
-            # kontrol gagal = bukti tidak bisa dipercaya — turunkan verdict
+            # control failed = evidence cannot be trusted — lower the verdict
             verdict = "inconclusive"
-            note = ("control pair gagal — jangan klaim finding "
+            note = ("control pair failed — do not claim finding "
                     "(positive %s: %s; negative %s: %s)"
                     % (controls["positive"].get("role"),
-                       "lulus" if pos_ok else "GAGAL",
+                       "passed" if pos_ok else "FAILED",
                        controls["negative"].get("role"),
-                       "lulus" if neg_ok else "GAGAL"))
+                       "passed" if neg_ok else "FAILED"))
         elif not (pos_ok and neg_ok):
-            # verdict bukan CONFIRMED: kontrol gagal tetap dicatat supaya
-            # pembaca tahu endpoint/kontrolnya bermasalah
-            fail_note = ("control pair gagal (positive %s, negative %s) — "
-                         "hasil probe ini belum bisa dipercaya"
-                         % ("lulus" if pos_ok else "GAGAL",
-                            "lulus" if neg_ok else "GAGAL"))
+            # verdict not CONFIRMED: control failed still recorded so that
+            # the reader knows the endpoint / its control is problematic
+            fail_note = ("control pair failed (positive %s, negative %s) — "
+                         "this probe result cannot be trusted yet"
+                         % ("passed" if pos_ok else "FAILED",
+                            "passed" if neg_ok else "FAILED"))
             note = (note + "; " + fail_note) if note else fail_note
     else:
-        # perilaku lama tetap — tapi jujur dicatat: tanpa control pair
-        note = (note + "; tanpa control pair") if note else "tanpa control pair"
+        # behavior old still — but honest recorded: without control pair
+        note = (note + "; without control pair") if note else "without control pair"
 
-    # --- label scope (dipakai report.py untuk menempatkan finding ke
-    # folder severity + mencegah hasil out-of-scope masuk draf submittable).
+    # --- label scope (used report.py for place finding to
+    # folder severity + prevent out-of-scope results from entering the submittable draft).
     scope, scope_reason = probe_scope(probe, mvdp_confirmed=mvdp_confirmed)
 
-    # --- probe recorder (P0): catat perintah persis seperti dieksekusi ---
-    # verdict dihitung dulu di atas (termasuk penurunan oleh control pair)
-    # supaya log berisi hasil akhirnya.
+    # --- probe recorder (P0): record the command exactly as executed ---
+    # verdict counted first above (including reduction by control pair)
+    # so that the log contains the final result.
     _record_probe(output_dir, probe["id"], args, status_code, verdict)
 
     result = {
@@ -814,7 +814,7 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
     return result
 
 
-# kind temuan statis -> probe id (dipakai build_plan).
+# static finding kind -> probe id (used build_plan).
 _KIND_TO_PROBES = {
     "rest-no-perm": ["rest-no-perm"],
     "missing-cap-check": ["auth-ajax-no-cap", "rest-no-perm"],
@@ -835,7 +835,7 @@ _KIND_TO_PROBES = {
     "sink-ai": ["ai-endpoint-abuse"],
 }
 
-# vector matriks serangan -> probe id (dipakai build_plan).
+# attack vector matrix -> probe id (used build_plan).
 _VECTOR_TO_PROBES = {
     "unauth-ajax": ["unauth-ajax-nopriv"],
     "auth-ajax": ["auth-ajax-no-cap"],
@@ -856,18 +856,18 @@ _VECTOR_TO_PROBES = {
 
 
 def build_plan(plugin_type, static_findings, matrix, focus=None):
-    """Pilih probe dari library berdasarkan vector prioritas + temuan statis.
+    """Choose probe from library based on vector priority + finding static.
 
-    Murni pemilihan — JANGAN menjalankan apa pun di fungsi ini.
-    Kembalikan list probe (dict, urutan prioritas, tanpa duplikat).
-    matrix: dict {"priority_vectors": [...]} atau list vector id.
+    Pure selection — DO NOT run anything in this function.
+    Return list probe (dict, order priority, without duplicate).
+    matrix: dict {"priority_vectors": [...]} or list vector id.
 
-    Spec #8 (fokus severity): bila ``focus`` diberikan (dict 5 kunci
-    dari settings), probe diurutkan supaya severity yang diaktifkan
-    jalan lebih dulu (stable sort — urutan prioritas matriks di dalam
-    tiap kelompok dipertahankan). Probe tanpa cvss_vector tetap di
-    tempatnya (netral). TIDAK ADA probe yang dibuang — fokus hanya
-    mengatur URUTAN, bukan kelengkapan audit.
+    Spec #8 (focus severity): if ``focus`` given (dict 5 key
+    from settings), probe sorted so that severity that activated
+    running first (stable sort — order priority matrix inside
+    each group kept). Probe without cvss_vector still in
+    its place (neutral). NO probe is discarded — focus only
+    configure ORDER, not completeness audit.
     """
     library = load_library()
     ordered_ids = []
@@ -876,7 +876,7 @@ def build_plan(plugin_type, static_findings, matrix, focus=None):
         if probe_id in library and probe_id not in ordered_ids:
             ordered_ids.append(probe_id)
 
-    # 1. vector prioritas dari matriks (tipe plugin -> urutan serangan)
+    # 1. vector priority from the matrix (plugin type -> attack order)
     vectors = []
     if isinstance(matrix, dict):
         vectors = matrix.get("priority_vectors") or matrix.get("vectors") or []
@@ -886,19 +886,19 @@ def build_plan(plugin_type, static_findings, matrix, focus=None):
         for probe_id in _VECTOR_TO_PROBES.get(vector, []):
             _add(probe_id)
 
-    # 2. temuan statis -> probe yang menguji kind itu
+    # 2. static finding -> probe that tests that kind
     for finding in static_findings or []:
         kind = finding.get("kind", "") if isinstance(finding, dict) else ""
         for probe_id in _KIND_TO_PROBES.get(kind, []):
             _add(probe_id)
-        # judul/kind yang mengandung kata kunci kelas juga dipetakan
+        # title/kind that contain word key class also mapped
         text = json.dumps(finding).lower() if isinstance(finding, dict) else ""
         if "xss" in text:
             _add("stored-xss-display")
         if "sqli" in text or "sql injection" in text:
             _add("sqli-error")
 
-    # 3. bila tidak ada yang terpilih, pakai smoke test dasar
+    # 3. if none is selected, use the basic smoke test
     if not ordered_ids:
         for probe_id in ("rest-no-perm", "unauth-ajax-nopriv",
                          "info-disclosure-private-post"):
@@ -906,8 +906,8 @@ def build_plan(plugin_type, static_findings, matrix, focus=None):
 
     plan = [dict(library[probe_id]) for probe_id in ordered_ids]
     if focus is not None:
-        # Fokus severity: in-focus dulu, out-of-focus belakangan
-        # (stable sort — urutan matriks di tiap kelompok dipertahankan).
+        # Focus severity: in-focus first, out-of-focus later
+        # (stable sort — matrix order in each group kept).
         try:
             from . import settings as _settings_mod
             from . import cvss as _cvss_mod
@@ -915,7 +915,7 @@ def build_plan(plugin_type, static_findings, matrix, focus=None):
             def _focus_rank(probe):
                 vector = probe.get("cvss_vector") or ""
                 if not vector:
-                    return 1  # netral: di tengah, setelah in-focus
+                    return 1  # neutral: in the middle, after in-focus
                 try:
                     score = _cvss_mod.score(vector)
                 except Exception:
@@ -924,34 +924,34 @@ def build_plan(plugin_type, static_findings, matrix, focus=None):
                 return 0 if _settings_mod.is_in_focus(key, focus) else 2
             plan = sorted(plan, key=_focus_rank)
         except Exception:
-            pass  # fokus gagal dihitung -> urutan matriks apa adanya
+            pass  # focus counting failed -> matrix order as-is
     return plan
 
 
 def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
              context=None, roles_allowed=None, mvdp_confirmed=False,
              include_out_of_scope=False, lang="en"):
-    """Jalankan probe satu per satu (berurutan, jeda 1 detik antar probe).
+    """Run probe one by one (sequential, pause 1 second antar probe).
 
-    Penegakan scope peran Patchstack (WAJIB):
+    Patchstack role-scope enforcement (REQUIRED):
     - roles_allowed default ["unauthenticated", "subscriber", "customer"].
-    - Probe yang butuh Contributor+ (contributor/author/editor/admin)
-      TIDAK auto-run: dilewati (verdict "skipped", scope "out-of-scope")
-      kecuali include_out_of_scope=True diminta eksplisit.
-    - Hasil probe out-of-scope WAJIB dilabeli scope="out-of-scope" +
-      scope_reason="Contributor+ tanpa mVDP" (atau "mVDP confirmed —
-      in scope" bila mvdp_confirmed=True) dan TIDAK PERNAH masuk ke
-      draf submittable — modul report memakai field scope ini.
+    - Probe that need Contributor+ (contributor/author/editor/admin)
+      No auto-run: skipped (verdict "skipped", scope "out-of-scope")
+      except when include_out_of_scope=True is explicitly requested.
+    - Out-of-scope probe results MUST be labelled scope="out-of-scope" +
+      scope_reason="Contributor+ without mVDP" (or "mVDP confirmed —
+      in scope" if mvdp_confirmed=True) and NEVER enter
+      submittable draft — the report module uses this scope field.
 
-    Chaining DSL (spec update #6): plan diurutkan mengikuti depends_on;
-    variabel dari probe sebelumnya diekstrak (regex satu grup) dan
-    disubstitusi ke {nama_var} di probe berikutnya; variabel yang gagal
-    diekstrak membuat probe dilewati (skipped), bukan ditebak. Probe
-    dengan differential_roles dijalankan via run_differential. Probe
-    dengan positive_control + negative_control menjalankan kedua kontrol
-    itu di dalam run_probe.
+    Chaining DSL (spec update #6): plan sorted following depends_on;
+    variables from a previously extracted probe (one-group regex) and
+    substituted into {nama_var} in the next probe; a variable that failed
+    extraction makes the probe skipped (skipped), not guessed. Probe
+    with differential_roles run via run_differential. Probe
+    with positive_control + negative_control run second control
+    that inside run_probe.
 
-    Tulis dynamic.json ke audit_dir. Kembalikan ringkasan
+    Write dynamic.json to audit_dir. Return the summary
     {total, closed, confirmed, inconclusive, skipped}.
     """
     _require_local(lab_url)
@@ -961,32 +961,32 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
     os.makedirs(audit_dir, exist_ok=True)
     results = []
     results_by_id = {}
-    variables = {}  # nama_var -> nilai, diekstrak dari probe sebelumnya
-    # --- chaining DSL: urutkan plan mengikuti depends_on ---
+    variables = {}  # nama_var -> value, extracted from probe previously
+    # --- chaining DSL: sort the plan following depends_on ---
     ordered_plan, cycle_ids, missing_deps = _order_plan(plan)
     keep_body_ids, capture_header_ids = _chaining_sources(ordered_plan)
     by_id = {}
     for probe in plan:
         by_id.setdefault(probe["id"], probe)
-    # probe yang tidak bisa diurutkan: siklus atau dependensi hilang
+    # probes that cannot be sorted: cycle or missing dependencies
     for probe_id in sorted(cycle_ids):
         skipped = _skipped_result(
             by_id[probe_id],
-            "probe dilewati: siklus depends_on — %s saling menunggu"
+            "probe skipped: cycle depends_on — %s mutually wait"
             % probe_id)
         results.append(skipped)
         results_by_id[probe_id] = skipped
     for probe_id, absent in sorted(missing_deps.items()):
         skipped = _skipped_result(
             by_id[probe_id],
-            "probe dilewati: depends_on merujuk probe yang tidak ada "
-            "di plan: %s" % ", ".join(absent))
+            "probe skipped: depends_on refers to a probe that does not exist "
+            "in plan: %s" % ", ".join(absent))
         results.append(skipped)
         results_by_id[probe_id] = skipped
     for probe in ordered_plan:
         role = str(probe.get("role") or "unauthenticated").strip().lower()
         if role not in roles_allowed and not include_out_of_scope:
-            # Dilewati — dicatat, bukan dihilangkan diam-diam.
+            # Skipped — recorded, not removed silently.
             _scope, _reason = probe_scope(probe,
                                           mvdp_confirmed=mvdp_confirmed)
             skipped = {
@@ -1006,19 +1006,19 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
                 "scope": "out-of-scope",
                 "scope_reason": ("mVDP confirmed — in scope"
                                  if mvdp_confirmed else
-                                 "Contributor+ tanpa mVDP"),
+                                 "Contributor+ without mVDP"),
                 "scope_note": probe.get("scope_note", ""),
                 "severity_hint": probe.get("cvss_vector"),
                 "static_ref": [],
-                "note": ("Probe dilewati: peran %s di luar scope "
-                         "Patchstack standar — jalankan hanya dengan "
+                "note": ("Probe skipped: role %s out of scope "
+                         "Patchstack standard — run only with "
                          "include_out_of_scope=True." % role),
             }
             results.append(skipped)
             results_by_id[probe["id"]] = skipped
             continue
-        # --- chaining DSL: ekstrak variabel dari probe sebelumnya ---
-        # Variabel yang gagal diekstrak -> probe dilewati, BUKAN ditebak.
+        # --- chaining DSL: extract variable from probe previously ---
+        # A variable that failed to be extracted -> probe skipped, NOT guessed.
         eff_context = dict(context or {})
         eff_context.update(variables)
         declared_vars = probe.get("variables") or {}
@@ -1027,7 +1027,7 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
             if fail_note is not None:
                 skipped = _skipped_result(
                     probe,
-                    "probe dilewati: %s" % fail_note)
+                    "probe skipped: %s" % fail_note)
                 skipped["static_ref"] = []
                 results.append(skipped)
                 results_by_id[probe["id"]] = skipped
@@ -1058,7 +1058,7 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
             }
         results.append(result)
         results_by_id[probe["id"]] = result
-        time.sleep(1)  # jeda antar probe: satu curl, satu jeda, tanpa burst
+        time.sleep(1)  # pause antar probe: one curl, one pause, without burst
 
     summary = {
         "total": len(results),
@@ -1076,8 +1076,8 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
         "summary": summary,
         "probes": results,
     }
-    # Evidence vault (spec #11, P1): simpan raw response per finding
-    # (gzip) — kegagalan vault tidak boleh menggagalkan audit.
+    # Evidence vault (spec #11, P1): save raw response per finding
+    # (gzip) — a vault failure must not fail the audit.
     try:
         from . import vault as _vault_mod
         confirmed_ids = {r["id"] for r in results
@@ -1095,7 +1095,7 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
     with open(os.path.join(audit_dir, "dynamic.json"), "w",
               encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2, ensure_ascii=False)
-    # Probe recorder: manual-test.md dari perintah yang benar-benar jalan.
+    # Probe recorder: manual-test.md from command that actually running.
     try:
         render_manual_test(audit_dir, results, lang=lang)
     except OSError:

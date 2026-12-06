@@ -1,78 +1,78 @@
-"""wp-audit — Stage 3: audit dengan external tools (scanner leads ONLY).
+"""wp-audit — Stage 3: audit with external tools (scanner leads ONLY).
 
-Tahap ini berjalan SETELAH Stage 2 (probe dinamis). Ia menjalankan
-scanner eksternal (wpscan, nuclei, ffuf, sqlmap, nikto, whatweb,
-wafw00f, gobuster, nmap, dirsearch, semgrep) terhadap LAB LOKAL SAJA — tidak
-pernah ke situs live — lalu mem-parse output mereka menjadi LEADS.
+Stage this running AFTER Stage 2 (probe dynamic). It run
+scanner external (wpscan, nuclei, ffuf, sqlmap, nikto, whatweb,
+wafw00f, gobuster, nmap, dirsearch, semgrep) against the LOCAL LAB ONLY — not
+ever to a live site — then parse their output into LEADS.
 
-ATURAN PALING PENTING (juga tertulis di tiap lead):
+RULE MOST IMPORTANT (also written in each lead):
     Scanner leads are NOT findings — confirm with a Stage 2 probe first.
-Artinya: lead dari scanner TIDAK PERNAH otomatis jadi finding.
-Lead hanya memberi petunjuk ("coba probe X"), dan hanya probe Stage 2
-yang lab-confirmed yang boleh masuk verdict/report sebagai finding.
+Means: a scanner lead NEVER automatically becomes a finding.
+Lead only give instructions ("try probe X"), and only probe Stage 2
+that are lab-confirmed may enter the verdict/report as findings.
 
-Format stage3.json (ditulis ke audit_dir oleh run_stage3):
+Format stage3.json (written to audit_dir by run_stage3):
     {
       "lab_url": "http://127.0.0.1:8080",
       "started_at": "2026-12-06T02:10:00",   # ISO local time
       "finished_at": "...",
       "duration_seconds": 12.3,
-      "tools": {                              # hasil detect_tools()
+      "tools": {                              # result detect_tools()
         "wpscan": {"available": true, "path": "/usr/bin/wpscan",
                    "version": "3.8.27", "reason": null},
         "nuclei": {"available": false, "path": null, "version": null,
-                   "reason": "tidak ditemukan di PATH"}
+                   "reason": "not found in PATH"}
       },
-      "results": [                            # satu entri per tool
+      "results": [                            # one entry per tool
         {"tool": "wpscan", "status": "completed",   # completed | skipped |
          "reason": null,                            #   timeout | error
          "duration_seconds": 8.1,
          "command": ["wpscan", "--url", "...", ...],
          "returncode": 0,
-         "output_excerpt": "...",   # maks 2000 karakter stdout+stderr
-         "leads": [ ... ]}           # leads dari tool ini
+         "output_excerpt": "...",   # max 2000 characters stdout+stderr
+         "leads": [ ... ]}           # leads from tool this
       ],
-      "leads": [ ... ],               # gabungan semua leads
+      "leads": [ ... ],               # combined all leads
       "counts": {"tools_available": 2, "tools_skipped": 8,
                  "leads_total": 3, "leads_by_tool": {"wpscan": 2, ...}}
     }
 
-Format satu lead:
+Format one lead:
     {
       "tool": "wpscan",
       "target": "http://127.0.0.1:8080",
-      "title": "Plugin FooGallery 2.4.1 terdeteksi kedaluwarsa",
-      "evidence": "...",              # maks 500 karakter, dari output tool
+      "title": "Plugin FooGallery 2.4.1 detected expired",
+      "evidence": "...",              # max 500 characters, from output tool
       "severity_hint": "low",         # low | medium | high | info
-      "status": "lead",               # SELALU "lead", bukan "finding"
-      "needs_probe": "rest-no-perm",  # id template probe di
-                                      # data/probe_library.json yang bisa
-                                      # mengonfirmasi, atau "manual"
+      "status": "lead",               # ALWAYS "lead", not "finding"
+      "needs_probe": "rest-no-perm",  # id template probe in
+                                      # data/probe_library.json that can
+                                      # confirm, or "manual"
       "note": "Scanner leads are NOT findings — confirm with a Stage 2
                probe first."
     }
 
-Batasan keamanan & sopan santun:
-- Lab-only guard: lab_url yang host-nya bukan localhost ditolak dengan
-  ValueError (pakai config.LOCAL_HOSTS, sama seperti probes.py).
-- Timeout ketat per tool (maks 120 detik, default 60); satu tool per
-  panggilan subprocess (bukan batch script berisi banyak scan).
-- Rate limit: throttle / delay / thread=1 di tiap tool, supaya lab HP
-  (Termux) tidak dibanjiri.
-- sqlmap HANYA bila suspected_sqli diberikan (URL + parameter spesifik
-  dari temuan statis) — tidak pernah scan buta.
-- nuclei HANYA template WordPress (http/vulnerabilities/wordpress/ dan
-  http/exposures/wordpress/ bila direktori template ada, kalau tidak
-  fallback ke http/technologies/wordpress/), bukan seluruh template.
-- semgrep memindai KODE plugin (bukan lab) dengan ruleset
-  data/semgrep-wp.yml; hasilnya tetap LEADS, bukan findings.
-- ffuf memakai wordlist kecil: data/wordlists/ bila ada, kalau tidak
-  wordlist inline minimal (20 kata umum) — JANGAN download wordlist
-  besar.
-- Tool yang tidak ada di PATH -> status "skipped" dengan alasan jelas,
-  BUKAN error — audit tetap jalan tanpa tool itu.
+Security & politeness limits:
+- Lab-only guard: a lab_url whose host is not localhost is rejected with
+  ValueError (use config.LOCAL_HOSTS, same as probes.py).
+- Timeout strict per tool (max 120 second, default 60); one tool per
+  subprocess call (not a batch script containing many scans).
+- Rate limit: throttle / delay / thread=1 in each tool, so that low-memory lab
+  (low-resource lab) not flooded.
+- sqlmap ONLY if suspected_sqli is given (specific URL + parameter
+  from a static finding) — never blind scan.
+- nuclei ONLY WordPress templates (http/vulnerabilities/wordpress/ and
+  http/exposures/wordpress/ if the template directory exists, if not
+  fallback to http/technologies/wordpress/), not whole template.
+- semgrep scan CODE plugin (not lab) with ruleset
+  data/semgrep-wp.yml; the result still LEADS, not findings.
+- ffuf uses a small wordlist: data/wordlists/ if present, if not
+  wordlist inline minimal (20 word general) — DO NOT download wordlist
+  large.
+- A tool that is not present in PATH -> status "skipped" with a clear reason,
+  NOT an error — the audit still runs without that tool.
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia.
+Python 3.8+ stdlib only. Comments in English.
 """
 
 import json
@@ -86,21 +86,21 @@ from datetime import datetime
 
 from . import config
 
-# --- Aturan lead-bukan-finding (disalin ke tiap lead) ------------------------
+# --- Rule lead-not-finding (copied to each lead) ------------------------
 LEAD_NOTE = ("Scanner leads are NOT findings — confirm with a Stage 2 "
              "probe first.")
 
-# Timeout maksimum per tool (detik) — tidak boleh dilewati.
+# Timeout maximum per tool (second) — must not skipped.
 MAX_TOOL_TIMEOUT = 120
 DEFAULT_TOOL_TIMEOUT = 60
 
-# Panjang maksimum evidence satu lead dan excerpt output satu tool.
+# Length maximum evidence one lead and excerpt output one tool.
 MAX_EVIDENCE_CHARS = 500
 MAX_OUTPUT_EXCERPT = 2000
 
-# --- Definisi tool -----------------------------------------------------------
-# version_cmd: perintah untuk mengambil versi tool (untuk dicatat di
-# stage3.json). command: builder argumen scan (dibuat per tool di bawah).
+# --- Definition tool -----------------------------------------------------------
+# version_cmd: command to get the tool version (for recording in
+# stage3.json). command: builder arguments scan (created per tool below).
 TOOL_DEFS = {
     "wpscan": {
         "version_cmd": ["--version"],
@@ -149,9 +149,9 @@ TOOL_DEFS = {
     },
 }
 
-# Wordlist inline minimal untuk ffuf/gobuster/dirsearch (20 kata umum
-# path WordPress). Dipakai hanya bila data/wordlists/ tidak ada — JANGAN
-# download wordlist besar (Seclists dsb.) untuk scan lab.
+# Wordlist inline minimal for ffuf/gobuster/dirsearch (20 word general
+# path WordPress). Used only if data/wordlists/ is not present — DO NOT
+# download a large wordlist (Seclists etc.) for a lab scan.
 INLINE_WORDLIST = [
     "wp-admin", "wp-login.php", "wp-config.php", "wp-content",
     "wp-includes", "wp-json", "wp-cron.php", "xmlrpc.php",
@@ -160,8 +160,8 @@ INLINE_WORDLIST = [
     "sitemap.xml", "feed", "author",
 ]
 
-# Pola kata kunci -> id template probe (data/probe_library.json) yang
-# bisa mengonfirmasi lead. Bila tidak ada yang cocok -> "manual".
+# Pattern word key -> id template probe (data/probe_library.json) that
+# can confirm lead. If there is none that match -> "manual".
 _PROBE_KEYWORDS = [
     (("sql", "injection", "sqli"), "sqli-error"),
     (("xss", "cross-site scripting", "cross site scripting"), "stored-xss-display"),
@@ -178,10 +178,10 @@ _PROBE_KEYWORDS = [
 
 
 def _probe_for_lead(text):
-    """Tebak id template probe dari teks lead; "manual" bila tak cocok.
+    """Guess the probe template id from the lead text; "manual" if it does not match.
 
-    Pencocokan memakai word boundary (\\b...) supaya "rest" tidak
-    cocok dengan kata "inteRESTing" — hanya "REST"/"REST API" dsb.
+    Matching uses word boundaries (\\b...) so that "rest" does not
+    match with the word "inteRESTing" — only "REST"/"REST API" etc.
     """
     low = text.lower()
     for keywords, probe_id in _PROBE_KEYWORDS:
@@ -192,7 +192,7 @@ def _probe_for_lead(text):
 
 
 def _make_lead(tool, target, title, evidence, severity_hint="info"):
-    """Bangun satu lead dengan format standar (status selalu "lead")."""
+    """Build one lead in the standard format (status is always "lead")."""
     return {
         "tool": tool,
         "target": target,
@@ -205,19 +205,19 @@ def _make_lead(tool, target, title, evidence, severity_hint="info"):
     }
 
 
-# Catatan satu baris saat WPScan dilewati karena tidak ada token
-# (spec #8). Dipakai sebagai reason di stage3.json + dicetak CLI.
+# One-line note when WPScan is skipped because there is no token
+# (spec #8). Used as the reason in stage3.json + printed by the CLI.
 WPSCAN_NO_TOKEN_NOTE = ("WPScan skipped — no API token configured "
                         "(free tier is 25/day)")
 
 
 def _resolve_throttle(throttle):
-    """Tentukan throttling Stage 3.
+    """Determine throttling Stage 3.
 
-    Eksplisit True/False menang. None = otomatis: True hanya bila
+    Explicit True/False wins. None = automatic: True only if
     env WP_AUDIT_ALLOW_REMOTE_LAB=1 (lab remote via --allow-remote-lab
-    + confirmation prompt di CLI); lab localhost selalu False
-    (spec #8: tanpa rate limit di localhost).
+    + confirmation prompt in CLI); lab localhost always False
+    (spec #8: without rate limit in localhost).
     """
     if throttle is not None:
         return bool(throttle)
@@ -225,10 +225,10 @@ def _resolve_throttle(throttle):
 
 
 def _resolve_wpscan_token():
-    """Token WPScan: env WPSCAN_TOKEN dulu, lalu file config tool.
+    """Token WPScan: env WPSCAN_TOKEN first, then file config tool.
 
-    Mengembalikan string token atau "" (kosong = tidak terkonfigurasi).
-    Token TIDAK PERNAH dicetak/dilog di sini.
+    Return the token string or "" (empty = not configured).
+    Token NEVER printed/logged here.
     """
     token = os.environ.get("WPSCAN_TOKEN") or ""
     if token:
@@ -241,48 +241,48 @@ def _resolve_wpscan_token():
 
 
 def _validate_lab_url(lab_url):
-    """Tolak lab_url non-localhost dengan ValueError (lab-only guard).
+    """Reject lab_url non-localhost with ValueError (lab-only guard).
 
-    Sama aturannya dengan cli.validate_lab_url, ditulis ulang di sini
-    supaya stage3 bisa dipakai tanpa mengimpor cli. Safety lock
-    (spec update #5): env WP_AUDIT_ALLOW_REMOTE_LAB=1 — yang hanya
-    dipasang CLI setelah --allow-remote-lab + konfirmasi — membuka guard
-    ini untuk lab remote milik sendiri.
+    Same rules as cli.validate_lab_url, rewritten here
+    so that stage3 can used without import cli. Safety lock
+    (spec update #5): env WP_AUDIT_ALLOW_REMOTE_LAB=1 — that only
+    set CLI after --allow-remote-lab + confirmation — open guard
+    this for lab remote own.
     """
     parsed = urllib.parse.urlparse(lab_url)
     host = (parsed.hostname or "").lower()
     if (host not in config.LOCAL_HOSTS
             and os.environ.get("WP_AUDIT_ALLOW_REMOTE_LAB") != "1"):
         raise ValueError(
-            "lab-url ditolak: host %r bukan localhost. Stage 3 hanya "
-            "boleh memindai lab lokal (%s). Jangan pernah arahkan "
-            "scanner ke situs live."
+            "lab-url rejected: host %r not localhost. Stage 3 only "
+            "may scan the local lab (%s). Never point "
+            "the scanner at a live site."
             % (host, ", ".join(sorted(config.LOCAL_HOSTS))))
     if parsed.scheme not in ("http", "https"):
-        raise ValueError("lab-url ditolak: skema %r tidak didukung "
-                         "(pakai http://...)" % parsed.scheme)
+        raise ValueError("lab-url rejected: scheme %r not supported "
+                         "(use http://...)" % parsed.scheme)
     return lab_url.rstrip("/")
 
 
 # ---------------------------------------------------------------------------
-# Deteksi tool
+# Tool detection
 # ---------------------------------------------------------------------------
 
 def detect_tools(tools=None):
-    """Deteksi tool eksternal yang tersedia di PATH.
+    """Detect external tools available in PATH.
 
-    - `tools`: daftar nama tool yang dicek (default: semua TOOL_DEFS).
-    - Bila modul `wpaudit.tools` ada (pemilik: subagent install-tools),
-      pakai detect_tools() dari sana; bila belum ada, implementasi di
-      sini via shutil.which + version_cmd per tool.
-    - Mengembalikan dict nama -> {"available", "path", "version",
-      "reason"}; tool yang tidak ada -> available False + alasan jelas.
+    - `tools`: list of tool names to check (default: all TOOL_DEFS).
+    - If the `wpaudit.tools` module exists (owner: install-tools subagent),
+      use detect_tools() from there; if not yet exists, implementation in
+      here via shutil.which + version_cmd per tool.
+    - Return a dict name -> {"available", "path", "version",
+      "reason"}; a tool that is not present -> available False + a clear reason.
     """
     names = list(tools) if tools else list(TOOL_DEFS)
-    # Coba delegasikan ke wpaudit.tools bila modul itu sudah ditulis.
-    # Kontrak tools.detect_tools(): menerima list dict inventaris
-    # ({"name", "version_cmd", ...}) dan mengembalikan
-    # {nama: {"present": bool, "version": str | None}}.
+    # Try delegating to wpaudit.tools if that module is already written.
+    # Contract tools.detect_tools(): receive list dict inventory
+    # ({"name", "version_cmd", ...}) and return
+    # {name: {"present": bool, "version": str | None}}.
     try:
         from . import tools as tools_mod
         if hasattr(tools_mod, "detect_tools"):
@@ -297,7 +297,7 @@ def detect_tools(tools=None):
                         definition["version_cmd"]),
                 })
             detected = tools_mod.detect_tools(inventory)
-            # Normalisasi ke format stage3: available/path/version/reason.
+            # Normalization to format stage3: available/path/version/reason.
             out = {}
             for name in names:
                 info = detected.get(name) or {}
@@ -307,26 +307,26 @@ def detect_tools(tools=None):
                     "path": shutil.which(name) if available else None,
                     "version": info.get("version"),
                     "reason": None if available
-                    else "tidak ditemukan di PATH (belum terinstal?)",
+                    else "not found in PATH (not yet installed?)",
                 }
             return out
     except ImportError:
-        pass  # modul tools belum ada — deteksi sendiri di bawah
+        pass  # the tools module is not yet present — own detection below
     except Exception:
-        pass  # delegasi gagal — fallback ke deteksi sendiri
+        pass  # delegation failed — fallback to own detection
 
     out = {}
     for name in names:
         definition = TOOL_DEFS.get(name)
         if definition is None:
             out[name] = {"available": False, "path": None, "version": None,
-                         "reason": "tool tidak dikenal wp-audit"}
+                         "reason": "tool not known wp-audit"}
             continue
         path = shutil.which(name)
         if not path:
             out[name] = {"available": False, "path": None, "version": None,
-                         "reason": "tidak ditemukan di PATH "
-                                   "(belum terinstal?)"}
+                         "reason": "not found in PATH "
+                                   "(not yet installed?)"}
             continue
         version = None
         try:
@@ -334,30 +334,30 @@ def detect_tools(tools=None):
                 [path] + definition["version_cmd"],
                 capture_output=True, text=True, timeout=15)
             text = (proc.stdout + "\n" + proc.stderr).strip()
-            # Ambil baris pertama yang mengandung angka versi.
+            # Take the first line that contains a version number.
             for line in text.splitlines():
                 if re.search(r"\d+\.\d+", line):
                     version = line.strip()[:120]
                     break
             version = version or (text.splitlines()[0][:120]
-                                  if text else "tidak diketahui")
+                                  if text else "unknown")
         except Exception as exc:
-            version = "tidak bisa dibaca: %s" % exc
+            version = "cannot read: %s" % exc
         out[name] = {"available": True, "path": path,
                      "version": version, "reason": None}
     return out
 
 
 # ---------------------------------------------------------------------------
-# Runner umum (satu tool per panggilan subprocess)
+# Runner general (one tool per subprocess call)
 # ---------------------------------------------------------------------------
 
 def _run_tool(name, argv, timeout=DEFAULT_TOOL_TIMEOUT):
-    """Jalankan satu tool, kembalikan (returncode, stdout, stderr, durasi).
+    """Run one tool, return (returncode, stdout, stderr, duration).
 
-    - argv = list argumen lengkap (termasuk nama tool di depan).
-    - Tanpa shell=True — tidak ada injeksi shell lewat argumen.
-    - Timeout ketat: bila lewat, returncode 124 + stderr berisi pesan.
+    - argv = list arguments complete (including name tool in front).
+    - Without shell=True — no shell injection via arguments.
+    - Strict timeout: if exceeded, returncode 124 + stderr contains the message.
     """
     timeout = min(timeout, MAX_TOOL_TIMEOUT)
     start = time.time()
@@ -366,21 +366,21 @@ def _run_tool(name, argv, timeout=DEFAULT_TOOL_TIMEOUT):
                               timeout=timeout)
         return proc.returncode, proc.stdout, proc.stderr, time.time() - start
     except subprocess.TimeoutExpired:
-        return (124, "", "timeout: %s tidak selesai dalam %d detik"
+        return (124, "", "timeout: %s did not finish in %d seconds"
                 % (name, timeout), time.time() - start)
     except FileNotFoundError:
-        return (127, "", "%s tidak ditemukan di PATH" % name,
+        return (127, "", "%s not found in PATH" % name,
                 time.time() - start)
     except Exception as exc:
-        return (1, "", "gagal menjalankan %s: %s" % (name, exc),
+        return (1, "", "failed run %s: %s" % (name, exc),
                 time.time() - start)
 
 
 def _seclists_wordlist():
-    """Cari wordlist SecLists kecil (common.txt) bila terinstal.
+    """Search for the small SecLists wordlist (common.txt) if installed.
 
-    Lokasi yang dicek: ~/seclists dan /usr/share/seclists
-    (Discovery/Web-Content/common.txt). Mengembalikan path atau None.
+    Location that checked: ~/seclists and /usr/share/seclists
+    (Discovery/Web-Content/common.txt). Return the path or None.
     """
     for base in (os.path.join(os.path.expanduser("~"), "seclists"),
                  "/usr/share/seclists"):
@@ -391,13 +391,13 @@ def _seclists_wordlist():
 
 
 def _wordlist_path(audit_dir):
-    """Cari wordlist kecil di data/wordlists/, kalau tidak ada buat
-    wordlist inline di audit_dir (file sementara, ikut tersimpan).
+    """Search for a small wordlist in data/wordlists/; if not present, create
+    wordlist inline in audit_dir (file while, too stored).
 
-    Urutan: data/wordlists/ (repo) -> SecLists common.txt -> inline.
-    JANGAN download wordlist besar (Seclists dsb.) untuk scan lab.
-    Wordlist hasil panen (wordlists.py) TIDAK dicari di sini — Stage 3
-    memanennya dulu dan mengoper path-nya langsung ke _run_ffuf.
+    Order: data/wordlists/ (repo) -> SecLists common.txt -> inline.
+    DO NOT download a large wordlist (Seclists etc.) for a lab scan.
+    The harvested wordlist (wordlists.py) is NOT searched for here — Stage 3
+    harvests it first and passes its path directly to _run_ffuf.
     """
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     candidates = []
@@ -407,10 +407,10 @@ def _wordlist_path(audit_dir):
             if fname.endswith((".txt", ".lst")):
                 candidates.append(os.path.join(wl_dir, fname))
     if candidates:
-        return candidates[0], False  # wordlist repo, bukan inline
+        return candidates[0], False  # wordlist repo, not inline
     seclists = _seclists_wordlist()
     if seclists:
-        return seclists, False  # SecLists, bukan inline
+        return seclists, False  # SecLists, not inline
     path = os.path.join(audit_dir, "stage3-wordlist.txt")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(INLINE_WORDLIST) + "\n")
@@ -418,11 +418,11 @@ def _wordlist_path(audit_dir):
 
 
 def _rest_targets(lab_url, static_summary):
-    """Bangun daftar target fuzz (maks 3) dari ringkasan statis.
+    """Build a fuzz target list (max 3) from the static summary.
 
-    - Entry REST -> fuzz segmen terakhir route wp-json.
-    - Entry AJAX -> fuzz nilai `action` di admin-ajax.php.
-    - Bila tidak ada entry point -> fuzz path umum di root lab.
+    - Entry REST -> fuzz segment last route wp-json.
+    - Entry AJAX -> fuzz value `action` in admin-ajax.php.
+    - If there is none entry point -> fuzz path general in root lab.
     """
     targets = []
     entries = []
@@ -436,7 +436,7 @@ def _rest_targets(lab_url, static_summary):
         if not name:
             continue
         if "rest" in etype:
-            # Route REST: "namespace/v1/thing" -> fuzz segmen terakhir.
+            # Route REST: "namespace/v1/thing" -> fuzz segment last.
             parts = name.strip("/").split("/")
             base = "/".join(parts[:-1]) if len(parts) > 1 else name
             targets.append(lab_url + "/wp-json/" + base + "/FUZZ")
@@ -453,10 +453,10 @@ def _rest_targets(lab_url, static_summary):
 # ---------------------------------------------------------------------------
 
 def _parse_wpscan(tool, target, output):
-    """Parse output wpscan (teks atau JSON) menjadi leads."""
+    """Parse wpscan output (text or JSON) into leads."""
     leads = []
     text = output or ""
-    # Bila output JSON (wpscan --format json), ambil dari struktur.
+    # If the output is JSON (wpscan --format json), take it from the structure.
     parsed = None
     stripped = text.strip()
     if stripped.startswith("{"):
@@ -469,7 +469,7 @@ def _parse_wpscan(tool, target, output):
             for _slug, info in (parsed.get(section) or {}).items():
                 vulns = info.get("vulnerabilities") or []
                 for vuln in vulns:
-                    title = vuln.get("title") or "Kerentanan %s" % section
+                    title = vuln.get("title") or "Vulnerability %s" % section
                     leads.append(_make_lead(
                         tool, target, title,
                         "WPScan: %s — %s" % (
@@ -479,27 +479,27 @@ def _parse_wpscan(tool, target, output):
                 if info.get("outdated"):
                     leads.append(_make_lead(
                         tool, target,
-                        "%s %s kedaluwarsa (versi terbaru %s)"
+                        "%s %s expired (latest version %s)"
                         % (section, _slug,
                            info.get("latest_version") or "?"),
-                        "WPScan: %s versi %s, terbaru %s"
+                        "WPScan: %s version %s, latest %s"
                         % (_slug, info.get("version") or "?",
                            info.get("latest_version") or "?"),
                         "low"))
-        # Enumerasi user: tiap username yang terekspos = 1 lead info
-        # (username enumeration membantu brute-force / author disclosure).
+        # Enumeration user: each username that exposed = 1 lead info
+        # (username enumeration helps brute-force / author disclosure).
         for _user, uinfo in (parsed.get("users") or {}).items():
             found_by = ""
             if isinstance(uinfo, dict):
                 found_by = uinfo.get("found_by") or ""
             leads.append(_make_lead(
                 tool, target,
-                "Pengguna WordPress terekspos: %s" % _user,
-                "WPScan: user %s ditemukan (%s)"
-                % (_user, found_by or "enumerasi"),
+                "User WordPress exposed: %s" % _user,
+                "WPScan: user %s found (%s)"
+                % (_user, found_by or "enumeration"),
                 "info"))
         return leads
-    # Parse teks: baris "[+] ..." dan blok "Vulnerabilities".
+    # Parse text: line "[+] ..." and block "Vulnerabilities".
     for line in text.splitlines():
         line = line.strip()
         if not line:
@@ -513,7 +513,7 @@ def _parse_wpscan(tool, target, output):
 
 
 def _parse_nuclei(tool, target, output):
-    """Parse output nuclei (satu temuan per baris) menjadi leads."""
+    """Parse nuclei output (one finding per line) into leads."""
     leads = []
     for line in output.splitlines():
         line = line.strip()
@@ -537,7 +537,7 @@ def _parse_nuclei(tool, target, output):
                     sev if sev in ("low", "medium", "high", "critical")
                     else "info"))
                 continue
-        # Format teks: "[template-id] [protocol] [severity] url"
+        # Format text: "[template-id] [protocol] [severity] url"
         m = re.match(r"^\[([^\]]+)\]\s*(?:\[([^\]]+)\])?\s*"
                      r"(?:\[([^\]]+)\])?\s*(.*)$", line)
         if m and ("http" in line.lower() or "wordpress" in line.lower()
@@ -552,7 +552,7 @@ def _parse_nuclei(tool, target, output):
 
 
 def _parse_ffuf(tool, target, output):
-    """Parse output ffuf JSON (-of json) atau teks menjadi leads."""
+    """Parse ffuf JSON output (-of json) or text into leads."""
     leads = []
     stripped = (output or "").strip()
     if stripped.startswith("{"):
@@ -563,9 +563,9 @@ def _parse_ffuf(tool, target, output):
                 status = item.get("status")
                 leads.append(_make_lead(
                     tool, target,
-                    "Path ditemukan: %s (HTTP %s)"
+                    "Path found: %s (HTTP %s)"
                     % (url.replace(target, "") or "/", status),
-                    "ffuf: %s -> HTTP %s, panjang %s, kata %s"
+                    "ffuf: %s -> HTTP %s, length %s, word %s"
                     % (url, status, item.get("length"),
                        item.get("words")),
                     "info"))
@@ -576,13 +576,13 @@ def _parse_ffuf(tool, target, output):
         m = re.search(r"(\S+)\s+\[Status:\s*(\d+)", line)
         if m:
             leads.append(_make_lead(
-                tool, target, "Path ditemukan: %s (HTTP %s)"
+                tool, target, "Path found: %s (HTTP %s)"
                 % (m.group(1), m.group(2)), line.strip(), "info"))
     return leads
 
 
 def _parse_sqlmap(tool, target, output):
-    """Parse output sqlmap: hanya lead bila ada parameter injectable."""
+    """Parse output sqlmap: only lead if present parameter injectable."""
     leads = []
     text = output or ""
     if re.search(r"is vulnerable|injectable|parameter .* is .* inject",
@@ -595,15 +595,15 @@ def _parse_sqlmap(tool, target, output):
                 break
         leads.append(_make_lead(
             tool, target,
-            "sqlmap: parameter terindikasi SQL injection",
+            "sqlmap: parameter indicated SQL injection",
             snippet or text[:MAX_EVIDENCE_CHARS], "high"))
     return leads
 
 
 def _parse_generic(tool, target, output, keywords=("vulnerab", "exposed",
                                                     "interesting", "found")):
-    """Parser generik (nikto/whatweb/wafw00f/gobuster/nmap/dirsearch):
-    tiap baris menarik jadi satu lead info."""
+    """Parser generic (nikto/whatweb/wafw00f/gobuster/nmap/dirsearch):
+    each line interesting so one lead info."""
     leads = []
     for line in (output or "").splitlines():
         line = line.strip()
@@ -616,14 +616,14 @@ def _parse_generic(tool, target, output, keywords=("vulnerab", "exposed",
 
 
 def _parse_nmap(tool, target, output):
-    """Parse nmap: tiap port terbuka jadi satu lead info."""
+    """Parse nmap: each port open so one lead info."""
     leads = []
     for line in (output or "").splitlines():
         m = re.match(r"^(\d+)/(tcp|udp)\s+open\s+(\S+)", line.strip())
         if m:
             leads.append(_make_lead(
                 tool, target,
-                "Port terbuka: %s/%s (%s)" % (m.group(1), m.group(2),
+                "Port open: %s/%s (%s)" % (m.group(1), m.group(2),
                                               m.group(3)),
                 line.strip(), "info"))
     return leads
@@ -633,13 +633,13 @@ _SEMGREP_SEVERITY = {"ERROR": "medium", "WARNING": "low", "INFO": "info"}
 
 
 def _parse_semgrep(tool, target, output):
-    """Parse output semgrep JSON (--json) menjadi leads.
+    """Parse semgrep JSON output (--json) into leads.
 
-    1 temuan semgrep = 1 lead (file:line dari hasil). Severity semgrep
-    (ERROR/WARNING/INFO) dipetakan ke hint lead; needs_probe ditebak
-    dari id aturan (mis. wp-echo-superglobal -> stored-xss-display).
-    Bila output bukan JSON (semgrep gagal / versi lama), kembalikan
-    list kosong — pemanggil mencatatnya sebagai error, bukan crash.
+    1 finding semgrep = 1 lead (file:line from result). Severity semgrep
+    (ERROR/WARNING/INFO) mapped to hint lead; needs_probe guessed
+    from id rule (e.g. wp-echo-superglobal -> stored-xss-display).
+    If the output is not JSON (semgrep failed / old version), return
+    list empty — caller recording it as error, not crash.
     """
     leads = []
     stripped = (output or "").strip()
@@ -651,8 +651,8 @@ def _parse_semgrep(tool, target, output):
         return leads
     for item in data.get("results") or []:
         check_id = item.get("check_id") or "semgrep"
-        # check_id bentuk "data/semgrep-wp.yml.wp-echo-superglobal" —
-        # ambil segmen terakhir sebagai id aturan.
+        # check_id shape "data/semgrep-wp.yml.wp-echo-superglobal" —
+        # take the last segment as the rule id.
         rule_id = check_id.split(".")[-1]
         extra = item.get("extra") or {}
         path = item.get("path") or "?"
@@ -665,8 +665,8 @@ def _parse_semgrep(tool, target, output):
             "[semgrep] %s — %s:%s" % (rule_id, path, line),
             "%s: %s" % (rule_id, message),
             _SEMGREP_SEVERITY.get(severity, "info"))
-        # needs_probe dari id aturan (lebih tepat daripada tebak kata
-        # umum): wp-echo-superglobal pasti soal XSS, dst.
+        # needs_probe from the rule id (more exact than guessing words
+        # general): wp-echo-superglobal is certainly about XSS, etc.
         if "echo" in rule_id or "xss" in rule_id:
             lead["needs_probe"] = "stored-xss-display"
         elif "sql" in rule_id or "db-" in rule_id:
@@ -681,7 +681,7 @@ def _parse_semgrep(tool, target, output):
     return leads
 
 
-# Peta tool -> fungsi parser.
+# Map tool -> function parser.
 _PARSERS = {
     "wpscan": _parse_wpscan,
     "nuclei": _parse_nuclei,
@@ -703,14 +703,14 @@ _PARSERS = {
 
 def _run_wpscan(lab_url, detected, static_summary, throttle=False,
                 token=None):
-    """wpscan ringan: enumerate plugin & versi saja.
+    """Lightweight wpscan: enumerate the plugin & version only.
 
-    Spec #8: lab localhost = TANPA --throttle; --throttle hanya bila
-    throttle=True (lab remote via --allow-remote-lab). Tanpa token,
-    fungsi ini TIDAK dipanggil (run_stage3 melewati wpscan dengan
-    catatan satu baris — free tier hanya 25 req/hari). Token TIDAK
-    BOLEH bocor ke stage3.json — pemanggil meredaksi --api-token
-    (lihat _redact_argv).
+    Spec #8: local lab = WITHOUT --throttle; --throttle only if
+    throttle=True (remote lab via --allow-remote-lab). Without a token,
+    this function is NOT called (run_stage3 skips wpscan with
+    a one-line note — free tier only 25 req/day). The token is NOT
+    MAY leak into stage3.json — the caller redacts --api-token
+    (see _redact_argv).
     """
     argv = ["wpscan", "--url", lab_url, "--enumerate", "vp", "--no-update"]
     if throttle:
@@ -719,8 +719,8 @@ def _run_wpscan(lab_url, detected, static_summary, throttle=False,
     if static_summary:
         slug = static_summary.get("slug")
     if slug:
-        # --plugins <slug> hanya bila tool mendukungnya; bila gagal,
-        # wpscan tetap jalan tanpa opsi itu (ditangani di caller).
+        # --plugins <slug> only if the tool supports it; if it fails,
+        # wpscan still running without option that (handled in caller).
         argv += ["--plugins", slug]
     token = token or os.environ.get("WPSCAN_TOKEN")
     if token:
@@ -729,13 +729,13 @@ def _run_wpscan(lab_url, detected, static_summary, throttle=False,
 
 
 def _nuclei_wp_template_dirs():
-    """Direktori template WordPress nuclei (bila sudah di-update).
+    """Directory template WordPress nuclei (once already in-update).
 
-    Mengembalikan daftar direktori yang ADA di disk, dari:
+    Return the list of directories that EXIST on disk, from:
       ~/nuclei-templates/http/vulnerabilities/wordpress/
       ~/nuclei-templates/http/exposures/wordpress/
-    Kosong bila template belum diunduh (butuh `nuclei -update-templates`
-    dulu) — pemanggil lalu memakai fallback default.
+    Empty if templates are not yet downloaded (needs `nuclei -update-templates`
+    first) — the caller then uses the default fallback.
     """
     base = os.path.join(os.path.expanduser("~"), "nuclei-templates",
                         "http")
@@ -749,14 +749,14 @@ def _nuclei_wp_template_dirs():
 
 
 def _run_nuclei(lab_url, detected, throttle=False):
-    """nuclei: HANYA template WordPress.
+    """nuclei: ONLY WordPress templates.
 
-    Spec #8: lab localhost = TANPA -rl (rate limit); -rl 10 hanya bila
-    throttle=True (lab remote). Bila direktori template WordPress ada
-    (vulnerabilities + exposures), pakai -t ke tiap direktori itu;
-    bila belum ada (template belum di-update), fallback ke
-    -t http/technologies/wordpress/ seperti sebelumnya — scan tetap
-    jalan, tidak error.
+    Spec #8: local lab = WITHOUT -rl (rate limit); -rl 10 only if
+    throttle=True (remote lab). If the WordPress template directory exists
+    (vulnerabilities + exposures), use -t to each directory that;
+    if not yet exists (template not yet in-update), fallback to
+    -t http/technologies/wordpress/ as previously — scan still
+    running, not error.
     """
     argv = ["nuclei", "-u", lab_url]
     wp_dirs = _nuclei_wp_template_dirs()
@@ -772,17 +772,17 @@ def _run_nuclei(lab_url, detected, throttle=False):
 
 
 def _semgrep_ruleset_path():
-    """Path ruleset data/semgrep-wp.yml (None bila file belum ada)."""
+    """Ruleset path data/semgrep-wp.yml (None if the file is not yet present)."""
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     path = os.path.join(repo_root, "data", "semgrep-wp.yml")
     return path if os.path.isfile(path) else None
 
 
 def _run_semgrep(root_dir):
-    """semgrep dengan ruleset wp-audit terhadap KODE plugin (bukan lab).
+    """semgrep with ruleset wp-audit against CODE plugin (not lab).
 
-    Mengembalikan argv atau None bila root_dir / ruleset tidak ada
-    (pemanggil mengubahnya jadi "skipped" dengan alasan).
+    Return argv or None if root_dir / ruleset is not present
+    (caller changing it so "skipped" with reason).
     """
     if not root_dir or not os.path.isdir(root_dir):
         return None
@@ -795,19 +795,19 @@ def _run_semgrep(root_dir):
 
 def _run_ffuf(lab_url, detected, static_summary, audit_dir,
               wordlist=None, throttle=False):
-    """ffuf terhadap endpoint REST/AJAX dari ringkasan statis.
+    """ffuf against REST/AJAX endpoints from the static summary.
 
-    - `wordlist`: path wordlist hasil panen (wordlists.py) bila ada;
-      kalau None, pakai _wordlist_path() (repo -> SecLists -> inline).
-    - Spec #8: lab localhost = TANPA rate limit (-t/-rate hanya bila
-      throttle=True, yaitu lab remote via --allow-remote-lab).
+    - `wordlist`: path wordlist result harvest (wordlists.py) if present;
+      if None, use _wordlist_path() (repo -> SecLists -> inline).
+    - Spec #8: local lab = WITHOUT rate limit (-t/-rate only if
+      throttle=True, namely lab remote via --allow-remote-lab).
     """
     if not wordlist:
         wordlist, _inline = _wordlist_path(audit_dir)
     targets = _rest_targets(lab_url, static_summary)
-    # Satu target per panggilan (aturan: satu tool per panggilan) —
-    # target pertama dipakai di sini; target lain diulang caller bila
-    # mau (run_stage3 memanggil sekali per tool, jadi ambil target 1).
+    # One target per call (rule: one tool per call) —
+    # first target used here; other targets repeat the caller if
+    # intended (run_stage3 is called once per tool, so take target 1).
     argv = ["ffuf", "-u", targets[0], "-w", wordlist,
             "-mc", "200,301,302,403"]
     if throttle:
@@ -819,7 +819,7 @@ def _run_ffuf(lab_url, detected, static_summary, audit_dir,
 
 
 def _run_sqlmap(suspected_sqli):
-    """sqlmap HANYA bila suspected_sqli diberikan (URL+parameter)."""
+    """sqlmap ONLY if suspected_sqli is given (URL+parameter)."""
     if not suspected_sqli:
         return None
     url = suspected_sqli.get("url")
@@ -831,9 +831,9 @@ def _run_sqlmap(suspected_sqli):
 
 
 def _run_light(name, lab_url, audit_dir):
-    """Perintah ringan untuk tool sisanya (satu target lab, timeout
-    ketat, rate limit). Mengembalikan argv atau None bila tidak
-    relevan."""
+    """Lightweight command for the remaining tools (one lab target, timeout
+    strict, rate limit). Return argv or None if not
+    relevant."""
     if name == "nikto":
         return ["nikto", "-h", lab_url, "-Tuning", "1", "-maxtime", "60s"]
     if name == "whatweb":
@@ -854,10 +854,10 @@ def _run_light(name, lab_url, audit_dir):
 
 
 def _redact_argv(argv):
-    """Salinan argv dengan nilai rahasia disamarkan untuk stage3.json.
+    """Copy of argv with secret values redacted for stage3.json.
 
-    Saat ini yang disamarkan: nilai setelah --api-token (token WPScan).
-    Token TIDAK BOLEH tersimpan di file laporan.
+    When this is redacted: the value after --api-token (WPScan token).
+    The token MUST NOT be stored in the report file.
     """
     out = []
     hide_next = False
@@ -874,8 +874,8 @@ def _redact_argv(argv):
 
 
 def _resolve_root_dir(static_summary, audit_dir):
-    """Ambil root_dir plugin dari static_summary (relatif thd audit_dir
-    bila bukan absolut). Mengembalikan path absolut atau None."""
+    """Take the plugin root_dir from static_summary (relative to audit_dir
+    if not absolute). Return the absolute path or None."""
     if not static_summary:
         return None
     root = static_summary.get("root_dir")
@@ -888,31 +888,31 @@ def _resolve_root_dir(static_summary, audit_dir):
 
 
 # ---------------------------------------------------------------------------
-# Entry point utama
+# Main entry point
 # ---------------------------------------------------------------------------
 
 def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
                tools=None, throttle=None):
-    """Jalankan Stage 3 terhadap lab lokal, tulis stage3.json.
+    """Run Stage 3 against lab local, write stage3.json.
 
-    - `lab_url`: HARUS localhost — selain itu ValueError.
-    - `audit_dir`: direktori audit (dibuat bila belum ada); stage3.json
-      ditulis di sini.
-    - `static_summary`: dict hasil static.analyze() (opsional) — dipakai
-      untuk target ffuf dan slug wpscan.
-    - `suspected_sqli`: dict {"url", "parameter"} dari temuan statis
-      (opsional) — sqlmap HANYA jalan bila ini diberikan.
-    - `tools`: daftar nama tool yang dijalankan (default: semua TOOL_DEFS).
-    - `throttle`: None = otomatis — False untuk lab localhost (TANPA
-      rate limit, spec #8: lab di localhost tidak perlu throttling),
-      True bila --allow-remote-lab dipakai (safety: lab remote
-      otomatis di-throttle + sudah ada confirmation prompt di CLI).
-    - Mengembalikan dict yang sama dengan isi stage3.json.
-    - Tool yang tidak ada -> "skipped" dengan alasan, bukan error.
-    - WPScan: AUTO-SKIP bila tidak ada token terkonfigurasi (free tier
-      WPScan hanya 25 req/hari) — satu baris catatan, bukan error.
-    - Scanner leads TIDAK PERNAH jadi finding otomatis — semua hasil
-      berstatus "lead" dan harus dikonfirmasi probe Stage 2 dulu.
+    - `lab_url`: MUST be localhost — otherwise ValueError.
+    - `audit_dir`: directory audit (created if not yet exists); stage3.json
+      written here.
+    - `static_summary`: dict result static.analyze() (optional) — used
+      for target ffuf and slug wpscan.
+    - `suspected_sqli`: dict {"url", "parameter"} from a static finding
+      (optional) — sqlmap ONLY runs if this is given.
+    - `tools`: list of tool names to run (default: all TOOL_DEFS).
+    - `throttle`: None = automatic — False for the local lab (WITHOUT
+      rate limit, spec #8: lab in localhost does not need to throttling),
+      True if --allow-remote-lab is used (safety: remote lab
+      automatic in-throttle + already present confirmation prompt in CLI).
+    - Return a dict identical to the contents of stage3.json.
+    - A tool that is not present -> "skipped" with a reason, not an error.
+    - WPScan: AUTO-SKIP if there is none token configured (free tier
+      WPScan only 25 req/day) — one line note, not error.
+    - Scanner leads NEVER automatically become findings — all results
+      with status "lead" and must confirmed probe Stage 2 first.
     """
     lab_url = _validate_lab_url(lab_url)
     throttle = _resolve_throttle(throttle)
@@ -923,19 +923,19 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
     names = list(tools) if tools else list(TOOL_DEFS)
     detected = detect_tools(names)
 
-    # --- WPScan auto-skip (spec #8): cek token di awal Stage 3. -------
-    # Token dari env WPSCAN_TOKEN atau file config tool; bila tidak ada,
-    # wpscan dilewati dengan satu baris catatan (bukan error, bukan
-    # prompt loop). Free tier WPScan hanya 25 request/hari — jangan
-    # buang kuota dengan percobaan tanpa token.
+    # --- WPScan auto-skip (spec #8): check token in start Stage 3. -------
+    # Token from env WPSCAN_TOKEN or file config tool; if there is none,
+    # wpscan skipped with one line note (not error, not
+    # prompt loop). Free tier WPScan only 25 request/day — do not
+    # discard quota with attempt without token.
     wpscan_token = _resolve_wpscan_token()
     wpscan_skipped_no_token = ("wpscan" in names and not wpscan_token)
 
-    # --- Langkah baru (spec update #6, best-effort): panen wordlist ---
-    # Bila static_summary membawa root_dir plugin, panen token dari
-    # kode (route REST, aksi AJAX, option, shortcode, field form) untuk
-    # dipakai ffuf. Gagal -> wordlist_info None, ffuf pakai fallback
-    # biasa; Stage 3 TIDAK PERNAH crash karena langkah ini.
+    # --- Step new (spec update #6, best-effort): harvest wordlist ---
+    # If static_summary carries the plugin root_dir, harvest tokens from
+    # code (route REST, action AJAX, option, shortcode, field form) for
+    # used by ffuf. On failure -> wordlist_info is None, ffuf uses the fallback
+    # normal; Stage 3 NEVER crashes because step this.
     root_dir = _resolve_root_dir(static_summary, audit_dir)
     wordlist_info = None
     harvested_wordlist = None
@@ -946,9 +946,9 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
                 root_dir, audit_dir=audit_dir)
             if wordlist_info.get("count"):
                 harvested_wordlist = wordlist_info["path"]
-        except Exception as exc:  # best-effort: catat, lanjut tanpa panen
+        except Exception as exc:  # best-effort: record, continue without harvest
             wordlist_info = {"count": 0, "path": None, "sources": {},
-                             "error": "panen wordlist gagal: %s" % exc}
+                             "error": "harvest wordlist failed: %s" % exc}
 
     results = []
     all_leads = []
@@ -957,15 +957,15 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
         if not info.get("available"):
             results.append({
                 "tool": name, "status": "skipped",
-                "reason": info.get("reason") or "tidak tersedia",
+                "reason": info.get("reason") or "not available",
                 "duration_seconds": 0.0, "command": None,
                 "returncode": None, "output_excerpt": "", "leads": [],
             })
             continue
 
-        # --- Bangun perintah per tool (ringan, lab-only) ----------------
-        # Lab localhost = TANPA rate limit (spec #8). Throttling hanya
-        # aktif bila throttle=True (lab remote via --allow-remote-lab).
+        # --- Build the command per tool (lightweight, lab-only) ----------------
+        # Local lab = WITHOUT rate limit (spec #8). Throttling is only
+        # active if throttle=True (remote lab via --allow-remote-lab).
         argv = None
         skip_reason = None
         if name == "wpscan" and wpscan_skipped_no_token:
@@ -980,31 +980,31 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
                              wordlist=harvested_wordlist,
                              throttle=throttle)
         elif name == "semgrep":
-            # semgrep memindai KODE plugin (root_dir), bukan lab_url.
+            # semgrep scan CODE plugin (root_dir), not lab_url.
             argv = _run_semgrep(root_dir)
             if argv is None:
                 if root_dir is None:
-                    skip_reason = ("dilewati: semgrep butuh root_dir "
-                                   "plugin dari static_summary")
+                    skip_reason = ("skipped: semgrep need root_dir "
+                                   "plugin from static_summary")
                 elif _semgrep_ruleset_path() is None:
-                    skip_reason = ("dilewati: ruleset "
-                                   "data/semgrep-wp.yml tidak ditemukan")
+                    skip_reason = ("skipped: ruleset "
+                                   "data/semgrep-wp.yml not found")
                 else:
-                    skip_reason = "dilewati: root_dir tidak ditemukan"
+                    skip_reason = "skipped: root_dir not found"
         elif name == "sqlmap":
             if not suspected_sqli:
-                skip_reason = ("dilewati: sqlmap hanya jalan bila ada "
-                               "suspected_sqli (URL+parameter dari "
-                               "temuan statis)")
+                skip_reason = ("skipped: sqlmap only running if present "
+                               "suspected_sqli (URL+parameter from "
+                               "static finding)")
             else:
                 argv = _run_sqlmap(suspected_sqli)
                 if argv is None:
-                    skip_reason = ("dilewati: suspected_sqli tidak "
-                                   "lengkap (butuh url + parameter)")
+                    skip_reason = ("skipped: suspected_sqli not "
+                                   "complete (need url + parameter)")
         else:
             argv = _run_light(name, lab_url, audit_dir)
             if argv is None:
-                skip_reason = "dilewati: tidak relevan untuk target ini"
+                skip_reason = "skipped: not relevant for target this"
 
         if skip_reason:
             results.append({
@@ -1014,12 +1014,12 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
             })
             continue
 
-        # --- Jalankan satu tool, parse output jadi leads ------------------
+        # --- Run one tool, parse output so leads ------------------
         returncode, stdout, stderr, duration = _run_tool(
             name, argv, timeout=DEFAULT_TOOL_TIMEOUT)
         output = (stdout or "") + ("\n" + stderr if stderr else "")
-        # ffuf (-s, -of json) menulis hasil ke FILE stage3-ffuf.json,
-        # bukan stdout — baca file itu untuk parsing bila ada.
+        # ffuf (-s, -of json) write result to FILE stage3-ffuf.json,
+        # not stdout — read file that for parsing if present.
         if name == "ffuf":
             ffuf_out = os.path.join(audit_dir, "stage3-ffuf.json")
             try:
@@ -1032,22 +1032,22 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
         parser = _PARSERS.get(name, _parse_generic)
         try:
             leads = parser(name, lab_url, output)
-        except Exception as exc:  # parser tidak boleh menggagalkan stage
+        except Exception as exc:  # the parser must not fail the stage
             leads = []
-            output += "\n[stage3] parser %s gagal: %s" % (name, exc)
+            output += "\n[stage3] parser %s failed: %s" % (name, exc)
         if returncode == 124:
             status = "timeout"
-            reason = ("timeout setelah %d detik (maks %d)"
+            reason = ("timeout after %d second (max %d)"
                       % (DEFAULT_TOOL_TIMEOUT, MAX_TOOL_TIMEOUT))
         elif returncode == 127:
             status = "error"
-            reason = "tool tidak ditemukan saat dijalankan"
+            reason = "tool not found when run"
         elif returncode != 0 and not leads:
-            # Banyak scanner keluar non-zero saat menemukan sesuatu ATAU
-            # saat gagal — bila tidak ada lead yang bisa diparse, catat
-            # sebagai error supaya tidak disangka bersih.
+            # Many scanners exit non-zero when they find something OR
+            # when failed — if no lead can be parsed, record it
+            # as an error so it is not mistaken for clean.
             status = "error"
-            reason = "keluar dengan kode %d" % returncode
+            reason = "exit with code %d" % returncode
         else:
             status = "completed"
             reason = None
@@ -1055,17 +1055,17 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
         results.append({
             "tool": name, "status": status, "reason": reason,
             "duration_seconds": round(duration, 2),
-            # Token (mis. WPSCAN_TOKEN) disamarkan sebelum disimpan.
+            # Token (e.g. WPSCAN_TOKEN) redacted before being saved.
             "command": _redact_argv(argv), "returncode": returncode,
             "output_excerpt": output[:MAX_OUTPUT_EXCERPT],
             "leads": leads,
         })
 
-    # --- Langkah baru (spec update #6, best-effort): audit dep JS ------
-    # Bila root_dir diketahui, periksa library JS vendored via OSV API
-    # (deps.py). Tiap vuln OSV = 1 lead. Gagal/tanpa jaringan -> catat
-    # di stage3.json sebagai skipped, BUKAN crash. Bukan tool scanner
-    # jaringan lab — tidak memindai lab_url, hanya membaca kode + OSV.
+    # --- Step new (spec update #6, best-effort): audit dep JS ------
+    # If root_dir known, check library JS vendored via OSV API
+    # (deps.py). Each vuln OSV = 1 lead. Failed/without network -> record
+    # in stage3.json as skipped, NOT crash. Not tool scanner
+    # network lab — not scan lab_url, only read code + OSV.
     deps_info = None
     if root_dir:
         try:
@@ -1094,9 +1094,9 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
                     "returncode": 0, "output_excerpt": "",
                     "leads": deps_leads,
                 })
-        except Exception as exc:  # best-effort: catat, lanjut
+        except Exception as exc:  # best-effort: record, continue
             deps_info = {"libraries": [], "vulns_found": 0,
-                         "error": "audit dep JS gagal: %s" % exc}
+                         "error": "audit dep JS failed: %s" % exc}
             results.append({
                 "tool": "deps-osv", "status": "skipped",
                 "reason": deps_info["error"],
@@ -1115,7 +1115,7 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
         "tools": detected,
         "results": results,
         "leads": all_leads,
-        # Langkah baru spec update #6 (best-effort, boleh None).
+        # New step in spec update #6 (best-effort, may be None).
         "wordlist": wordlist_info,
         "deps": deps_info,
         "counts": {
@@ -1134,10 +1134,10 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
                    if any(l["tool"] == "deps-osv" for l in all_leads)
                    else {})),
         },
-        "_notes": ("Stage 3 hanya menghasilkan LEADS dari scanner. "
+        "_notes": ("Stage 3 only produce LEADS from scanner. "
                    "Scanner leads are NOT findings — confirm with a "
-                   "Stage 2 probe first. Lead hanya boleh jadi finding "
-                   "bila probe Stage 2 mengonfirmasinya di lab."),
+                   "Stage 2 probe first. Lead only may so finding "
+                   "if probe Stage 2 confirms it in lab."),
     }
     with open(os.path.join(audit_dir, "stage3.json"), "w",
               encoding="utf-8") as fh:
@@ -1146,24 +1146,24 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
 
 
 # ---------------------------------------------------------------------------
-# Snippet wiring argparse untuk koordinator (cli.py)
+# Snippet wiring argparse for coordinator (cli.py)
 # ---------------------------------------------------------------------------
-# Tempel di build_parser() (cli.py), setelah parser.add_argument("--out"...):
+# Paste in build_parser() (cli.py), after parser.add_argument("--out"...):
 #
 #     parser.add_argument("--stage3", action="store_true",
-#                         help="jalankan Stage 3 (scanner eksternal, "
-#                              "leads only) setelah dynamic")
+#                         help="run Stage 3 (scanner external, "
+#                              "leads only) after dynamic")
 #     parser.add_argument("--stage3-tools", default=None,
-#                         help="daftar tool Stage 3 dipisah koma, mis. "
-#                              "wpscan,nuclei (default: semua yang ada)")
+#                         help="list tool Stage 3 separated comma, e.g. "
+#                              "wpscan,nuclei (default: all that exists)")
 #
-# Tempel di run_full_audit(), setelah Tahap 4 (dynamic), sebelum Tahap 5:
+# Paste in run_full_audit(), after Stage 4 (dynamic), before Stage 5:
 #
-#     # --- Tahap 4b: Stage 3 (scanner eksternal, leads only) -------------
+#     # --- Stage 4b: Stage 3 (scanner external, leads only) -------------
 #     if getattr(opts, "stage3", False) and not opts.static_only:
 #         try:
 #             from . import stage3 as stage3_mod
-#             log_step(log_path, "stage3: scanner eksternal ke lab %s ..."
+#             log_step(log_path, "stage3: scanner external to lab %s ..."
 #                      % lab_url)
 #             tools = None
 #             if getattr(opts, "stage3_tools", None):
@@ -1177,28 +1177,28 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
 #             stage3_data = stage3_mod.run_stage3(
 #                 lab_url, out_dir, static_summary=static_data,
 #                 suspected_sqli=suspected, tools=tools)
-#             log_step(log_path, "stage3 selesai: %d leads dari %d tool"
+#             log_step(log_path, "stage3 done: %d leads from %d tool"
 #                      % (stage3_data["counts"]["leads_total"],
 #                         stage3_data["counts"]["tools_available"]))
 #         except ImportError:
-#             log_step(log_path, "stage3 DILEWATI: modul wpaudit.stage3 "
-#                      "belum tersedia")
+#             log_step(log_path, "stage3 SKIPPED: module wpaudit.stage3 "
+#                      "not yet available")
 #         except Exception as exc:
-#             log_step(log_path, "stage3 GAGAL: %s" % exc)
+#             log_step(log_path, "stage3 FAILED: %s" % exc)
 #
-# Tempel juga perintah mandiri di main() via _split_command() (opsional):
+# Also paste the standalone command in main() via _split_command() (optional):
 #   wp-audit stage3 --out DIR [--lab-url URL] [--tools wpscan,nuclei]
 #   -> stage3_mod.run_stage3(lab_url, out_dir, tools=tools)
-#   -> print ringkasan leads + exit 0.
+#   -> print the leads summary + exit 0.
 
 
 if __name__ == "__main__":
     import sys
-    # Tes cepat manual (VM-only): python3 -m wpaudit.stage3 <lab_url> <dir>
+    # Test fast manual (VM-only): python3 -m wpaudit.stage3 <lab_url> <dir>
     url = sys.argv[1] if len(sys.argv) > 1 else config.LAB_URL
     out = sys.argv[2] if len(sys.argv) > 2 else "audits/stage3-manual"
     data = run_stage3(url, out)
-    print("Stage 3: %d leads, %d tool tersedia, %d dilewati"
+    print("Stage 3: %d leads, %d tool available, %d skipped"
           % (data["counts"]["leads_total"],
              data["counts"]["tools_available"],
              data["counts"]["tools_skipped"]))

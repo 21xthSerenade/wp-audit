@@ -1,55 +1,55 @@
-"""fuzz.py — STUB v1.1 (P2): fuzzing sistematis ala ffuf — BELUM DIIMPLEMENTASI.
+"""fuzz.py — STUB v1.1 (P2): systematic ffuf-style fuzzing — NOT IMPLEMENTED YET.
 
-STATUS JUJUR: modul ini HANYA berisi perencanaan (plan_fuzz, nyata) dan
-desain. Fungsi eksekusi fuzz_rest() / fuzz_ajax() / fuzz_params() sengaja
-melempar NotImplementedError("v1.1 — stub"). Jangan klaim fuzzing sudah
-jalan sebelum fungsi-fungsi itu ditulis dan dites di lab.
+HONEST STATUS: this module ONLY contains planning (plan_fuzz, real) and
+design. The fuzz_rest() / fuzz_ajax() / fuzz_params() execution functions
+deliberately raise NotImplementedError("v1.1 — stub"). Do not claim fuzzing
+is running before those functions are written and tested in the lab.
 
-Desain (target v1.1)
+Design (v1.1 target)
 --------------------
-Gaya ffuf: satu wordlist -> banyak request, tapi dibatasi ketat karena
-targetnya lab lokal WordPress, bukan situs live.
+ffuf style: one wordlist -> many requests, but tightly limited because
+the target is the local lab WordPress, not a live site.
 
-1. Sumber target — SELALU dari static.json (bukan tebakan):
+1. Target sources — ALWAYS from static.json (not guesses):
    - entry_points type "rest"     -> GET/POST /wp-json/<namespace>/<route>
-   - entry_points type "ajax-*"   -> POST /wp-admin/admin-ajax.php?action=<nama>
-   - entry_points type "admin-post*" -> POST /wp-admin/admin-post.php?action=<nama>
-   - sinks di file yang sama      -> petunjuk kelas payload
-     (sink-sql -> payload SQLi, sink-echo -> XSS, sink-unserialize -> PHP
-     object injection, sink-upload -> nama file / ekstensi).
+   - entry_points type "ajax-*"   -> POST /wp-admin/admin-ajax.php?action=<name>
+   - entry_points type "admin-post*" -> POST /wp-admin/admin-post.php?action=<name>
+   - sinks in the same file      -> payload class hints
+     (sink-sql -> SQLi payloads, sink-echo -> XSS, sink-unserialize -> PHP
+     object injection, sink-upload -> file names / extensions).
 
-2. Sumber wordlist — file lokal di data/wordlists/ (BELUM ADA di repo):
-   - params.txt    — nama parameter umum WP (id, post_id, user_id, file, ...)
-   - sqli.txt      — payload SQLi klasik (' OR 1=1 --, UNION SELECT, ...)
-   - xss.txt       — payload XSS (<script>, "><img onerror=...>, ...)
+2. Wordlist sources — local files in data/wordlists/ (NOT YET in the repo):
+   - params.txt    — common WP parameter names (id, post_id, user_id, file, ...)
+   - sqli.txt      — classic SQLi payloads (' OR 1=1 --, UNION SELECT, ...)
+   - xss.txt       — XSS payloads (<script>, "><img onerror=...>, ...)
    - traversal.txt — ../, ..%2f, /etc/passwd, ...
-   - filenames.txt — ekstensi & nama file untuk upload (shell.php, .htaccess)
-   Wordlist TIDAK diunduh otomatis dari internet — Arief yang menambahkan
-   file-nya ke data/wordlists/, atau tool memakai daftar bawaan kecil yang
-   ditulis eksplisit di kode (bukan hasil generate AI saat runtime).
+   - filenames.txt — extensions & file names for uploads (shell.php, .htaccess)
+   Wordlists are NOT auto-downloaded from the internet — the user adds
+   the files to data/wordlists/, or the tool uses a small built-in list
+   written explicitly in code (not AI-generated at runtime).
 
-3. Batas keamanan (lab-only, wajib):
-   - lab_url HARUS localhost (config.LOCAL_HOSTS) — sama seperti probes.py.
-   - Maksimum MAX_REQUESTS_PER_MINUTE request/menit (default 60) — jeda
-     antar request, jangan banjiri lab sendiri sampai MariaDB/PHP macet.
-   - Maksimum MAX_REQUESTS_PER_TARGET per target (default 200) — berhenti
-     bila sudah cukup bukti, jangan brute force tanpa ujung.
-   - Hanya role unauthenticated / subscriber / customer (sesuai aturan
-     hunt Arief) — tidak pernah memakai kredensial admin untuk fuzzing.
-   - Satu request per panggilan (pola utils.run_curl / probes.run_probe),
-     bukan script berisi banyak payload sekaligus.
-   - Hasil yang menarik (status berubah, panjang respons berubah drastis,
-     kata kunci error) dicatat ke dynamic.json sebagai kandidat — BUKAN
-     otomatis dianggap temuan; tetap butuh konfirmasi manual / probe
-     lanjutan seperti biasa.
+3. Safety limits (lab-only, mandatory):
+   - lab_url MUST be localhost (config.LOCAL_HOSTS) — same as probes.py.
+   - Maximum MAX_REQUESTS_PER_MINUTE requests/minute (default 60) — pause
+     between requests, do not flood your own lab until MariaDB/PHP stalls.
+   - Maximum MAX_REQUESTS_PER_TARGET per target (default 200) — stop
+     when there is enough evidence, do not brute force endlessly.
+   - Only unauthenticated / subscriber / customer roles (per hunt
+     rules) — never use admin credentials for fuzzing.
+   - One request per call (utils.run_curl / probes.run_probe pattern),
+     not a script with many payloads at once.
+   - Interesting results (status changed, response length changed
+     drastically, error keywords) are recorded in dynamic.json as
+     candidates — NOT automatically treated as findings; still need
+     manual confirmation / follow-up probes as usual.
 
-4. Alur v1.1 yang direncanakan:
-   plan_fuzz(static.json)          -> FuzzPlan (sudah nyata di v1.0)
-   fuzz_rest(lab_url, plan, ...)   -> jalankan target REST (TODO v1.1)
-   fuzz_ajax(lab_url, plan, ...)   -> jalankan target AJAX (TODO v1.1)
-   fuzz_params(lab_url, plan, ...) -> fuzz nama parameter (TODO v1.1)
+4. Planned v1.1 flow:
+   plan_fuzz(static.json)          -> FuzzPlan (already real in v1.0)
+   fuzz_rest(lab_url, plan, ...)   -> run REST targets (TODO v1.1)
+   fuzz_ajax(lab_url, plan, ...)   -> run AJAX targets (TODO v1.1)
+   fuzz_params(lab_url, plan, ...) -> fuzz parameter names (TODO v1.1)
 
-Contoh FuzzPlan (hasil plan_fuzz untuk plugin dengan 1 route REST):
+Example FuzzPlan (plan_fuzz output for a plugin with 1 REST route):
     {
       "version": "v1.1-stub-plan",
       "generated_at": "2026-12-06T...",
@@ -86,21 +86,21 @@ Contoh FuzzPlan (hasil plan_fuzz untuk plugin dengan 1 route REST):
       "notes": ["..."]
     }
 
-Catatan: plan_fuzz TIDAK mengirim request apa pun — hanya menyusun
-rencana dari static.json. Aman dijalankan di mana saja (VM-only).
+Note: plan_fuzz does NOT send any requests — it only builds a plan
+from static.json. Safe to run anywhere (VM-only).
 """
 
 import datetime
 import json
 import os
 
-# Batas keamanan fuzzing (lihat docstring modul). Jangan naikkan tanpa
-# alasan — lab Arief jalan di HP (Termux), gampang macet bila dibanjiri.
+# Fuzzing safety limits (see module docstring). Do not raise them without
+# a reason — the local lab runs on a low-resource machine; it stalls easily when flooded.
 MAX_REQUESTS_PER_MINUTE = 60
 MAX_REQUESTS_PER_TARGET = 200
 
-# Direktori wordlist (relatif terhadap root repo). File-nya BELUM ADA —
-# plan_fuzz hanya MENYEBUT nama file yang dibutuhkan, bukan membacanya.
+# Wordlist directory (relative to the repo root). The files do NOT exist
+# yet — plan_fuzz only NAMES the files needed, it does not read them.
 WORDLIST_DIR = os.path.join("data", "wordlists")
 WORDLIST_PARAMS = os.path.join(WORDLIST_DIR, "params.txt")
 WORDLIST_SQLI = os.path.join(WORDLIST_DIR, "sqli.txt")
@@ -108,8 +108,8 @@ WORDLIST_XSS = os.path.join(WORDLIST_DIR, "xss.txt")
 WORDLIST_TRAVERSAL = os.path.join(WORDLIST_DIR, "traversal.txt")
 WORDLIST_FILENAMES = os.path.join(WORDLIST_DIR, "filenames.txt")
 
-# Kelas payload yang dipakai untuk tiap jenis sink (petunjuk, bukan bukti).
-# Dipakai plan_fuzz untuk menandai target dengan kelas yang relevan.
+# Payload classes used for each sink type (hints, not proof).
+# Used by plan_fuzz to tag targets with the relevant classes.
 _SINK_TO_PAYLOADS = {
     "sink-sql": ["sqli"],
     "sink-echo": ["xss"],
@@ -120,25 +120,25 @@ _SINK_TO_PAYLOADS = {
     "sink-redirect": ["open-redirect"],
 }
 
-# Parameter umum WordPress yang layak dicoba bila static.json tidak
-# menyebut nama parameter eksplisit (daftar kecil, eksplisit, lab-only).
+# Common WordPress parameters worth trying when static.json does not
+# name explicit parameters (small, explicit, lab-only list).
 _COMMON_PARAMS = ["id", "post_id", "user_id", "file", "path", "url",
                   "page", "action", "nonce", "post", "term_id"]
 
 
 def _load_static(static_json):
-    """Terima dict static.json atau path file-nya. Kembalikan dict."""
+    """Accept a static.json dict or its file path. Return a dict."""
     if isinstance(static_json, dict):
         return static_json
     if isinstance(static_json, str):
         with open(static_json, "r", encoding="utf-8") as handle:
             return json.load(handle)
-    raise TypeError("static_json harus dict atau path file JSON, "
-                    "bukan %r" % type(static_json).__name__)
+    raise TypeError("static_json must be a dict or a JSON file path, "
+                    "not %r" % type(static_json).__name__)
 
 
 def _payload_classes_for_file(static_data, filename):
-    """Kelas payload dari sink yang ditemukan di file yang sama."""
+    """Payload classes from sinks found in the same file."""
     classes = set()
     for sink in static_data.get("sinks", []):
         if sink.get("file") == filename:
@@ -147,12 +147,12 @@ def _payload_classes_for_file(static_data, filename):
 
 
 def _params_for_entry(static_data, entry):
-    """Tebak parameter relevan: sink di file yang sama -> pakai daftar umum.
+    """Guess relevant parameters: sinks in the same file -> use the common list.
 
-    static.json saat ini tidak menyimpan nama parameter per entry point,
-    jadi plan hanya menandai parameter umum yang layak dicoba — fuzz_params
-    v1.1 nanti yang menguji satu per satu dan mencatat mana yang dikenali
-    endpoint (respons berubah).
+    static.json currently does not store parameter names per entry point,
+    so the plan only marks common parameters worth trying — v1.1 fuzz_params
+    will test them one by one and record which ones the endpoint recognizes
+    (response changes).
     """
     if _payload_classes_for_file(static_data, entry.get("file")):
         return list(_COMMON_PARAMS)
@@ -160,13 +160,12 @@ def _params_for_entry(static_data, entry):
 
 
 def plan_fuzz(static_json):
-    """Susun rencana fuzz dari static.json — TANPA mengirim request.
+    """Build a fuzz plan from static.json — WITHOUT sending requests.
 
-    Mengembalikan dict FuzzPlan (lihat contoh di docstring modul):
-    daftar target REST/AJAX/admin-post + parameter + kelas payload +
-    wordlist yang dibutuhkan + batas rate limit. Bila static.json tidak
-    punya entry point sama sekali, targets kosong dan notes menjelaskan
-    kenapa (bukan rencana palsu).
+    Returns a FuzzPlan dict (see the example in the module docstring):
+    list of REST/AJAX/admin-post targets + parameters + payload classes +
+    needed wordlists + rate limit bounds. When static.json has no entry
+    points at all, targets is empty and notes explain why (not a fake plan).
     """
     static_data = _load_static(static_json)
     targets = []
@@ -188,7 +187,7 @@ def plan_fuzz(static_json):
             "max_requests": MAX_REQUESTS_PER_TARGET,
         }
         if kind == "rest":
-            # name untuk REST biasanya "namespace/route" (lihat static.py).
+            # name for REST is usually "namespace/route" (see static.py).
             route = name if name.startswith("/") else "/" + name
             targets.append(dict(base, kind="rest", method="GET",
                                 route="/wp-json" + route))
@@ -210,22 +209,23 @@ def plan_fuzz(static_json):
                                           "missing-cap-check"})))
             wordlists_needed.add(WORDLIST_PARAMS)
         else:
-            # Entry point jenis lain (mis. "init") — bukan target fuzz
-            # langsung, tapi dicatat supaya tidak hilang diam-diam.
+            # Other entry point types (e.g. "init") — not direct fuzz
+            # targets, but recorded so they do not silently disappear.
             targets.append(dict(base, kind="other-" + kind, method="?",
-                                note="bukan target fuzz langsung"))
+                                note="not a direct fuzz target"))
     notes = []
     if not targets:
-        notes.append("static.json tidak memuat entry point — tidak ada "
-                     "target fuzz. Jalankan audit statis dulu / plugin ini "
-                     "tidak mengekspos REST/AJAX/admin-post.")
+        notes.append("static.json holds no entry points — no fuzz "
+                     "targets. Run the static audit first / this plugin "
+                     "exposes no REST/AJAX/admin-post.")
     if wordlists_needed:
         notes.append(
-            "Wordlist yang dibutuhkan belum ada di repo (%s) — buat file "
-            "di data/wordlists/ sebelum menjalankan fuzz v1.1."
+            "Needed wordlists are not in the repo yet (%s) — create files "
+            "in data/wordlists/ before running fuzz v1.1."
             % ", ".join(sorted(wordlists_needed)))
-    notes.append("STUB v1.1: rencana ini belum dieksekusi — fuzz_rest / "
-                 "fuzz_ajax / fuzz_params masih NotImplementedError.")
+    notes.append("STUB v1.1: this plan has not been executed yet — "
+                 "fuzz_rest / fuzz_ajax / fuzz_params are still "
+                 "NotImplementedError.")
     return {
         "version": "v1.1-stub-plan",
         "generated_at": datetime.datetime.now(
@@ -239,48 +239,48 @@ def plan_fuzz(static_json):
 
 
 def fuzz_rest(lab_url, plan, cookies=None):
-    """TODO v1.1 — STUB: jalankan fuzz terhadap target REST di plan.
+    """TODO v1.1 — STUB: run fuzz against the REST targets in the plan.
 
-    Rencana: untuk tiap target kind "rest", kirim request satu per satu
-    (run_probe / run_curl), variasikan parameter dari wordlist params.txt
-    + payload per kelas, patuhi MAX_REQUESTS_PER_MINUTE, catat respons
-    yang anomali. Saat ini sengaja belum diimplementasikan.
+    Plan: for each kind "rest" target, send requests one by one
+    (run_probe / run_curl), vary parameters from the params.txt wordlist
+    + payloads per class, obey MAX_REQUESTS_PER_MINUTE, record anomalous
+    responses. Deliberately not implemented yet.
     """
     raise NotImplementedError(
-        "v1.1 — stub: fuzz_rest() belum diimplementasikan. Jalankan "
-        "plan_fuzz() dulu untuk melihat rencana, lalu tunggu v1.1.")
+        "v1.1 — stub: fuzz_rest() not implemented yet. Run "
+        "plan_fuzz() first to see the plan, then wait for v1.1.")
 
 
 def fuzz_ajax(lab_url, plan, cookies=None):
-    """TODO v1.1 — STUB: jalankan fuzz terhadap target AJAX di plan.
+    """TODO v1.1 — STUB: run fuzz against the AJAX targets in the plan.
 
-    Rencana: POST ke admin-ajax.php?action=<nama> per target kind "ajax",
-    variasikan parameter + payload, patuhi rate limit, catat anomali.
-    Saat ini sengaja belum diimplementasikan.
+    Plan: POST to admin-ajax.php?action=<name> per kind "ajax" target,
+    vary parameters + payloads, obey the rate limit, record anomalies.
+    Deliberately not implemented yet.
     """
     raise NotImplementedError(
-        "v1.1 — stub: fuzz_ajax() belum diimplementasikan. Jalankan "
-        "plan_fuzz() dulu untuk melihat rencana, lalu tunggu v1.1.")
+        "v1.1 — stub: fuzz_ajax() not implemented yet. Run "
+        "plan_fuzz() first to see the plan, then wait for v1.1.")
 
 
 def fuzz_params(lab_url, plan, cookies=None):
-    """TODO v1.1 — STUB: fuzz nama parameter (parameter discovery).
+    """TODO v1.1 — STUB: fuzz parameter names (parameter discovery).
 
-    Rencana: untuk tiap target, coba satu per satu nama parameter dari
-    wordlist params.txt (nilai dummy yang tidak berbahaya, mis. "1"),
-    bandingkan respons dengan baseline tanpa parameter — parameter yang
-    mengubah respons dicatat sebagai "dikenali endpoint". Saat ini sengaja
-    belum diimplementasikan.
+    Plan: for each target, try parameter names one by one from the
+    params.txt wordlist (harmless dummy values, e.g. "1"), compare the
+    response with a no-parameter baseline — parameters that change the
+    response are recorded as "recognized by the endpoint". Deliberately
+    not implemented yet.
     """
     raise NotImplementedError(
-        "v1.1 — stub: fuzz_params() belum diimplementasikan. Jalankan "
-        "plan_fuzz() dulu untuk melihat rencana, lalu tunggu v1.1.")
+        "v1.1 — stub: fuzz_params() not implemented yet. Run "
+        "plan_fuzz() first to see the plan, then wait for v1.1.")
 
 
 if __name__ == "__main__":
     import sys
     path = sys.argv[1] if len(sys.argv) > 1 else None
     if not path:
-        print("pemakaian: python -m wpaudit.fuzz <static.json>")
+        print("usage: python -m wpaudit.fuzz <static.json>")
         sys.exit(2)
     print(json.dumps(plan_fuzz(path), indent=2, ensure_ascii=False))

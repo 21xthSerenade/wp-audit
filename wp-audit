@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """wp-audit — entry point executable.
 
-Menambahkan direktori script ini ke sys.path supaya paket `wpaudit`
-bisa diimpor walau tool dijalankan dari mana saja, lalu memanggil
+Add this script's directory to sys.path so the `wpaudit` package
+can be imported no matter where the tool is run from, then call
 wpaudit.cli.main().
 """
 

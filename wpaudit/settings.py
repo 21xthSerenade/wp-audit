@@ -1,37 +1,35 @@
-"""wp-audit — pengaturan fokus severity (spec update #8).
+"""wp-audit — severity focus settings (spec update #8).
 
-Aturan audit di dalam tool ini DILONGGARKAN (spec #8): tidak ada lagi
-gate 100K+ installs atau gate severity yang memblokir target/temuan
-secara keras. Sebagai gantinya, pengaturan fokus severity menentukan
-APA yang jadi fokus tool:
+The audit rules inside this tool are RELAXED (spec #8): there is no longer
+a 100K+ installs gate or a severity gate hard-blocking targets/findings.
+Instead, the severity focus setting decides WHAT the tool focuses on:
 
-- hunt ranking: target yang riwayat CVE-nya hanya di bawah severity
-  yang diaktifkan akan berperingkat lebih rendah;
-- probe priority: probe dengan severity yang diaktifkan dijalankan
-  lebih dulu;
-- findings: ditampilkan sebagai "in-focus" vs "parked (di luar fokus
-  severity)" — tampilannya saja, bukan penghapusan; strict gate
-  submission Patchstack tetap jalan seperti biasa.
+- hunt ranking: targets whose CVE history is only below the
+  enabled severities rank lower;
+- probe priority: probes with an enabled severity run first;
+- findings: shown as "in-focus" vs "parked (outside the severity
+  focus)" — display only, not deletion; the Patchstack submission
+  strict gate still runs as usual.
 
-Default repo (spec #9): SEMUA severity ON (Low/Medium/High/Critical/
-Zero Day). Repo ini publik — default harus masuk akal untuk semua
-orang. Arief sendiri mematikan Low di config pribadinya (bukan di
-repo): Low OFF, Medium+ ON. Pengaturan tinggal di file config tool
-(~/.config/wp-audit/config.yaml, kunci `severity_focus`) dan bisa
-diubah lewat `wp-audit settings` (menu interaktif), `wp-audit settings
-show`, `wp-audit settings reset`, atau override per-run
+Repo default (spec #9): ALL severities ON (Low/Medium/High/Critical/
+Zero Day). This repo is public — the default must make sense for everyone.
+The user can turn Low off in their personal config (not in the
+repo): Low OFF, Medium+ ON. The setting lives in the tool config file
+(~/.config/wp-audit/config.yaml, key `severity_focus`) and can be
+changed via `wp-audit settings` (interactive menu), `wp-audit settings
+show`, `wp-audit settings reset`, or the per-run override
 `--severity medium+`.
 
-Pengaturan lain di sini (spec #9):
-- `no_rate_limit` (default True = tanpa rate limit; lab default
-  localhost jadi throttling tidak diperlukan; dengan
-  --allow-remote-lab toggle ini DIPAKSA OFF — rate limit menyala);
-- `telegram_autodelete_seconds` (default 60): notifikasi non-finding
-  (tes, ringkasan antrean, digest) dihapus otomatis setelah sekian
-  detik; finding PERMANEN, tidak pernah dihapus;
-- `language` ("en" default | "id"): "en" = semuanya English; "id" =
-  HANYA verbose log + menu + manual-test.md yang jadi Indonesia,
-  sisanya (report, dokumentasi, PoC, technique, pesan finding) tetap
+Other settings here (spec #9):
+- `no_rate_limit` (default True = no rate limit; the default lab is
+  localhost so throttling is not needed; with
+  --allow-remote-lab this toggle is FORCED OFF — rate limiting on);
+- `telegram_autodelete_seconds` (default 60): non-finding notifications
+  (tests, queue summaries, digests) are auto-deleted after that many
+  seconds; findings are PERMANENT, never deleted;
+- `language` ("en" default | "id"): "en" = everything English; "id" =
+  ONLY the verbose log + menu + manual-test.md become Indonesian,
+  the rest (report, documentation, PoC, technique, finding messages) stay
   English.
 """
 
@@ -39,8 +37,8 @@ import copy
 
 SEVERITIES = ["low", "medium", "high", "critical", "zero-day"]
 
-# Default repo (spec #9): SEMUA severity ON. Arief mematikan Low di
-# config pribadinya sendiri (bukan di repo).
+# Repo default (spec #9): ALL severities ON. Recommended setup: Low OFF,
+# Medium+ ON (in the user's own config, not in the repo).
 DEFAULT_FOCUS = {
     "low": True,
     "medium": True,
@@ -49,28 +47,28 @@ DEFAULT_FOCUS = {
     "zero-day": True,
 }
 
-# Rate-limit toggle (spec #9): True = TANPA rate limit (default,
-# karena lab default adalah localhost). False = rate limit menyala.
-# Dengan --allow-remote-lab toggle ini DIPAKSA False (keamanan).
+# Rate-limit toggle (spec #9): True = NO rate limit (default,
+# because the default lab is localhost). False = rate limit on.
+# With --allow-remote-lab this toggle is FORCED False (safety).
 DEFAULT_NO_RATE_LIMIT = True
 
-# Tactic budget (spec #11): jumlah taktik maksimum per audit dari
-# mutation engine — default puluhan ribu (range 10.000–99.999, bukan
-# cap 10 ribu). Override per-run: --tactics N / --tactics max.
+# Tactic budget (spec #11): maximum tactics per audit from the
+# mutation engine — default tens of thousands (range 10,000–99,999, not
+# a 10 thousand cap). Per-run override: --tactics N / --tactics max.
 DEFAULT_TACTICS_BUDGET = 50000
 TACTICS_BUDGET_MAX = 99999
 
-# Notifikasi Telegram non-finding auto-hapus setelah N detik (spec #9).
+# Non-finding Telegram notifications auto-delete after N seconds (spec #9).
 DEFAULT_AUTODELETE_SECONDS = 60
 
-# Bahasa tool (spec #9): "en" default; "id" hanya mengubah verbose
-# log + menu + manual-test.md, sisanya tetap English.
+# Tool language (spec #9): "en" default; "id" only changes the verbose
+# log + menu + manual-test.md, the rest stays English.
 DEFAULT_LANGUAGE = "en"
 
-# Urutan severity untuk perbandingan "medium+" (dan seterusnya).
+# Severity order for "medium+" comparisons (and so on).
 _SEVERITY_ORDER = ["low", "medium", "high", "critical", "zero-day"]
 
-# Nama severity CVSS (dari cvss.severity) -> kunci fokus.
+# CVSS severity names (from cvss.severity) -> focus keys.
 _CVSS_SEVERITY_MAP = {
     "none": "low",
     "low": "low",
@@ -81,15 +79,15 @@ _CVSS_SEVERITY_MAP = {
 
 
 def default_focus():
-    """Salinan baru default fokus Arief."""
+    """A fresh copy of the recommended default focus."""
     return copy.deepcopy(DEFAULT_FOCUS)
 
 
 def normalize_focus(raw):
-    """Normalisasi dict fokus apa pun menjadi 5 kunci boolean.
+    """Normalise any focus dict into 5 boolean keys.
 
-    Kunci tak dikenal dibuang; kunci hilang diisi default; nilai
-    non-bool dipaksa bool. Tidak pernah raise.
+    Unknown keys are dropped; missing keys get defaults; non-bool
+    values are forced to bool. Never raises.
     """
     focus = default_focus()
     if isinstance(raw, dict):
@@ -100,11 +98,11 @@ def normalize_focus(raw):
 
 
 def load_focus(config=None):
-    """Ambil fokus efektif dari config tool (atau default).
+    """Get the effective focus from the tool config (or the default).
 
-    ``config`` dict hasil effective_config(); bila None, baca dari
-    toolconfig langsung (import lokal supaya modul ini tidak bergantung
-    pada urutan import).
+    ``config`` is a dict from effective_config(); when None, read from
+    toolconfig directly (local import so this module does not depend
+    on import order).
     """
     if config is None:
         try:
@@ -116,9 +114,9 @@ def load_focus(config=None):
 
 
 def load_no_rate_limit(config=None):
-    """True bila rate limit MATI (default True = tanpa rate limit).
+    """True when rate limiting is OFF (default True = no rate limit).
 
-    Kunci config: `no_rate_limit`. Nilai hilang/bukan bool -> default.
+    Config key: `no_rate_limit`. Missing/non-bool value -> default.
     """
     if config is None:
         try:
@@ -131,10 +129,10 @@ def load_no_rate_limit(config=None):
 
 
 def load_autodelete_seconds(config=None):
-    """Detik sebelum notifikasi Telegram non-finding auto-dihapus.
+    """Seconds before a non-finding Telegram notification is auto-deleted.
 
-    Kunci config: `telegram_autodelete_seconds` (default 60). 0 =
-    jangan auto-hapus. Nilai tidak valid -> default.
+    Config key: `telegram_autodelete_seconds` (default 60). 0 =
+    do not auto-delete. Invalid value -> default.
     """
     if config is None:
         try:
@@ -151,10 +149,10 @@ def load_autodelete_seconds(config=None):
 
 
 def load_language(config=None):
-    """Bahasa tool: "en" (default) atau "id".
+    """Tool language: "en" (default) or "id".
 
-    Kunci config: `language` (baru, spec #9); `lang` lama tetap dibaca
-    sebagai alias bila `language` tidak ada.
+    Config key: `language` (new, spec #9); the old `lang` is still read
+    as an alias when `language` is missing.
     """
     if config is None:
         try:
@@ -168,10 +166,10 @@ def load_language(config=None):
 
 
 def load_tactics_budget(config=None):
-    """Budget taktik per audit (spec #11): int 0..99999.
+    """Tactics budget per audit (spec #11): int 0..99999.
 
-    Kunci config: `tactics_budget` (default 50000). 0 = tanpa batas
-    praktis (pakai TACTICS_BUDGET_MAX). Nilai tidak valid -> default.
+    Config key: `tactics_budget` (default 50000). 0 = practically
+    unlimited (uses TACTICS_BUDGET_MAX). Invalid value -> default.
     """
     if config is None:
         try:
@@ -189,9 +187,9 @@ def load_tactics_budget(config=None):
 
 
 def parse_tactics_flag(spec, default=None):
-    """Parse flag --tactics: "max" -> 99999, angka -> int, None -> default.
+    """Parse the --tactics flag: "max" -> 99999, number -> int, None -> default.
 
-    Raise ValueError bila format tidak dikenal / di luar range.
+    Raise ValueError when the format is unknown / out of range.
     """
     if spec is None:
         return default if default is not None else DEFAULT_TACTICS_BUDGET
@@ -201,24 +199,24 @@ def parse_tactics_flag(spec, default=None):
     try:
         value = int(text)
     except (TypeError, ValueError):
-        raise ValueError("--tactics: %r (angka 1..99999 atau 'max')" % spec)
+        raise ValueError("--tactics: %r (number 1..99999 or 'max')" % spec)
     if value <= 0 or value > TACTICS_BUDGET_MAX:
-        raise ValueError("--tactics: %d di luar range 1..%d"
+        raise ValueError("--tactics: %d out of range 1..%d"
                          % (value, TACTICS_BUDGET_MAX))
     return value
 
 
 def parse_severity_flag(spec):
-    """Parse flag --severity menjadi dict fokus (5 kunci boolean).
+    """Parse the --severity flag into a focus dict (5 boolean keys).
 
-    Format yang diterima (tidak case-sensitive):
-    - "medium+"  -> medium dan semua di atasnya ON, sisanya OFF
-    - "low+"     -> semua ON; "critical+" -> critical + zero-day ON
-    - "all"      -> semua ON; "none" -> semua OFF
-    - "low,high" -> hanya low + high ON (daftar dipisah koma)
-    - "medium"   -> hanya medium ON
-    Mengembalikan None bila spec kosong/None (pakai config).
-    Raise ValueError bila ada token yang tidak dikenal.
+    Accepted formats (not case-sensitive):
+    - "medium+"  -> medium and everything above it ON, the rest OFF
+    - "low+"     -> all ON; "critical+" -> critical + zero-day ON
+    - "all"      -> all ON; "none" -> all OFF
+    - "low,high" -> only low + high ON (comma-separated list)
+    - "medium"   -> only medium ON
+    Return None when spec is empty/None (use config).
+    Raise ValueError when there is an unknown token.
     """
     if spec is None:
         return None
@@ -232,7 +230,7 @@ def parse_severity_flag(spec):
     if text.endswith("+"):
         base = text[:-1]
         if base not in _SEVERITY_ORDER:
-            raise ValueError("severity tidak dikenal: %s" % spec)
+            raise ValueError("unknown severity: %s" % spec)
         idx = _SEVERITY_ORDER.index(base)
         enabled = set(_SEVERITY_ORDER[idx:])
         return {key: (key in enabled) for key in SEVERITIES}
@@ -241,14 +239,14 @@ def parse_severity_flag(spec):
         return None
     for token in wanted:
         if token not in SEVERITIES:
-            raise ValueError("severity tidak dikenal: %s (pilih dari %s)"
+            raise ValueError("unknown severity: %s (choose from %s)"
                              % (token, ", ".join(SEVERITIES)))
     enabled = set(wanted)
     return {key: (key in enabled) for key in SEVERITIES}
 
 
 def severity_key_for_score(score):
-    """Kunci fokus untuk skor CVSS (float/None) — None -> 'low'."""
+    """Focus key for a CVSS score (float/None) — None -> 'low'."""
     try:
         from . import cvss as _cvss
         label = _cvss.severity(score).lower()
@@ -258,7 +256,7 @@ def severity_key_for_score(score):
 
 
 def is_in_focus(severity_key, focus=None):
-    """True bila severity_key (mis. 'low') diaktifkan di fokus."""
+    """True when severity_key (e.g. 'low') is enabled in the focus."""
     if focus is None:
         focus = default_focus()
     if severity_key == "zero-day":
@@ -267,7 +265,7 @@ def is_in_focus(severity_key, focus=None):
 
 
 def focus_label(focus=None):
-    """Ringkasan fokus untuk dicetak, mis. 'Medium+ (Low OFF)'."""
+    """Focus summary for printing, e.g. 'Medium+ (Low OFF)'."""
     if focus is None:
         focus = default_focus()
     on = [key for key in SEVERITIES if focus.get(key)]
@@ -281,15 +279,15 @@ def focus_label(focus=None):
 def cmd_settings(args):
     """Handler CLI `wp-audit settings` (return exit code).
 
-    Tanpa subcommand -> menu interaktif (toggle per severity + bahasa
+    No subcommand -> interactive menu (toggle per severity + language
     + rate limit + autodelete).
-    `settings show` -> tampilkan fokus + config terkait.
-    `settings reset` -> kembalikan default repo (semua severity ON,
-    language en, no_rate_limit ON, autodelete 60 dtk).
-    `settings set <severity> <on|off>` -> ubah satu toggle severity.
+    `settings show` -> show focus + related config.
+    `settings reset` -> restore repo defaults (all severities ON,
+    language en, no_rate_limit ON, autodelete 60s).
+    `settings set <severity> <on|off>` -> change one severity toggle.
     `settings set no_rate_limit <on|off>` -> toggle rate limit.
-    `settings set language <en|id>` -> ubah bahasa.
-    `settings set autodelete <detik>` -> ubah delay auto-hapus.
+    `settings set language <en|id>` -> change language.
+    `settings set autodelete <seconds>` -> change the auto-delete delay.
     """
     sub = getattr(args, "subcommand", None)
     if sub == "show":
@@ -303,19 +301,19 @@ def cmd_settings(args):
 
 
 def _read_write_config():
-    """(config, path) — baca config file bila ada, siapkan untuk tulis."""
+    """(config, path) — read the config file when present, prepare for writing."""
     from .toolconfig import load_tool_config, CONFIG_PATH
     return load_tool_config(), CONFIG_PATH
 
 
 def _aligned_kv(pairs):
-    """Render daftar Key : Value satu kolom dengan colon sejajar.
+    """Render a Key : Value list in one column with aligned colons.
 
-    Spec #15: pad setiap key ke lebar key terpanjang di blok (dihitung
-    dinamis) supaya semua `:` berada di kolom yang sama. Satu kolom
-    saja — tidak pernah dua kolom. Mengembalikan list baris
-    ("  <key padded> : <value>"). Hanya colon PERTAMA tiap baris yang
-    disejajarkan; colon di dalam value (mis. penjelasan) dibiarkan.
+    Spec #15: pad each key to the longest key width in the block (computed
+    dynamically) so all `:` land in the same column. One column
+    only — never two columns. Return a list of rows
+    ("  <key padded> : <value>"). Only the FIRST colon of each row is
+    aligned; colons inside a value (e.g. an explanation) are left alone.
     """
     pairs = [(str(key), str(value)) for key, value in pairs]
     width = max((len(key) for key, _value in pairs), default=0)
@@ -328,7 +326,7 @@ def _show():
     config = effective_config()
     focus = normalize_focus(config.get("severity_focus"))
     print("wp-audit settings — severity focus (repo default: ALL ON; "
-          "Arief's personal setup: Low OFF, Medium+ ON):")
+          "Recommended setup: Low OFF, Medium+ ON):")
     pairs = []
     for key in SEVERITIES:
         pairs.append((key.capitalize(),
@@ -446,7 +444,7 @@ def _set_one(key, value):
 
 
 def _parse_on_off(value):
-    """Parse on/off-ish text -> True/False, None bila tidak dikenal."""
+    """Parse on/off-ish text -> True/False, None when unrecognised."""
     text = str(value or "").strip().lower()
     if text in ("on", "true", "1", "ya", "y"):
         return True
@@ -456,7 +454,7 @@ def _parse_on_off(value):
 
 
 def _interactive_menu():
-    """Menu interaktif: ketik nomor untuk toggle, 0/selesai untuk keluar."""
+    """Interactive menu: type a number to toggle, 0/done to exit."""
     import sys
     if not sys.stdin.isatty():
         print("wp-audit settings: interactive mode needs a terminal.")
@@ -532,27 +530,27 @@ def _interactive_menu():
 
 
 def _write_config_file(path, config):
-    """Tulis config (dict) ke file YAML subset, mode 0600.
+    """Write config (dict) to a subset-YAML file, mode 0600.
 
-    Token TIDAK PERNAH disamarkan di sini (file ini memang tempat
-    token disimpan) — tapi pemanggil _show() menyamarkan saat cetak.
+    Tokens are NEVER masked here (this file is where tokens
+    are stored) — but the _show() caller masks them when printing.
     """
     import os
     from .toolconfig import _dump_simple_yaml
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    # Kunci lama `lang` (spec #8) diganti `language` (spec #9) — jangan
-    # tulis lagi bila `language` sudah ada.
+    # The old `lang` key (spec #8) is replaced by `language` (spec #9) — do not
+    # write it again when `language` already exists.
     config = dict(config)
     if "language" in config:
         config.pop("lang", None)
-    # Pertahankan komentar penjelasan di atas isi file.
+    # Keep the explanatory comments above the file contents.
     header = (
         "# wp-audit — tool config (simple YAML)\n"
         "#\n"
         "# severity_focus: which severities the tool FOCUSES on (ON/OFF).\n"
-        "#   Repo default (spec #9): ALL ON. Arief's personal setup:\n"
+        "#   Repo default (spec #9): ALL ON. Recommended setup:\n"
         "#   low OFF, medium/high/critical/zero-day ON (in his own\n"
         "#   config, not the repo). Focus drives hunt ranking, probe\n"
         "#   order, and in-focus vs parked labels — NOT a block\n"

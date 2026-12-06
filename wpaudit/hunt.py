@@ -1,76 +1,92 @@
-"""wp-audit — pembangun shortlist SEPI + subsistem hunt (spec update #7).
+"""wp-audit — COLD shortlist builder + subsystem hunt (spec update #7).
 
-Dua mode:
-1. Legacy (seed-based, spec #2): `wp-audit hunt --seeds FILE` atau
-   `--slugs a,b,c` — evaluasi seed dengan filter SEPI, tulis satu file
-   markdown. Perilaku lama dipertahankan.
-2. Subsistem hunt (spec #7): `wp-audit hunt [--category ...]
-   [--count N]` — kategori berdasarkan installs, kandidat dikumpulkan
-   dari wordpress.org (popular), tiap kandidat difilter SEBELUM masuk
-   shortlist (CVE, disclosure terakhir, patched, changelog, VDP,
-   klasifikasi cold/fresh/hot), dua pool per kategori (primary +
-   fallback), pelacakan persisten di `hunt/<kategori>/` + `hunt/state.json`.
+Two mode:
+1. Legacy (seed-based, spec #2): `wp-audit hunt --seeds FILE` or
+   `--slugs a,b,c` — evaluation seed with COLD filter, write one file
+   markdown. Behavior old kept.
+2. Subsystem hunt (spec #7): `wp-audit hunt [--category ...]
+   [--count N]` — category based on installs, candidate collected
+   from wordpress.org (popular), each candidate filtered BEFORE enter
+   shortlist (CVE, disclosure last, patched, changelog, VDP,
+   classification cold/fresh/hot), two pool per category (primary +
+   fallback), tracking persistent in `hunt/<category>/` + `hunt/state.json`.
 
-Kategori (active installs):
-  low      1K–10K        (di bawah aturan audit 100K+ — ditandai jelas)
-  medium   10K–50K       (di bawah aturan audit 100K+ — ditandai jelas)
+Category (active installs):
+  low      1K–10K        (below rule audit 100K+ — marked clearly)
+  medium   10K–50K       (below rule audit 100K+ — marked clearly)
   high     50K–500K
-  critical 500K ke atas
+  critical 500K to above
 
-Aturan audit Arief (100K+ installs, round 4+) TIDAK berubah: kategori
-hunt hanya mengorganisasi kandidat. Target di bawah 100K installs
-ditandai dengan catatan yang terlihat di shortlist, supaya memilihnya
-adalah keputusan sadar, bukan perubahan aturan diam-diam. Strict
-submission gate juga tidak berubah.
+Audit rules of the user (100K+ installs, round 4+) do NOT change: categories
+hunt only organize candidate. Target below 100K installs
+marked with note that visible in shortlist, so that choosing it
+is decision aware, not change rule silently. Strict
+submission gate also not changes.
 
 Pool:
-  primary  — lolos filter (COLD/SEPI): tanpa disclosure 30+ hari,
-             tanpa security-fix release 30 hari, patched < 15.
-  fallback — "ketendang" filter, dicatat alasannya (HOT: klaster
-             disclosure / security-fix segar; FRESH: baru diupdate
-             non-security <30 hari, belum dingin; atau patched
-             tinggi / data tak terkonfirmasi).
-Bila primary habis (semua sudah shortlisted/audited), shortlist
-dibangun dari fallback (ditandai jelas + alasan). Bila KEDUA pool
-sudah diaudit semua, beri notifikasi "has been audit all — sudah di
-audit semua" (print + Telegram bila terkonfigurasi) — tapi user tetap
-boleh generate (shortlist RE-AUDIT dari target yang sudah diaudit,
-diurutkan dari yang paling lama diauditnya). Notifikasi ini
-informatif, bukan blokir.
+  primary  — passed filter (COLD): without disclosure for 30+ days,
+             without a security-fix release for 30 days, patched < 15.
+  fallback — "kicked out" filter, recorded its reasons (HOT: cluster
+             disclosure / security-fix fresh; FRESH: new updated
+             non-security <30 days, not cold yet; or patched
+             high / data not confirmed).
+If the primary pool is exhausted (all already shortlisted/audited), shortlist
+is built from the fallback (clearly marked + reason). If BOTH pools
+already audited all, send a notification "all targets have been audited — already in
+audit all" (print + Telegram if configured) — but user still
+may still generate (shortlist RE-AUDIT from targets already audited,
+sorted from that audited longest ago). Notification this
+informative, not blocked.
 
-Status slug (siklus hidup):
-  candidate   — sudah dievaluasi, belum masuk shortlist mana pun
-  shortlisted — masuk shortlist (dipakai bila --no-queue)
-  queued      — masuk shortlist DAN diantrekan untuk audit
-  audited     — audit sudah jalan (vonis belum dirinci)
-  clean       — audit selesai, NO-FINDING
-  finding     — audit selesai, ada finding (+ severity)
+Status slug (cycle lifecycle):
+  candidate   — already evaluated, not yet enters the shortlist where even
+  shortlisted — enters the shortlist (used if --no-queue)
+  queued      — enters the shortlist AND is queued for audit
+  audited     — audit already running (verdict not yet detailed)
+  clean       — audit done, NO-FINDING
+  finding     — audit done, exists finding (+ severity)
 """
 
 import os
 import re
 from datetime import datetime, timezone
 
-try:  # dipakai sebagai paket
+try:  # used as a package
     from . import fetch as _fetch_mod
-except ImportError:  # dipakai sebagai modul lepas
+except ImportError:  # used as a standalone module
     _fetch_mod = None
+
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _exhausted_text():
+    """Localized 'all targets have been audited' phrase.
+
+    Falls back to the English literal when the module runs standalone
+    (no package import available).
+    """
+    if _i18n is not None:
+        return _i18n.t("hunt_exhausted")
+    return "all targets have been audited"
 
 __all__ = ["DEFAULT_SEEDS", "EXCLUDED_SLUGS", "CATEGORIES",
            "MIN_AUDIT_INSTALLS", "build_shortlist", "cmd_hunt",
            "mark_audited", "load_state", "save_state",
            "build_category_shortlist"]
 
-# Aturan SEPI (lihat shortlist-6.md "How sepi was measured").
+# COLD rules (see shortlist-6.md "How COLD was measured").
 MIN_INSTALLS = 100000
 MAX_PATCHED = 15
 QUIET_DAYS = 30
 
-# Aturan audit Arief (round 4+): audit hanya untuk 100K+ installs.
-# Hunt TIDAK mengubah aturan ini — target di bawahnya hanya ditandai.
+# Audit rules of the user (round 4+): audit only for 100K+ installs.
+# Hunt does NOT change these rules — targets below are only marked.
 MIN_AUDIT_INSTALLS = 100000
 
-# Kategori hunt berdasarkan active installs.
+# Category hunt based on active installs.
 CATEGORIES = {
     "low": {"min": 1000, "max": 10000,
             "label": "Low (1K–10K installs)"},
@@ -84,35 +100,35 @@ CATEGORIES = {
 CATEGORY_ORDER = ["low", "medium", "high", "critical"]
 COUNT_CHOICES = [5, 10, 15, 20]
 
-# Batas pengumpulan kandidat per run (supaya satu run hunt tidak
-# memakan waktu berjam-jam: tiap kandidat baru = 3 panggilan API).
+# Bound collection candidate per run (so that one run hunt not
+# takes hours: each new candidate = 3 API calls).
 MAX_EVALUATE_PER_RUN = 60
 MAX_PAGES_PER_RUN = 30
 PER_PAGE = 50
-# Evaluasi ulang slug yang sama dilewati bila masih segar (hari).
+# Re-evaluate the same slug, skipped if still fresh (days).
 EVAL_FRESH_DAYS = 7
 
 STATE_FILENAME = "state.json"
 STATUS_FILENAME = "status.md"
 
-# Seed default: 10 slug plugin populer yang tenang menurut pengetahuan
-# umum + shortlist-6 (alternates). Ini HANYA seed — filter yang
-# memutuskan lolos/tidak; seed yang ternyata ramai akan terbuang.
+# Default seed: 10 popular plugin slugs that are quiet according to general knowledge
+# general + shortlist-6 (alternates). This is ONLY a seed — filter that
+# decides passed/not; seed that turn out to be busy will discarded.
 DEFAULT_SEEDS = [
     "cookie-notice",          # 800K+, alternates shortlist-6 (0/5)
     "popup-maker",            # 600K+, alternates (0/19, Active VDP)
     "autoptimize",            # 800K+, alternates (0/15)
-    "akismet",                # 5M+, alternates (0/3, surface tipis)
-    "wp-super-cache",         # Automattic, cache — surface luas
-    "regenerate-thumbnails",  # utilitas media populer, surface sempit
-    "classic-editor",         # 8M+, 0 vuln dikenal tapi surface tipis
-    "disable-xml-rpc",        # utilitas keamanan kecil, populer
+    "akismet",                # 5M+, alternates (0/3, thin surface)
+    "wp-super-cache",         # Automattic, cache — surface wide
+    "regenerate-thumbnails",  # utility media popular, surface narrow
+    "classic-editor",         # 8M+, 0 vuln known but thin surface
+    "disable-xml-rpc",        # utility security small, popular
     "simple-custom-css-js",   # editor CSS/JS — surface XSS/logic
-    "wp-mail-smtp",           # populer, surface tipis (pernah di-rule-out)
+    "wp-mail-smtp",           # popular, thin surface (ever in-rule-out)
 ]
 
-# Sudah diaudit / dilaporkan / di-rule-out (shortlist-6, rounds 1-6).
-# Kandidat seed yang ada di sini langsung masuk exclusion, bukan ranking.
+# Already audited / reported / in-rule-out (shortlist-6, rounds 1-6).
+# Seed candidates that exist here go directly to exclusion, not ranking.
 EXCLUDED_SLUGS = [
     "elementor", "wpforms", "seo-by-rank-math", "mailchimp-for-wp",
     "duplicator", "litespeed-cache", "fluentform", "ninja-forms",
@@ -131,14 +147,14 @@ EXCLUDED_SLUGS = [
 _SECURITY_WORDS = ("security", "vulnerability", "cve", "fix security",
                    "security fix", "security issue", "security improvement")
 
-# Status yang berarti "sudah dipakai" (tidak tersedia untuk shortlist baru).
+# Status that means "already used" (not available for shortlist new).
 _USED_STATUSES = ("shortlisted", "queued", "audited", "clean", "finding")
-# Status yang berarti "sudah diaudit" (untuk notifikasi kehabisan).
+# Status that means "already audited" (for notification exhaustion).
 _AUDITED_STATUSES = ("audited", "clean", "finding")
 
 
 def _parse_int(value):
-    """Ubah '2,000,000+' / 2000000 / None menjadi int atau None."""
+    """Convert '2,000,000+' / 2000000 / None into an int or None."""
     if value is None:
         return None
     if isinstance(value, (int, float)):
@@ -148,7 +164,7 @@ def _parse_int(value):
 
 
 def _parse_date(value):
-    """Parse tanggal ISO / 'YYYY-MM-DD ...' menjadi datetime (UTC)."""
+    """Parse an ISO date / 'YYYY-MM-DD ...' into a datetime (UTC)."""
     if not value:
         return None
     text = str(value).strip()
@@ -167,7 +183,7 @@ def _today_str():
 
 
 def _in_band(installs, category):
-    """True bila installs masuk band kategori (None = tidak diketahui)."""
+    """True if installs fall in the category band (None = unknown)."""
     if installs is None:
         return False
     band = CATEGORIES[category]
@@ -179,10 +195,10 @@ def _in_band(installs, category):
 
 
 def _default_fetch(slug, kind="plugin"):
-    """fetch_fn bawaan: metadata + Patchstack + riwayat CVE (fetch.py)."""
+    """fetch_fn default: metadata + Patchstack + history CVE (fetch.py)."""
     if _fetch_mod is None:
-        raise ImportError("wpaudit.fetch tidak tersedia — beri fetch_fn "
-                          "sendiri ke build_shortlist().")
+        raise ImportError("wpaudit.fetch not available — provide fetch_fn "
+                          "own to build_shortlist().")
     if kind == "theme":
         meta = _fetch_mod.fetch_theme(slug)
     else:
@@ -193,37 +209,37 @@ def _default_fetch(slug, kind="plugin"):
 
 
 def _default_query(kind, page, per_page):
-    """query_fn bawaan: daftar populer wordpress.org (fetch.py)."""
+    """default query_fn: list of popular wordpress.org (fetch.py)."""
     if _fetch_mod is None:
-        raise ImportError("wpaudit.fetch tidak tersedia — beri query_fn "
-                          "sendiri.")
+        raise ImportError("wpaudit.fetch not available — provide query_fn "
+                          "own.")
     return _fetch_mod.query_popular(kind=kind, page=page,
                                     per_page=per_page)
 
 
 # ---------------------------------------------------------------------------
-# Evaluasi kandidat (filter SEPI + klasifikasi cold/fresh/hot)
+# Evaluate a candidate (COLD filter + cold/fresh/hot classification)
 # ---------------------------------------------------------------------------
 
 def _evaluate_seed(slug, data, category=None, kind="plugin"):
-    """Terapkan filter SEPI ke satu kandidat; kembalikan dict hasil.
+    """Apply the COLD filter to one candidate; return the result dict.
 
-    ``category`` None = aturan legacy (installs >= 100K). Bila kategori
-    diberikan, installs harus masuk band kategori itu; aturan 100K+
-    berubah menjadi FLAG (below_100k), bukan filter.
+    ``category`` None = legacy rule (installs >= 100K). If the category
+    given, installs must falls in the band category that; rule 100K+
+    becomes a FLAG (below_100k), not a filter.
 
-    Kunci hasil: slug, kind, category, name, version, installs,
+    Key result: slug, kind, category, name, version, installs,
     patched, total_bugs, cve_count, last_disclosure, vdp, passed
-    (lolos ke primary), classification (cold/fresh/hot), pool
+    (passed to primary), classification (cold/fresh/hot), pool
     (primary/fallback), filter_reason, below_100k, reasons, warnings.
 
-    Klasifikasi:
-      hot   — klaster disclosure 30 hari terakhir ATAU security-fix
-              release segar (<30 hari). Masuk fallback.
-      fresh — terakhir diupdate <30 hari (bukan security-fix): versi
-              baru, belum dingin. Masuk fallback.
-      cold  — tanpa disclosure 30+ hari, tanpa security-fix release
-              30 hari, patched rendah. Satu-satunya yang masuk primary.
+    Classification:
+      hot   — disclosure cluster in the last 30 days OR a security-fix
+              release fresh (<30 days). Comes from the fallback.
+      fresh — last updated <30 days (not security-fix): version
+              new, not cold yet. Comes from the fallback.
+      cold  — without disclosure for 30+ days, without security-fix release
+              30 day, patched low. The only one that enter primary.
     """
     meta = data.get("meta") or {}
     ps = data.get("patchstack") or {}
@@ -240,9 +256,9 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     vdp = ps.get("vdp_status") or "not confirmed"
     below_100k = installs is not None and installs < MIN_AUDIT_INSTALLS
 
-    # Riwayat CVE: hitung + disclosure terakhir + CVSS tertinggi
-    # (untuk ranking fokus severity spec #8: target yang riwayatnya
-    # hanya di bawah severity yang diaktifkan berperingkat lebih rendah).
+    # History CVE: count + disclosure last + CVSS highest
+    # (for ranking focus severity spec #8: target that its history
+    # only below the enabled severity ranked lower).
     now = datetime.now(timezone.utc)
     cve_count = 0
     max_cve_cvss = None
@@ -270,10 +286,10 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                 last_disclosure_dt = pub
                 last_disclosure = pub.date().isoformat()
             if (now - pub).days <= QUIET_DAYS:
-                recent.append(entry.get("id") or "cve-tanpa-id")
+                recent.append(entry.get("id") or "cve-without-id")
     total_bugs = present if isinstance(present, int) else cve_count
 
-    # Changelog: kata keamanan di changelog rilis terbaru.
+    # Changelog: security words in the latest release changelog.
     changelog = (meta.get("changelog") or "")[:3000].lower()
     hit = [w for w in _SECURITY_WORDS if w in changelog]
     updated = _parse_date(meta.get("last_updated"))
@@ -281,7 +297,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                       and (now - updated).days <= QUIET_DAYS)
     security_fix_fresh = bool(hit) and updated_recent
 
-    # Klasifikasi cold/fresh/hot.
+    # Classification cold/fresh/hot.
     if recent or security_fix_fresh:
         classification = "hot"
     elif updated_recent:
@@ -298,9 +314,9 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                 "last_disclosure": last_disclosure, "vdp": vdp,
                 "passed": False, "classification": "hot",
                 "pool": "fallback", "below_100k": below_100k,
-                "filter_reason": "metadata wordpress.org gagal: %s"
+                "filter_reason": "metadata wordpress.org failed: %s"
                                  % meta["error"],
-                "reasons": ["metadata wordpress.org gagal: %s"
+                "reasons": ["metadata wordpress.org failed: %s"
                             % meta["error"]],
                 "warnings": []}
     if slug in EXCLUDED_SLUGS:
@@ -312,23 +328,23 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                 "last_disclosure": last_disclosure, "vdp": vdp,
                 "passed": False, "classification": classification,
                 "pool": "fallback", "below_100k": below_100k,
-                "filter_reason": "sudah diaudit / dilaporkan / "
-                                 "di-rule-out (daftar exclusion)",
-                "reasons": ["sudah diaudit / dilaporkan / di-rule-out "
-                            "(daftar exclusion)"],
+                "filter_reason": "already audited / reported / "
+                                 "in-rule-out (exclusion list)",
+                "reasons": ["already audited / reported / in-rule-out "
+                            "(exclusion list)"],
                 "warnings": []}
 
-    # 1) Installs: band kategori, atau >= 100K (legacy).
+    # 1) Installs: band category, or >= 100K (legacy).
     if installs is None:
         passed = False
-        reasons.append("active_installs tidak diketahui")
+        reasons.append("active_installs unknown")
     elif category is not None:
         if not _in_band(installs, category):
             passed = False
-            reasons.append("installs %d di luar band %s"
+            reasons.append("installs %d outside the band %s"
                            % (installs, CATEGORIES[category]["label"]))
         else:
-            reasons.append("installs %d masuk band %s"
+            reasons.append("installs %d falls in the band %s"
                            % (installs, CATEGORIES[category]["label"]))
     elif installs < MIN_INSTALLS:
         passed = False
@@ -336,62 +352,62 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     else:
         reasons.append("installs %d >= %d" % (installs, MIN_INSTALLS))
     if below_100k:
-        warnings.append("installs %d DI BAWAH 100K — aturan audit 100K+; "
-                        "memilih target ini adalah keputusan sadar, bukan "
-                        "perubahan aturan" % installs)
+        warnings.append("installs %d BELOW 100K — 100K+ audit rule; "
+                        "choose target this is decision aware, not "
+                        "change rule" % installs)
 
     # 2) Patched < 15.
     if patched is None:
-        warnings.append("patched count Patchstack tidak terkonfirmasi "
-                        "(scrape gagal) — anggap tidak lolos filter sepi "
-                        "sampai dicek manual")
+        warnings.append("patched count Patchstack not confirmed "
+                        "(scrape failed) — assume it does not pass the COLD filter "
+                        "until checked manually")
         passed = False
-        reasons.append("patched tidak terkonfirmasi")
+        reasons.append("patched not confirmed")
     elif patched >= MAX_PATCHED:
         passed = False
-        reasons.append("patched %d >= %d (terlalu ramai)"
+        reasons.append("patched %d >= %d (too busy)"
                        % (patched, MAX_PATCHED))
     else:
         reasons.append("patched %d < %d" % (patched, MAX_PATCHED))
 
-    # 3) Jebakan changelog: kata keamanan di changelog rilis terbaru.
+    # 3) Changelog trap: security words in the latest release changelog.
     if hit:
         if security_fix_fresh:
             passed = False
-            reasons.append("changelog rilis terbaru menyebut keamanan "
-                           "(%s) dan rilis %s — rilis security-fix segar"
+            reasons.append("the latest release changelog mentions security "
+                           "(%s) and release %s — release security-fix fresh"
                            % (", ".join(hit), meta.get("last_updated")))
         else:
-            warnings.append("changelog menyebut keamanan (%s), tapi rilis "
-                            "terakhir %s (lebih dari %d hari lalu)"
+            warnings.append("changelog mention security (%s), but release "
+                            "last %s (more than %d days ago)"
                             % (", ".join(hit), meta.get("last_updated"),
                                QUIET_DAYS))
 
-    # 4) Klaster disclosure 30 hari terakhir (dari riwayat CVE/NVD).
+    # 4) Disclosure cluster last 30 days (from history CVE/NVD).
     if recent:
         passed = False
-        reasons.append("klaster disclosure %d hari terakhir: %s"
+        reasons.append("disclosure cluster in the last %d days: %s"
                        % (QUIET_DAYS, ", ".join(recent[:5])))
     elif cve_error:
-        warnings.append("riwayat CVE tidak lengkap (satu sumber gagal) — "
-                        "klaster disclosure 30 hari terakhir 'not "
-                        "confirmed', cek manual sebelum audit")
+        warnings.append("history CVE not complete (one source failed) — "
+                        "disclosure cluster last 30 days 'not "
+                        "confirmed', check manual before audit")
 
-    # 5) Klasifikasi: hanya COLD yang masuk primary.
+    # 5) Classification: only COLD enters primary.
     if classification == "hot":
         passed = False
         reasons.append("HOT: %s"
-                       % ("klaster disclosure segar: "
+                       % ("disclosure cluster fresh: "
                           + ", ".join(recent[:3]) if recent
-                          else "security-fix release segar (<30 hari)"))
+                          else "fresh security-fix release (<30 days)"))
     elif classification == "fresh":
         passed = False
-        reasons.append("FRESH: terakhir diupdate %s (<30 hari, "
-                       "non-security) — belum dingin"
+        reasons.append("FRESH: last updated %s (<30 days, "
+                       "non-security) — not cold yet"
                        % meta.get("last_updated"))
     else:
-        reasons.append("COLD/SEPI: tanpa disclosure 30+ hari, tanpa "
-                       "security-fix release 30 hari")
+        reasons.append("COLD: without disclosure for 30+ days, without "
+                       "security-fix release 30 day")
 
     if ps.get("error"):
         warnings.append("Patchstack: %s" % ps["error"])
@@ -410,7 +426,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
 
 
 # ---------------------------------------------------------------------------
-# State persisten (hunt/state.json + hunt/<kategori>/)
+# State persistent (hunt/state.json + hunt/<category>/)
 # ---------------------------------------------------------------------------
 
 def _state_path(hunt_dir):
@@ -423,7 +439,7 @@ def _empty_state():
 
 
 def load_state(hunt_dir):
-    """Baca hunt/state.json (dict kosong bila belum ada / rusak)."""
+    """Read hunt/state.json (empty dict if it does not yet exist / is broken)."""
     path = _state_path(hunt_dir)
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -436,13 +452,13 @@ def load_state(hunt_dir):
 
 
 def json_load(fh):
-    """json.load kecil — dipisah supaya load_state mudah diuji."""
+    """json.load small — separated so that load_state easy tested."""
     import json
     return json.load(fh)
 
 
 def save_state(hunt_dir, state):
-    """Tulis state.json secara atomik (.tmp + os.replace)."""
+    """Write state.json atomically (.tmp + os.replace)."""
     import json
     os.makedirs(hunt_dir, exist_ok=True)
     state["updated"] = _today_str()
@@ -455,7 +471,7 @@ def save_state(hunt_dir, state):
 
 
 def _record_from_evaluation(ev):
-    """Bangun / perbarui record slug di state dari hasil evaluasi."""
+    """Build / update the slug record in state from the evaluation result."""
     return {
         "kind": ev.get("kind") or "plugin",
         "category": ev.get("category"),
@@ -483,20 +499,20 @@ def _record_from_evaluation(ev):
 
 
 def _update_record(record, ev):
-    """Perbarui record yang sudah ada dengan evaluasi baru (status +
-    riwayat shortlist + audited_at dipertahankan)."""
+    """Update record that already present with evaluation new (status +
+    history shortlist + audited_at kept)."""
     keep = ("status", "severity", "first_seen", "last_shortlist",
             "shortlists", "audited_at")
     kept = {k: record.get(k) for k in keep}
     record.update(_record_from_evaluation(ev))
     record.update(kept)
-    # last_evaluated selalu dari evaluasi terbaru.
+    # last_evaluated always from the latest evaluation.
     record["last_evaluated"] = _today_str()
     return record
 
 
 def _record_is_fresh(record):
-    """True bila evaluasi record masih segar (< EVAL_FRESH_DAYS)."""
+    """True if the evaluation record is still fresh (< EVAL_FRESH_DAYS)."""
     seen = _parse_date(record.get("last_evaluated"))
     if seen is None:
         return False
@@ -504,7 +520,7 @@ def _record_is_fresh(record):
 
 
 def _evaluation_from_record(slug, record):
-    """Bangun dict evaluasi dari record state (tanpa fetch ulang)."""
+    """Build the evaluation dict from the state record (without re-fetching)."""
     return {
         "slug": slug, "kind": record.get("kind") or "plugin",
         "category": record.get("category"),
@@ -523,32 +539,32 @@ def _evaluation_from_record(slug, record):
         "below_100k": bool(record.get("below_100k")),
         "filter_reason": record.get("filter_reason"),
         "reasons": ([record["filter_reason"]]
-                    if record.get("filter_reason") else ["COLD/SEPI"]),
+                    if record.get("filter_reason") else ["COLD"]),
         "warnings": [],
         "from_state": True,
     }
 
 
 # ---------------------------------------------------------------------------
-# Pengumpulan kandidat dari wordpress.org
+# Collection candidate from wordpress.org
 # ---------------------------------------------------------------------------
 
 def gather_candidates(category, kind, want_primary, fetch_fn=None,
                       query_fn=None, state=None,
                       max_evaluate=MAX_EVALUATE_PER_RUN,
                       max_pages=MAX_PAGES_PER_RUN):
-    """Kumpulkan + evaluasi kandidat dalam band kategori.
+    """Collect + evaluation candidate in band category.
 
-    Menelusuri daftar populer wordpress.org (urut installs menurun),
-    menyaring band installs, melewati slug yang sudah diaudit /
-    di-exclusion / evaluasinya masih segar (pakai record state),
-    lalu mengevaluasi slug baru sampai primary yang ditemukan mencapai
-    ``want_primary`` atau batas (max_evaluate / max_pages) tercapai.
+    Browse the popular wordpress.org list (descending install order),
+    filter band installs, skips slug that already audited /
+    in-exclusion / its evaluation still fresh (use record state),
+    then evaluate slug new until primary that found reach
+    ``want_primary`` or bound (max_evaluate / max_pages) reached.
 
-    Mengembalikan (evaluated, pages_scanned): evaluated = list dict
-    evaluasi (baru + dari state); pages_scanned = jumlah halaman
-    populer yang dibaca. State TIDAK ditulis di sini — pemanggil yang
-    menyimpan (save_state) setelah selection.
+    Return (evaluated, pages_scanned): evaluated = list dict
+    evaluation (new + from state); pages_scanned = count page
+    popular ones that were read. State is NOT written here — the caller that
+    save (save_state) after selection.
     """
     fetch_fn = fetch_fn or _default_fetch
     query_fn = query_fn or _default_query
@@ -580,8 +596,8 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
             if not slug:
                 continue
             installs = _parse_int(item.get("active_installs"))
-            # Daftar populer urut installs menurun — bila sudah di bawah
-            # band minimum, halaman berikutnya hanya lebih kecil lagi.
+            # Popular list in descending install order — once already below
+            # band minimum, page next only smaller again.
             if installs is not None and installs < band["min"]:
                 stop_paging = True
                 break
@@ -592,10 +608,10 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
             record = slugs_state.get(slug)
             if record is not None:
                 if record.get("status") in _AUDITED_STATUSES:
-                    continue  # sudah diaudit — bukan kandidat baru
+                    continue  # already audited — not candidate new
                 if record.get("category") != category:
-                    # Slug pindah kategori (installs berubah): update
-                    # kategorinya, tapi evaluasi ulang bila perlu.
+                    # Slug move category (installs changes): update
+                    # its category, but re-evaluate if needed.
                     pass
                 if _record_is_fresh(record):
                     ev = _evaluation_from_record(slug, record)
@@ -604,7 +620,7 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
                     if ev.get("pool") == "primary":
                         primary_found += 1
                     continue
-            # Evaluasi baru (3 panggilan API: meta + Patchstack + CVE).
+            # New evaluation (3 API calls: meta + Patchstack + CVE).
             try:
                 data = fetch_fn(slug, kind)
             except Exception as exc:
@@ -615,7 +631,7 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
             evaluated_count += 1
             if ev.get("pool") == "primary":
                 primary_found += 1
-            # Simpan ke state (record baru / perbarui).
+            # Save to state (new record / update).
             if record is not None:
                 _update_record(record, ev)
                 record["category"] = category
@@ -627,17 +643,17 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
 
 
 # ---------------------------------------------------------------------------
-# Pemilihan shortlist dari pool (primary -> fallback -> pending -> re-audit)
+# Shortlist selection from pool (primary -> fallback -> pending -> re-audit)
 # ---------------------------------------------------------------------------
 
 def _rank_key(record, focus=None):
-    """Ranking SEPI: patched paling sedikit dulu, lalu installs terbesar.
+    """COLD ranking: patched fewest first, then largest installs.
 
-    Spec #8 (fokus severity): target yang riwayat CVE-nya HANYA di
-    bawah severity yang diaktifkan (mis. max CVE Low padahal Low OFF)
-    mendapat penalti dan berperingkat lebih rendah (tuple pertama 1
-    vs 0). Tanpa riwayat CVE (max_cve_cvss None) tidak ada penalti —
-    tidak ada data bukan berarti jelek.
+    Spec #8 (severity focus): a target whose CVE history is ONLY below
+    the enabled severity (e.g. max CVE Low whereas Low OFF)
+    gets penalty and ranked lower (tuple first 1
+    vs 0). Without CVE history (max_cve_cvss None) there is no penalty —
+    missing data does not mean bad.
     """
     patched = record.get("patched")
     installs = record.get("installs") or 0
@@ -657,20 +673,20 @@ def _rank_key(record, focus=None):
 
 
 def select_shortlist(category, count, state, focus=None):
-    """Pilih `count` target dari pool kategori.
+    """Choose `count` targets from the category pool.
 
-    Urutan: primary (candidate) -> fallback (candidate) -> pending
-    (shortlisted/queued, belum diaudit) -> re-audit (sudah diaudit,
-    paling lama dulu). Mengembalikan (picks, flags) — picks = list
-    dict {slug, record, source} dengan source salah satu dari
+    Order: primary (candidate) -> fallback (candidate) -> pending
+    (shortlisted/queued, not yet being audited) -> re-audit (already audited,
+    longest ago first). Return (picks, flags) — picks = list
+    dict {slug, record, source} with source either one from
     "primary" / "fallback" / "pending" / "re-audit"; flags =
     {"used_fallback": bool, "used_pending": bool, "used_reaudit": bool,
-    "exhausted": bool} — exhausted True bila kedua pool sudah
-    diaudit semua (picks berasal dari re-audit).
+    "exhausted": bool} — exhausted is True if the second pool is already
+    being audited (picks come from re-audit).
 
-    ``focus`` (dict severity, spec #8): dipakai _rank_key — target
-    yang riwayat CVE-nya hanya di bawah severity yang diaktifkan
-    berperingkat lebih rendah di dalam tiap pool.
+    ``focus`` (dict severity, spec #8): used _rank_key — target
+    whose CVE history is only below the enabled severity
+    ranked lower inside each pool.
     """
     slugs_state = state.get("slugs", {})
     in_category = {s: r for s, r in slugs_state.items()
@@ -718,13 +734,13 @@ def select_shortlist(category, count, state, focus=None):
     if remaining > 0:
         audited = [(s, r) for s, r in in_category.items()
                    if r.get("status") in _AUDITED_STATUSES]
-        # Paling lama diaudit dulu (re-audit).
+        # Audited longest ago first (re-audit).
         audited.sort(key=lambda sr: sr[1].get("audited_at") or "")
         audited = audited[:remaining]
         if audited:
             flags["used_reaudit"] = True
-            # Kedua pool sudah diaudit semua (tidak ada candidate /
-            # pending tersisa) — notifikasi kehabisan.
+            # Both pools are already fully audited (no candidate /
+            # pending remaining) — notification exhaustion.
             flags["exhausted"] = True
         for slug, record in audited:
             picks.append({"slug": slug, "record": record,
@@ -735,7 +751,7 @@ def select_shortlist(category, count, state, focus=None):
 
 
 def _next_shortlist_name(hunt_dir, category):
-    """Nama file shortlist berikutnya: shortlist-YYYY-MM-DD-NN.md."""
+    """Name file shortlist next: shortlist-YYYY-MM-DD-NN.md."""
     folder = os.path.join(hunt_dir, category)
     today = _today_str()
     existing = []
@@ -756,7 +772,7 @@ def _next_shortlist_name(hunt_dir, category):
 
 def _render_category_shortlist(category, picks, flags, date_str,
                                pages_scanned, evaluated_count):
-    """Render markdown shortlist kategori (dengan pool + flag <100K)."""
+    """Render markdown shortlist category (with pool + flag <100K)."""
     band = CATEGORIES[category]
     lines = [
         "# Hunt — Shortlist %s (%s)" % (category, band["label"]),
@@ -764,40 +780,40 @@ def _render_category_shortlist(category, picks, flags, date_str,
         "Built: %s. Research only — no downloads, no audits, no "
         "submissions, no vendor contact." % date_str,
         "",
-        "Rules: **100,000+ active installs only untuk audit** (round 4+), "
+        "Rules: **100,000+ active installs only for audit** (round 4+), "
         "severity Medium/High/Critical/Zero Day (Low only if CVSS >8.5 "
         "or Zero Day), lab only, Unauthenticated / Subscriber / Customer "
         "roles only. Strict mode applies.",
         "",
-        "**Kategori hunt hanya mengorganisasi kandidat — bukan perubahan "
-        "aturan.** Target di bawah 100K installs ditandai "
-        "⚠ DI BAWAH 100K di bawah ini; memilihnya adalah keputusan "
-        "sadar.",
+        "**Category hunt only organize candidate — not change "
+        "rule.** Target below 100K installs marked "
+        "⚠ BELOW 100K below; choosing it is decision "
+        "aware.",
         "",
-        "**Theme: SEPI (quiet).** COLD = tanpa disclosure 30+ hari, "
-        "tanpa security-fix release 30 hari, patched < 15. HOT (klaster "
-        "disclosure / security-fix segar) dan FRESH (baru diupdate "
-        "<30 hari) masuk fallback pool.",
+        "**Theme: COLD (quiet).** COLD = without disclosure for 30+ days, "
+        "without a security-fix release for 30 days, patched < 15. HOT (cluster "
+        "disclosure / security-fix fresh) and FRESH (new updated "
+        "<30 days) comes from the fallback pool.",
         "",
     ]
     if flags.get("used_fallback"):
-        lines.append("> ⚠ **Fallback pool dipakai:** primary pool tidak "
-                     "cukup untuk mengisi shortlist — entri fallback "
-                     "ditandai di bawah beserta alasan filter-nya.")
+        lines.append("> ⚠ **Fallback pool used:** primary pool not "
+                     "enough to fill shortlist — entry fallback "
+                     "marked below along with its filter reason.")
         lines.append("")
     if flags.get("used_pending"):
-        lines.append("> ℹ **Pending dipakai:** ada target yang sudah "
-                     "masuk shortlist/antrean sebelumnya tapi belum "
-                     "diaudit — mereka dimasukkan lagi supaya tidak "
-                     "terlupakan.")
+        lines.append("> ℹ **Pending used:** exists target that already "
+                     "entered the shortlist/queue before but not yet "
+                     "being audited — they inserted again so that not "
+                     "forgotten.")
         lines.append("")
     if flags.get("exhausted"):
-        lines.append("> 🔔 **has been audit all — sudah di audit semua:** "
-                     "kedua pool kategori ini sudah diaudit semua. "
-                     "Shortlist di bawah ini adalah **RE-AUDIT** "
-                     "(target yang sudah diaudit, paling lama dulu). "
-                     "Generate lagi tetap boleh — ini pemberitahuan, "
-                     "bukan blokir.")
+        lines.append("> 🔔 **" + _exhausted_text() + ":** "
+                     "second pool category this already audited all. "
+                     "Shortlist below is **RE-AUDIT** "
+                     "(target that already audited, longest ago first). "
+                     "Generating again is still allowed — this notice, "
+                     "not blocked.")
         lines.append("")
     lines.append("## Targets (%d)" % len(picks))
     lines.append("")
@@ -809,16 +825,16 @@ def _render_category_shortlist(category, picks, flags, date_str,
         r = pick["record"]
         note_parts = []
         if r.get("below_100k"):
-            note_parts.append("⚠ DI BAWAH 100K — aturan audit 100K+; "
-                              "pilih secara sadar")
+            note_parts.append("⚠ BELOW 100K — rule audit 100K+; "
+                              "choose deliberately")
         if pick["source"] == "fallback":
             note_parts.append("FALLBACK: %s"
                               % (r.get("filter_reason") or "filter"))
         elif pick["source"] == "pending":
-            note_parts.append("sudah di-shortlist sebelumnya, belum "
-                              "diaudit")
+            note_parts.append("already in-shortlist previously, not yet "
+                              "being audited")
         elif pick["source"] == "re-audit":
-            note_parts.append("RE-AUDIT — sudah diaudit %s (%s)"
+            note_parts.append("RE-AUDIT — already audited %s (%s)"
                               % (r.get("audited_at") or "?",
                                  r.get("status") or "?"))
         lines.append("| %d | %s (`%s`) | %s | %s | %s | %s | %s | %s | "
@@ -837,7 +853,7 @@ def _render_category_shortlist(category, picks, flags, date_str,
                         pick["source"],
                         "; ".join(note_parts) if note_parts else "-"))
     lines.append("")
-    lines.append("## Queue — jalankan audit satu-per-satu")
+    lines.append("## Queue — run audit one-per-one")
     lines.append("")
     slugs = [p["slug"] for p in picks]
     if slugs:
@@ -845,27 +861,27 @@ def _render_category_shortlist(category, picks, flags, date_str,
         lines.append("wp-audit queue run %s" % ",".join(slugs))
         lines.append("```")
         lines.append("")
-        lines.append("Atau satu-per-satu (one-plugin-per-run):")
+        lines.append("Or one-by-one (one-plugin-per-run):")
         lines.append("")
         for slug in slugs:
             lines.append("- `wp-audit %s`" % slug)
         lines.append("")
-    lines.append("## Catatan pengumpulan")
+    lines.append("## Collection notes")
     lines.append("")
-    lines.append("- Halaman populer wordpress.org yang dibaca: %d; "
-                 "kandidat dievaluasi run ini: %d."
+    lines.append("- Page popular wordpress.org that read: %d; "
+                 "candidate evaluated run this: %d."
                  % (pages_scanned, evaluated_count))
     lines.append("- Re-verify fresh at audit time — versions move fast.")
     lines.append("- Audit ONE plugin per run, full audit (static + "
-                 "dynamic lab PoC, atau manual PoC Bahasa Indonesia bila "
-                 "diblokir), report it, lalu STOP dan tunggu go-ahead "
-                 "Arief sebelum plugin berikutnya.")
+                 "dynamic lab PoC, or manual PoC in Indonesian if "
+                 "blocked), report it, then STOP and wait go-ahead "
+                 "The user before plugin next.")
     lines.append("")
     return "\n".join(lines)
 
 
 def _render_status_ledger(category, state):
-    """Render hunt/<kategori>/status.md — ledger status per slug."""
+    """Render hunt/<category>/status.md — ledger status per slug."""
     band = CATEGORIES[category]
     slugs_state = state.get("slugs", {})
     rows = [(s, r) for s, r in slugs_state.items()
@@ -874,10 +890,10 @@ def _render_status_ledger(category, state):
     lines = [
         "# Hunt — Status %s (%s)" % (category, band["label"]),
         "",
-        "Diperbarui: %s. Cermin state.json (machine-readable) — file ini "
-        "yang dibaca manusia." % _today_str(),
+        "Updated: %s. Mirror state.json (machine-readable) — file this "
+        "that read human." % _today_str(),
         "",
-        "Status: candidate (dievaluasi, belum masuk shortlist) | "
+        "Status: candidate (evaluated, not yet enters the shortlist) | "
         "shortlisted | queued | audited | clean | finding (+ severity).",
         "",
         "| Slug | Status | Severity | Pool | Class | Installs | Version | "
@@ -901,7 +917,7 @@ def _render_status_ledger(category, state):
                         else "?",
                         r.get("last_shortlist") or "-"))
     lines.append("")
-    lines.append("## Alasan fallback")
+    lines.append("## Fallback reasons")
     lines.append("")
     any_fallback = False
     for slug, r in rows:
@@ -909,23 +925,24 @@ def _render_status_ledger(category, state):
             any_fallback = True
             lines.append("- `%s`: %s" % (slug, r["filter_reason"]))
     if not any_fallback:
-        lines.append("(tidak ada entri fallback di kategori ini)")
+        lines.append("(no fallback entry in this category)")
     lines.append("")
     return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
-# Build shortlist kategori (subsistem hunt spec #7)
+# Build shortlist category (subsystem hunt spec #7)
 # ---------------------------------------------------------------------------
 
 def _notify_exhausted(category):
-    """Notifikasi kehabisan pool: print + Telegram bila terkonfigurasi.
+    """Pool-exhaustion notification: print + Telegram if configured.
 
-    Informatif saja — tidak pernah memblokir generate shortlist.
+    Informative only — never blocks shortlist generation.
     """
-    msg = ("wp-audit hunt: kategori %s — has been audit all, sudah di "
-           "audit semua (primary + fallback pool sudah diaudit semua). "
-           "Shortlist RE-AUDIT tetap dibuat." % category)
+    msg = ("wp-audit hunt: category %s — %s, already in "
+           "audit all (primary + fallback pool already audited all). "
+           "Shortlist RE-AUDIT still created."
+           % (category, _exhausted_text()))
     print(msg)
     try:
         from . import telegram as _tg
@@ -940,21 +957,21 @@ def build_category_shortlist(category, count, kind="plugin",
                              query_fn=None, no_queue=False,
                              max_evaluate=MAX_EVALUATE_PER_RUN,
                              max_pages=MAX_PAGES_PER_RUN, focus=None):
-    """Bangun satu shortlist kategori; kembalikan dict hasil.
+    """Build one category shortlist; return the result dict.
 
-    Langkah: muat state -> kumpulkan + evaluasi kandidat baru ->
-    pilih dari pool (primary -> fallback -> pending -> re-audit) ->
-    tulis file shortlist + status ledger -> perbarui state (status
-    queued/shortlisted + riwayat) -> kembalikan ringkasan.
+    Step: load state -> collect + evaluation candidate new ->
+    choose from pool (primary -> fallback -> pending -> re-audit) ->
+    write file shortlist + status ledger -> update state (status
+    queued/shortlisted + history) -> return the summary.
 
-    Dict hasil: {"category", "count", "file", "picks": [...], "flags",
+    Dict result: {"category", "count", "file", "picks": [...], "flags",
     "pages_scanned", "evaluated", "queue_command"}.
     """
     if category not in CATEGORIES:
-        raise ValueError("kategori tidak dikenal: %s (pilih: %s)"
+        raise ValueError("category not known: %s (choose: %s)"
                          % (category, ", ".join(CATEGORY_ORDER)))
     if count < 1:
-        raise ValueError("count harus >= 1")
+        raise ValueError("count must >= 1")
     if focus is None:
         try:
             from . import settings as _settings_mod
@@ -969,7 +986,7 @@ def build_category_shortlist(category, count, kind="plugin",
     if flags.get("exhausted"):
         _notify_exhausted(category)
 
-    # Tulis file shortlist + status ledger.
+    # Write the shortlist file + ledger status.
     folder = os.path.join(hunt_dir, category)
     os.makedirs(folder, exist_ok=True)
     filename = _next_shortlist_name(hunt_dir, category)
@@ -980,15 +997,15 @@ def build_category_shortlist(category, count, kind="plugin",
     with open(filepath, "w", encoding="utf-8") as fh:
         fh.write(markdown)
 
-    # Perbarui state: picks masuk antrean (queued) / shortlisted.
+    # Update state: picks enter the queue (queued) / shortlisted.
     new_status = "shortlisted" if no_queue else "queued"
     for pick in picks:
         record = state["slugs"].get(pick["slug"])
         if record is None:
             continue
-        # Re-audit picks: statusnya kembali jadi queued (akan diaudit
-        # ulang) — riwayat audit sebelumnya tetap tercatat di
-        # shortlists + audited_at lama tertimpa saat audit selesai.
+        # Re-audit picks: their status returned so queued (will being audited
+        # again) — previous audit history is still recorded in
+        # shortlists + old audited_at is overwritten when the audit is done.
         record["status"] = new_status
         record["last_shortlist"] = filename
         history = record.get("shortlists") or []
@@ -1020,12 +1037,12 @@ def build_category_shortlist(category, count, kind="plugin",
 
 def mark_audited(slug, kind="plugin", status="audited", severity=None,
                  hunt_dir="hunt"):
-    """Perbarui status slug di hunt state setelah audit selesai.
+    """Update status slug in hunt state after audit done.
 
-    Dipanggil (guarded, try/except) dari run_full_audit. Hanya
-    memperbarui record yang SUDAH ada di state — audit atas slug yang
-    bukan kandidat hunt tidak mengotori state. Mengembalikan True bila
-    record diperbarui.
+    Called (guarded, try/except) from run_full_audit. Only
+    update the record that ALREADY exists in state — audit above slug that
+    is not a hunt candidate does not pollute state. Return True if
+    record updated.
     """
     state = load_state(hunt_dir)
     record = state.get("slugs", {}).get(slug)
@@ -1040,20 +1057,20 @@ def mark_audited(slug, kind="plugin", status="audited", severity=None,
 
 
 # ---------------------------------------------------------------------------
-# Interaktif (prompt kategori + jumlah)
+# Interactive (prompt category + count)
 # ---------------------------------------------------------------------------
 
 def _prompt_category():
-    """Tanya kategori secara interaktif; kembalikan slug kategori."""
-    print("Pilih kategori (berdasarkan active installs):")
+    """Ask for the category interactively; return the category slug."""
+    print("Choose a category (based on active installs):")
     for i, key in enumerate(CATEGORY_ORDER, 1):
         band = CATEGORIES[key]
-        below = ("  ⚠ di bawah 100K — pilih secara sadar"
+        below = ("  ⚠ below 100K — choose deliberately"
                  if band["max"] is not None and band["max"] <= 100000
                  else "")
         print("  %d. %-9s %s%s" % (i, key, band["label"], below))
     while True:
-        answer = input("Kategori [1-4]: ").strip()
+        answer = input("Category [1-4]: ").strip()
         if answer in CATEGORY_ORDER:
             return answer
         try:
@@ -1062,16 +1079,16 @@ def _prompt_category():
                 return CATEGORY_ORDER[idx - 1]
         except ValueError:
             pass
-        print("Pilihan tidak dikenal — ketik 1-4 atau nama kategori.")
+        print("Choice not known — type 1-4 or name category.")
 
 
 def _prompt_count():
-    """Tanya jumlah target (TOTAL dalam shortlist); kembalikan int."""
-    print("Berapa target dalam shortlist ini? (TOTAL plugin/tema, "
-          "bukan jumlah list)")
-    print("  5 / 10 / 15 / 20 / Custom (angka bebas)")
+    """Ask count target (TOTAL in shortlist); return int."""
+    print("How many targets in this shortlist? (TOTAL plugin/themes, "
+          "not count list)")
+    print("  5 / 10 / 15 / 20 / Custom (free-form number)")
     while True:
-        answer = input("Jumlah [5]: ").strip()
+        answer = input("Count [5]: ").strip()
         if not answer:
             return 5
         try:
@@ -1080,7 +1097,7 @@ def _prompt_count():
                 return n
         except ValueError:
             pass
-        print("Masukkan angka >= 1 (mis. 5, 10, 15, 20, atau 7).")
+        print("Enter a number >= 1 (e.g. 5, 10, 15, 20, or 7).")
 
 
 # ---------------------------------------------------------------------------
@@ -1090,20 +1107,20 @@ def _prompt_count():
 def cmd_hunt(args):
     """Handler CLI `wp-audit hunt` (return exit code).
 
-    Mode baru (subsistem spec #7):
+    Mode new (subsystem spec #7):
       wp-audit hunt [--category low|medium|high|critical]
                     [--count N] [--kind plugin|theme] [--no-queue]
                     [--hunt-dir DIR]
-    Tanpa --category/--count dan stdin tty -> interaktif (tanya
-    kategori lalu jumlah). Tanpa tty -> wajib --category + --count.
+    Without --category/--count and stdin is a tty -> interactive (ask
+    category then count). Without a tty -> --category + --count are required.
     Mode legacy (seed-based):
       wp-audit hunt --seeds FILE | --slugs a,b,c [--out PATH]
     Subcommand:
-      wp-audit hunt status [kategori]   — tampilkan pool + status
+      wp-audit hunt status [category]   — show the pool + status
       wp-audit hunt mark <slug> <status> [--severity S]
     """
-    # Subcommand didahulukan (ditangani cli.py lewat rest[0], tapi
-    # dukung juga bila dipanggil langsung).
+    # Subcommand prioritized (handled cli.py via rest[0], but
+    # also supported if called directly).
     sub = getattr(args, "subcommand", None)
     if sub == "status":
         return _cmd_status(getattr(args, "category", None),
@@ -1121,7 +1138,7 @@ def cmd_hunt(args):
     kind = getattr(args, "kind", None) or "plugin"
     hunt_dir = getattr(args, "hunt_dir", None) or "hunt"
     no_queue = bool(getattr(args, "no_queue", False))
-    # Override fokus severity per-run (--severity medium+).
+    # Override focus severity per-run (--severity medium+).
     focus = None
     severity_flag = getattr(args, "severity", None)
     if severity_flag:
@@ -1135,47 +1152,47 @@ def cmd_hunt(args):
     import sys
     if category is None or count is None:
         if not sys.stdin.isatty():
-            print("hunt: butuh --category dan --count (mode non-interaktif).")
-            print("Contoh: wp-audit hunt --category high --count 5")
+            print("hunt: need --category and --count (mode non-interactive).")
+            print("Example: wp-audit hunt --category high --count 5")
             return 2
         if category is None:
             category = _prompt_category()
         if count is None:
             count = _prompt_count()
     if category not in CATEGORIES:
-        print("hunt: kategori tidak dikenal: %s (pilih: %s)"
+        print("hunt: category not known: %s (choose: %s)"
               % (category, ", ".join(CATEGORY_ORDER)))
         return 2
     if kind not in ("plugin", "theme"):
-        print("hunt: kind tidak dikenal: %s (plugin/theme)" % kind)
+        print("hunt: kind not known: %s (plugin/theme)" % kind)
         return 2
     try:
         count = int(count)
         if count < 1:
             raise ValueError
     except (TypeError, ValueError):
-        print("hunt: count harus angka >= 1.")
+        print("hunt: count must be a number >= 1.")
         return 2
 
-    print("hunt: kategori %s (%s), %d target, kind=%s ..."
+    print("hunt: category %s (%s), %d target, kind=%s ..."
           % (category, CATEGORIES[category]["label"], count, kind))
     try:
         result = build_category_shortlist(
             category, count, kind=kind, hunt_dir=hunt_dir,
             no_queue=no_queue, focus=focus)
     except Exception as exc:
-        print("hunt gagal: %s" % exc)
+        print("hunt failed: %s" % exc)
         return 1
-    print("Shortlist ditulis ke %s" % result["file"])
-    print("Target: %d / %d diminta (halaman populer dibaca: %d, "
-          "kandidat dievaluasi: %d)"
+    print("Shortlist written to %s" % result["file"])
+    print("Target: %d / %d requested (page popular read: %d, "
+          "candidate evaluated: %d)"
           % (result["count"], result["count_requested"],
              result["pages_scanned"], result["evaluated"]))
     for i, pick in enumerate(result["picks"], 1):
         r = pick["record"]
         flag = ""
         if r.get("below_100k"):
-            flag += " ⚠ DI BAWAH 100K"
+            flag += " ⚠ BELOW 100K"
         if pick["source"] != "primary":
             flag += " [%s]" % pick["source"].upper()
         print("%d. %s (`%s`) — %s installs, %s patched, %s, %s%s"
@@ -1187,24 +1204,24 @@ def cmd_hunt(args):
                  (r.get("classification") or "?").upper(),
                  r.get("version") or "?", flag))
     if result["flags"].get("used_fallback"):
-        print("Catatan: fallback pool dipakai (primary tidak cukup) — "
-              "lihat alasan tiap entri di file shortlist.")
+        print("Note: fallback pool used (primary not enough) — "
+              "see the reason for each entry in the shortlist file.")
     if result["flags"].get("exhausted"):
-        print("Catatan: has been audit all — sudah di audit semua "
-              "(shortlist ini RE-AUDIT).")
+        print("Note: %s (shortlist this RE-AUDIT)."
+              % _exhausted_text())
     if result["queue_command"]:
-        print("Queue untuk audit:")
+        print("Queue for audit:")
         print("  %s" % result["queue_command"])
     return 0
 
 
 def _cmd_status(category, hunt_dir):
-    """Tampilkan pool + status per kategori (atau satu kategori)."""
+    """Show the pool + status per category (or one category)."""
     state = load_state(hunt_dir)
     cats = [category] if category else CATEGORY_ORDER
     for cat in cats:
         if cat not in CATEGORIES:
-            print("kategori tidak dikenal: %s" % cat)
+            print("category not known: %s" % cat)
             return 2
         rows = [(s, r) for s, r in state.get("slugs", {}).items()
                 if r.get("category") == cat]
@@ -1218,8 +1235,8 @@ def _cmd_status(category, hunt_dir):
                       if r.get("status") in _AUDITED_STATUSES)
         queued = sum(1 for _, r in rows
                      if r.get("status") in ("queued", "shortlisted"))
-        print("%s (%s): %d tercatat | primary tersedia: %d | "
-              "fallback tersedia: %d | antrean: %d | sudah diaudit: %d"
+        print("%s (%s): %d recorded | primary available: %d | "
+              "fallback available: %d | queue: %d | already audited: %d"
               % (cat, CATEGORIES[cat]["label"], len(rows),
                  primary_avail, fallback_avail, queued, audited))
         for slug, r in sorted(rows, key=lambda sr: _rank_key(sr[1])):
@@ -1233,7 +1250,7 @@ def _cmd_status(category, hunt_dir):
 
 
 def _cmd_mark(args):
-    """Set status slug secara manual: hunt mark <slug> <status>."""
+    """Set a slug's status manually: hunt mark <slug> <status>."""
     slug = getattr(args, "slug", None)
     status = getattr(args, "status", None)
     severity = getattr(args, "severity", None)
@@ -1241,14 +1258,14 @@ def _cmd_mark(args):
     allowed = ("candidate", "shortlisted", "queued", "audited",
                "clean", "finding")
     if not slug or status not in allowed:
-        print("hunt mark: pakai `wp-audit hunt mark <slug> "
+        print("hunt mark: use `wp-audit hunt mark <slug> "
               "<candidate|shortlisted|queued|audited|clean|finding> "
               "[--severity low|medium|high|critical|zero-day]`")
         return 2
     state = load_state(hunt_dir)
     record = state.get("slugs", {}).get(slug)
     if record is None:
-        print("hunt mark: `%s` belum tercatat di hunt state." % slug)
+        print("hunt mark: `%s` not yet recorded in hunt state." % slug)
         return 1
     record["status"] = status
     if severity:
@@ -1262,11 +1279,11 @@ def _cmd_mark(args):
 
 
 # ---------------------------------------------------------------------------
-# Mode legacy (seed-based, spec #2) — dipertahankan
+# Mode legacy (seed-based, spec #2) — kept
 # ---------------------------------------------------------------------------
 
 def _render_shortlist(results, ranked, date_str):
-    """Render markdown shortlist gaya shortlist-6.md."""
+    """Render markdown shortlist style shortlist-6.md."""
     lines = [
         "# Patchstack Hunt — Shortlist (wp-audit hunt)",
         "",
@@ -1277,9 +1294,9 @@ def _render_shortlist(results, ranked, date_str):
         "Day), lab only, Unauthenticated / Subscriber / Customer roles "
         "only. Strict mode applies.",
         "",
-        "**Theme: SEPI (quiet).** Target dengan riwayat Patchstack "
-        "tipis (patched < 15), tanpa security-fix release dan tanpa "
-        "klaster disclosure dalam %d hari terakhir. Re-verify fresh at "
+        "**Theme: COLD (quiet).** Target with history Patchstack "
+        "thin (patched < 15), without security-fix release and without "
+        "disclosure cluster in the last %d days. Re-verify fresh at "
         "audit time — versions move fast." % QUIET_DAYS,
         "",
         "## Exclusions (audited, reported, or ruled out)",
@@ -1290,13 +1307,13 @@ def _render_shortlist(results, ranked, date_str):
         "",
     ]
     if not ranked:
-        lines.append("Tidak ada kandidat yang lolos filter SEPI dari "
-                     "seed yang diberikan — lihat tabel evaluasi di "
-                     "bawah untuk alasannya.")
+        lines.append("No candidates passed the COLD filter from "
+                     "the given seed — see the evaluation table in "
+                     "below for its reason.")
         lines.append("")
     else:
         lines.append("| # | Plugin | Installs | Latest version | "
-                     "Patchstack present/patched | VDP | Why it's sepi |")
+                     "Patchstack present/patched | VDP | Why it's COLD |")
         lines.append("|---|--------|----------|----------------|----------------"
                      "---------------|-----|---------------|")
         for i, item in enumerate(ranked, 1):
@@ -1309,9 +1326,9 @@ def _render_shortlist(results, ranked, date_str):
                             item["vdp"],
                             "; ".join(item["reasons"])))
         lines.append("")
-    lines.append("## Evaluasi tiap seed (termasuk yang gagal filter)")
+    lines.append("## Evaluation each seed (including that failed filter)")
     lines.append("")
-    lines.append("| Slug | Installs | Patched | VDP | Lolos? | Alasan |")
+    lines.append("| Slug | Installs | Patched | VDP | Passed? | Reason |")
     lines.append("|------|----------|---------|-----|--------|--------|")
     for item in results:
         lines.append("| `%s` | %s | %s | %s | %s | %s |"
@@ -1321,7 +1338,7 @@ def _render_shortlist(results, ranked, date_str):
                         item["patched"] if item["patched"] is not None
                         else "?",
                         item["vdp"],
-                        "YA" if item["passed"] else "TIDAK",
+                        "YES" if item["passed"] else "NO",
                         "; ".join(item["reasons"])))
     lines.append("")
     lines.append("## Rejected this round")
@@ -1333,28 +1350,28 @@ def _render_shortlist(results, ranked, date_str):
                             "; ".join(item["reasons"])))
     for item in results:
         for warning in item["warnings"]:
-            lines.append("- Peringatan %s: %s" % (item["slug"], warning))
+            lines.append("- Warning %s: %s" % (item["slug"], warning))
     lines.append("")
     lines.append("## Workflow reminder (one-plugin-per-run)")
     lines.append("")
     lines.append("Audit ONE plugin per run, full audit (static + dynamic "
                  "lab PoC, or manual PoC in Indonesian if blocked), "
-                 "report it, then STOP and wait for Arief's go-ahead "
+                 "report it, then STOP and wait for The user's go-ahead "
                  "before the next plugin.")
     lines.append("")
     return "\n".join(lines)
 
 
 def build_shortlist(seed_slugs, out_path, fetch_fn=None):
-    """Bangun shortlist dari seed slug; tulis markdown; kembalikan dict.
+    """Build a shortlist from a seed slug; write markdown; return the dict.
 
-    ``seed_slugs`` list slug (bila kosong, pakai DEFAULT_SEEDS).
+    ``seed_slugs`` list slug (if empty, use DEFAULT_SEEDS).
     ``fetch_fn(slug)`` -> {"meta":..., "patchstack":..., "cves":...};
-    default memakai wpaudit.fetch. ``out_path`` file markdown tujuan
-    (direktori dibuat bila perlu).
+    by default uses wpaudit.fetch. ``out_path`` destination markdown file
+    (directory created if needed).
 
-    Dict hasil: {"date", "seeds", "ranked": [...], "rejected": [...],
-    "out_path"} — ranked terurut patched naik, installs turun.
+    Dict result: {"date", "seeds", "ranked": [...], "rejected": [...],
+    "out_path"} — ranked ordered patched naik, installs drops.
     """
     seeds = list(seed_slugs) if seed_slugs else list(DEFAULT_SEEDS)
     fetch_fn = fetch_fn or _default_fetch
@@ -1365,13 +1382,13 @@ def build_shortlist(seed_slugs, out_path, fetch_fn=None):
             continue
         try:
             data = fetch_fn(slug)
-        except Exception as exc:  # fetch gagal total untuk seed ini
+        except Exception as exc:  # fetch failed total for seed this
             data = {"meta": {"slug": slug, "error": str(exc)},
                     "patchstack": {}, "cves": []}
         results.append(_evaluate_seed(slug, data))
 
     ranked = [r for r in results if r["passed"]]
-    # Ranking SEPI: patched paling sedikit dulu, lalu installs terbesar.
+    # COLD ranking: patched fewest first, then largest installs.
     ranked.sort(key=lambda r: (r["patched"] if r["patched"] is not None
                                else 999,
                                -(r["installs"] or 0)))
@@ -1388,7 +1405,7 @@ def build_shortlist(seed_slugs, out_path, fetch_fn=None):
 
 
 def _read_seeds_file(path):
-    """Baca seed dari file (satu slug per baris, '#' = komentar)."""
+    """Read seeds from a file (one slug per line, '#' = comment)."""
     slugs = []
     with open(path, "r", encoding="utf-8") as fh:
         for line in fh:
@@ -1399,7 +1416,7 @@ def _read_seeds_file(path):
 
 
 def _cmd_legacy(args):
-    """Jalur legacy: --seeds FILE atau --slugs a,b,c."""
+    """Path legacy: --seeds FILE or --slugs a,b,c."""
     seeds = list(DEFAULT_SEEDS)
     seeds_file = getattr(args, "seeds", None)
     slugs_arg = getattr(args, "slugs", None)
@@ -1407,15 +1424,15 @@ def _cmd_legacy(args):
         try:
             seeds = _read_seeds_file(seeds_file)
         except OSError as exc:
-            print("hunt: tidak bisa membaca %s: %s" % (seeds_file, exc))
+            print("hunt: cannot read %s: %s" % (seeds_file, exc))
             return 1
     elif slugs_arg:
         seeds = [s.strip() for s in slugs_arg.split(",") if s.strip()]
     out_path = getattr(args, "out", None) or "shortlist-wp-audit.md"
-    print("hunt: mengevaluasi %d seed (filter SEPI) ..." % len(seeds))
+    print("hunt: evaluating %d seeds (COLD filter) ..." % len(seeds))
     result = build_shortlist(seeds, out_path)
-    print("Shortlist ditulis ke %s" % out_path)
-    print("Lolos: %d / %d seed" % (len(result["ranked"]), len(seeds)))
+    print("Shortlist written to %s" % out_path)
+    print("Passed: %d / %d seed" % (len(result["ranked"]), len(seeds)))
     for i, item in enumerate(result["ranked"], 1):
         print("%d. %s (`%s`) — %s installs, %s patched, v%s"
               % (i, item["name"], item["slug"], item["installs"],
@@ -1426,16 +1443,16 @@ def _cmd_legacy(args):
 
 
 if __name__ == "__main__":
-    # Demo: 3 seed nyata (tanpa menulis file bila dipanggil langsung
-    # dari modul — tulis ke /tmp supaya tidak mengotori repo).
+    # Demo: 3 seed real (without writing file if called directly
+    # from module — write to /tmp so that not pollute repo).
     import sys
     _seeds = sys.argv[1:] or ["cookie-notice", "tablepress", "redirection"]
     _result = build_shortlist(_seeds, "/tmp/shortlist-demo.md")
-    print("Lolos: %d, ditolak: %d"
+    print("Passed: %d, rejected: %d"
           % (len(_result["ranked"]), len(_result["rejected"])))
     for _item in _result["ranked"]:
         print("  OK  %s (%s installs, %s patched)"
               % (_item["slug"], _item["installs"], _item["patched"]))
     for _item in _result["rejected"]:
-        print("  TIDAK %s: %s" % (_item["slug"],
+        print("  NO %s: %s" % (_item["slug"],
                                    "; ".join(_item["reasons"])))

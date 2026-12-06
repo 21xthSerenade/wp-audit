@@ -282,7 +282,7 @@ def cmd_audit_diff(args):
 #       try:
 #           from . import audit_diff as audit_diff_mod
 #       except ImportError:
-#           print("diff-audit: modul audit_diff belum tersedia.")
+#           print("diff-audit: audit_diff module not available.")
 #           return 2
 #       parser = audit_diff_mod.build_audit_diff_parser()
 #       return audit_diff_mod.cmd_audit_diff(parser.parse_args(rest))

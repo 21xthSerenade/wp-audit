@@ -1,7 +1,7 @@
-"""wp-audit — audit WordPress plugin/tema yang deterministik, tanpa AI.
+"""wp-audit — deterministic WordPress plugin/theme audit, no AI.
 
-Semua pengetahuan audit tertanam sebagai kode + file data lokal.
-Jalan di Termux (Python 3.14) maupun VM (Python 3.12), stdlib saja.
+All audit knowledge is embedded as code + local data files.
+Runs on Linux (Python 3.8+), stdlib only.
 """
 
 __version__ = "0.1.0"

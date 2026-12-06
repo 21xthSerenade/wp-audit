@@ -11,7 +11,7 @@ work, instead of the generic matrix order.
 
 Similarity is a plain Jaccard index over the sets {framework} +
 libs + patterns: shared elements / all elements. No weights, no
-magic — Arief can read the score and see exactly why two plugins
+magic — the user can read the score and see exactly why two plugins
 count as similar.
 
 Store: one JSON file, `hunt/dna.json`, keyed by slug. Every read and
@@ -365,12 +365,12 @@ def register_parser(subparsers):
     """
     parser = subparsers.add_parser(
         "dna", help="show a plugin DNA profile + prioritized tactics")
-    parser.add_argument("slug", help="slug plugin/tema wordpress.org")
+    parser.add_argument("slug", help="wordpress.org plugin/theme slug")
     parser.add_argument("--audit-dir", default=None,
-                        help="direktori audit (default: audit terbaru "
-                             "untuk slug itu)")
+                        help="audit directory (default: latest audit "
+                             "for that slug)")
     parser.add_argument("--audits-dir", default="audits",
-                        help="direktori riwayat audit")
+                        help="audit history directory")
     parser.add_argument("--store", default=None,
                         help="path file DNA store (default: hunt/dna.json)")
     parser.set_defaults(func=cmd_dna)

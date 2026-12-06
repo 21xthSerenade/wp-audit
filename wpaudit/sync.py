@@ -8,7 +8,7 @@ FULL DESIGN (to implement in v1.1):
 
 Goal
 ----
-Arief audits on his phone (proot Ubuntu) and coordinates on the VM.
+The user audits on a lab machine and coordinates on another machine.
 Both sides keep hunt state, audit indexes, credits and notes. Sync
 moves that state between devices without ever overwriting newer work
 with older work.
@@ -47,7 +47,7 @@ For each file in the tarball:
   it as "kept (local is newer)".
 - same mtime but different hash -> conflict: keep BOTH (local file
   stays, imported file lands as <name>.imported-<timestamp>) and
-  report it; Arief resolves it by hand. Never silently pick a winner.
+  report it; the user resolves it by hand. Never silently pick a winner.
 State JSON files (hunt/state.json, todo.json) merge per RECORD, not
 per file: a record is keyed by slug (+ candidate id); the newer
 record wins per key, and the merge result is written back.
@@ -104,7 +104,7 @@ def cmd_sync(args):
 #       try:
 #           from . import sync as sync_mod
 #       except ImportError:
-#           print("sync: modul sync belum tersedia.")
+#           print("sync: sync module not available yet.")
 #           return 2
 #       parser = sync_mod.build_sync_parser()
 #       return sync_mod.cmd_sync(parser.parse_args(rest))

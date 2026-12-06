@@ -8,7 +8,7 @@ FULL DESIGN (to implement in v1.1):
 
 Goal
 ----
-After an audit, tell Arief which skills to read next — not by
+After an audit, tell the user which skills to read next — not by
 guessing, but by comparing the vectors the audit TRIED against the
 vectors it MISSED (or never got to).
 
@@ -49,7 +49,7 @@ Why a stub in v1
 The mapping table (vector -> skills) and the "missed" definition need
 the probe-plan format to settle (probe-plan.json is written by the
 coordinator's audit flow). Shipping a guessed mapping now would give
-Arief wrong reading advice, so v1 ships the design and the honest
+the user wrong reading advice, so v1 ships the design and the honest
 "not implemented yet" message instead.
 """
 
@@ -81,7 +81,7 @@ def cmd_skillgap(args):
 #       try:
 #           from . import skillgap as skillgap_mod
 #       except ImportError:
-#           print("skillgap: modul skillgap belum tersedia.")
+#           print("skillgap: skillgap module not available yet.")
 #           return 2
 #       parser = skillgap_mod.build_skillgap_parser()
 #       return skillgap_mod.cmd_skillgap(parser.parse_args(rest))

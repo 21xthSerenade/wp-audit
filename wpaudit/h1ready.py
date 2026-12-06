@@ -366,7 +366,7 @@ def cmd_h1ready(args):
 #       try:
 #           from . import h1ready as h1ready_mod
 #       except ImportError:
-#           print("h1-ready: modul h1ready belum tersedia.")
+#           print("h1-ready: h1ready module not available.")
 #           return 2
 #       parser = h1ready_mod.build_h1ready_parser()
 #       return h1ready_mod.cmd_h1ready(parser.parse_args(rest))

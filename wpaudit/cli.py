@@ -1,43 +1,43 @@
-"""wp-audit — antarmuka baris perintah (CLI).
+"""wp-audit — command-line interface (CLI).
 
-Perintah:
-    wp-audit <slug>              audit plugin penuh (4 stage)
-    wp-audit theme <slug>        audit tema
-    wp-audit --static-only       tanpa fase dinamis (tanpa lab)
-    wp-audit --dry-run           tampilkan rencana audit tanpa eksekusi
-    wp-audit --quiet             log verbose ke file saja (untuk scripting)
-    wp-audit --recheck <slug>    cek ulang freshness + probe pasca version bump
-    wp-audit resume <slug>       lanjutkan audit yang terputus (checkpoint)
-    wp-audit list                riwayat audit (target, versi, verdict, tanggal)
-    wp-audit queue plan|run ...  antrean banyak target, satu per satu
-    wp-audit diff <slug> <old> <new>   patch-diff dua versi
-    wp-audit cvss [--vector V]   CVSS builder interaktif
-    wp-audit retest <report>     uji ulang probe audit lama di versi baru
-    wp-audit cve-retest <slug>   uji ulang fix CVE lama (kode + probe)
+Command:
+    wp-audit <slug>              full plugin audit (4 stages)
+    wp-audit theme <slug>        audit themes
+    wp-audit --static-only       without the dynamic phase (without a lab)
+    wp-audit --dry-run           show the audit plan without execution
+    wp-audit --quiet             log verbose to file only (for scripting)
+    wp-audit --recheck <slug>    re-check freshness + probes after a version bump
+    wp-audit resume <slug>       resume an interrupted audit (checkpoint)
+    wp-audit list                audit history (target, version, verdict, date)
+    wp-audit queue plan|run ...  queue of many targets, one by one
+    wp-audit diff <slug> <old> <new>   patch-diff of two versions
+    wp-audit cvss [--vector V]   interactive CVSS builder
+    wp-audit retest <report>     re-test old audit probes on a new version
+    wp-audit cve-retest <slug>   re-test an old CVE fix (code + probe)
     wp-audit lab up|status|snapshot|restore
-    wp-audit ledger [show <id>]  lihat temuan yang diparkir di ledger
-    wp-audit hunt                bangun shortlist SEPI otomatis
-    wp-audit stats               scoreboard audit (generic)
-    wp-audit disclose ...        draf email disclosure ke vendor (Zephyr path)
+    wp-audit ledger [show <id>]  see findings parked in the ledger
+    wp-audit hunt                build a COLD shortlist automatically
+    wp-audit stats               audit scoreboard (generic)
+    wp-audit disclose ...        vendor disclosure email draft (Zephyr path)
     wp-audit hackerone ...       mode HackerOne + trial-report tracker
-    wp-audit watch|updatedb      (v1.1 stubs — watchlist nyata, core stub)
-    wp-audit wpcore              cek versi WP lab vs terbaru
-    wp-audit stage3              jalankan Stage 3 (external tools, lab-only)
-    wp-audit notify              tes notifikasi Termux
+    wp-audit watch|updatedb      (v1.1 stubs — real watchlist, core stub)
+    wp-audit wpcore              check the lab WP version vs the latest
+    wp-audit stage3              run Stage 3 (external tools, lab-only)
+    wp-audit notify              test system notification
     wp-audit --version / --help
 
-Empat stage audit (spec update #3):
+Four-stage audit (spec update #3):
     Stage 1 — Static (code audit, patch-diff, attack-vector matrix,
               exploit hypothesis, probe planning)
-    Stage 2 — Dynamic (lab probes, single curl, satu per satu)
-    Stage 3 — External tools (wpscan/nuclei/ffuf/dll, lab-only; hasilnya
-              LEADS saja — bukan findings sampai dikonfirmasi probe Stage 2)
-    Stage 4 — Retest (hanya bila ada finding: probe finding diulang untuk
-              konfirmasi reproducibility, lalu verdict + draf final)
+    Stage 2 — Dynamic (lab probes, single curl, one by one)
+    Stage 3 — External tools (wpscan/nuclei/ffuf/etc., lab-only; the result
+              LEADS only — not findings until confirmed by a Stage 2 probe)
+    Stage 4 — Retest (only if a finding exists: finding probes repeated to
+              confirm reproducibility, then verdict + final draft)
 
-Modul tahap lain diimpor SECARA LAZY di dalam fungsi — supaya
-`wp-audit --version` dan `lab status` tetap jalan walau ada modul
-yang belum tersedia.
+Other stage modules are imported LAZILY inside functions — so that
+`wp-audit --version` and `lab status` still run even if a module
+does not yet exist.
 """
 
 import argparse
@@ -52,10 +52,10 @@ import urllib.parse
 from . import __version__, config
 from .utils import http_get, log_step
 
-# Direktori repo = induk dari paket wpaudit/ (tempat lab/lab-up.sh tinggal).
+# Repo directory = parent of the wpaudit/ package (where lab/lab-up.sh lives).
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Perintah token pertama yang dikenali _split_command (selain slug plugin).
+# Command token first that recognized _split_command (other than slug plugin).
 COMMANDS = ("lab", "theme", "diff", "cvss", "retest", "cve-retest",
             "ledger", "hunt", "stats", "disclose", "watch", "updatedb",
             "hackerone", "queue", "wpcore", "list", "resume", "notify",
@@ -68,22 +68,22 @@ COMMANDS = ("lab", "theme", "diff", "cvss", "retest", "cve-retest",
 
 
 # ---------------------------------------------------------------------------
-# Util kecil
+# Util small
 # ---------------------------------------------------------------------------
 
 def _ns(**kwargs):
-    """Bangun argparse.Namespace dari keyword args (untuk cmd_* modul)."""
+    """Build an argparse.Namespace from keyword args (for cmd_* modules)."""
     return argparse.Namespace(**kwargs)
 
 
 def _say(text, quiet=False):
-    """Print ke stdout kecuali quiet."""
+    """Print to stdout except when quiet."""
     if not quiet:
         print(text, flush=True)
 
 
 def _log(log_path, text, quiet=False):
-    """Log verbose (simple English) ke progress.log + stdout (kecuali quiet)."""
+    """Log verbose (simple English) to progress.log + stdout (except when quiet)."""
     log_step(log_path, text, quiet=quiet)
 
 
@@ -96,51 +96,51 @@ def _today():
 
 
 # ---------------------------------------------------------------------------
-# Validasi --lab-url
+# Validation --lab-url
 # ---------------------------------------------------------------------------
 
 def validate_lab_url(url, allow_remote=False):
-    """Pastikan URL lab menunjuk host lokal; tolak host lain.
+    """Make sure the lab URL points to a local host; reject other hosts.
 
-    Safety lock (spec update #5): host non-localhost ditolak secara
-    default. Bila memang lab remote milik sendiri, jalankan dengan
-    ``--allow-remote-lab`` DAN konfirmasi prompt interaktif — tanpa
-    keduanya, tool menolak. Bila dikonfirmasi, flag env
-    ``WP_AUDIT_ALLOW_REMOTE_LAB=1`` dipasang untuk proses ini saja,
-    supaya guard localhost di modul probes/lab ikut terbuka.
-    Mengembalikan URL yang sudah dinormalisasi (tanpa trailing slash).
-    Raise ValueError dengan pesan jelas bila ditolak/dibatalkan.
+    Safety lock (spec update #5): host non-localhost is rejected by default. If it really is your own remote lab, run with
+    ``--allow-remote-lab`` AND interactive confirmation prompt — without
+    both, the tool rejects. If confirmed, flag env
+    ``WP_AUDIT_ALLOW_REMOTE_LAB=1`` is set for this process only,
+    so that the localhost guard in the probes/lab modules opens too.
+    Return the already-normalized URL (without a trailing slash).
+    Raise ValueError with a clear message if rejected/cancelled.
     """
     parsed = urllib.parse.urlparse(url)
     host = (parsed.hostname or "").lower()
     if host not in config.LOCAL_HOSTS:
         if not allow_remote:
             raise ValueError(
-                "lab-url ditolak: host %r bukan localhost. "
-                "Audit dinamis hanya boleh ke lab lokal (%s). "
-                "Bila ini memang lab remote milikmu sendiri, jalankan "
-                "lagi dengan --allow-remote-lab dan konfirmasi promptnya. "
-                "Jangan pernah arahkan probe ke situs live."
+                "lab-url rejected: host %r not localhost. "
+                "Dynamic audits may only go to the local lab (%s). "
+                "If this is really your own remote lab, run "
+                "again with --allow-remote-lab and its confirmation prompt. "
+                "Never point probes at a live site."
                 % (host or url, ", ".join(sorted(config.LOCAL_HOSTS))))
-        print("PERINGATAN: lab-url %r bukan localhost." % url)
-        print("Probe dinamis akan dikirim ke host itu. Pastikan ini lab "
-              "milikmu sendiri, BUKAN situs live.")
+        print("WARNING: lab-url %r is not localhost." % url)
+        print("Dynamic probes will be sent to that host. Make sure this is your own lab, "
+              "NOT a live site.")
         try:
-            answer = input("Ketik YA untuk lanjut: ").strip().lower()
+            from . import i18n as _i18n
+            answer = input(_i18n.t("confirm_yes_prompt")).strip().lower()
         except (EOFError, KeyboardInterrupt):
             answer = ""
-        if answer not in ("ya", "yes", "y"):
+        if answer not in ("yes", "y"):
             raise ValueError(
-                "Dibatalkan: lab remote tidak dikonfirmasi.")
+                "Cancelled: remote lab not confirmed.")
         os.environ["WP_AUDIT_ALLOW_REMOTE_LAB"] = "1"
     if parsed.scheme not in ("http", "https"):
-        raise ValueError("lab-url ditolak: skema %r tidak didukung "
-                         "(pakai http://...)" % parsed.scheme)
+        raise ValueError("lab-url rejected: scheme %r not supported "
+                         "(use http://...)" % parsed.scheme)
     return url.rstrip("/")
 
 
 # ---------------------------------------------------------------------------
-# Perintah lab
+# Command lab
 # ---------------------------------------------------------------------------
 
 def _lab_script_path():
@@ -148,19 +148,19 @@ def _lab_script_path():
 
 
 def lab_up(lab_url):
-    """Hidupkan lab lewat lab/lab-up.sh (idempotent, print OK! bila jalan)."""
+    """Start lab via lab/lab-up.sh (idempotent, print OK! if running)."""
     script = _lab_script_path()
     if not os.path.isfile(script):
-        print("lab up: script %s belum ada (modul lab belum ditulis) — "
-              "lab tidak bisa dihidupkan dari sini." % script)
+        print("lab up: script %s does not exist yet (the lab module is not yet written) — "
+              "the lab cannot be started from here." % script)
         return 1
-    print("Menjalankan %s ..." % script)
+    print("Running %s ..." % script)
     try:
         proc = subprocess.run(
             ["bash", script], capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
-        print("lab up: timeout — script lab-up.sh tidak selesai dalam "
-              "5 menit.")
+        print("lab up: timeout — the lab-up.sh script did not finish within "
+              "5 minutes.")
         return 1
     print(proc.stdout, end="")
     if proc.stderr:
@@ -169,18 +169,18 @@ def lab_up(lab_url):
 
 
 def lab_status(lab_url):
-    """Cek status lab tanpa menyalakan apa pun; cetak hasilnya."""
+    """Check the lab status without starting anything; print the result."""
     try:
         from . import lab as lab_mod
         status = lab_mod.lab_status(lab_url)
         print("Status lab %s:" % lab_url)
         for key in ("mariadb", "php", "wordpress", "http"):
-            print("  %-10s: %s" % (key, status.get(key, "tidak diketahui")))
+            print("  %-10s: %s" % (key, status.get(key, "unknown")))
         return 0 if status.get("wordpress") else 1
     except ImportError:
         pass
     except Exception as exc:
-        print("lab status: modul lab gagal memeriksa: %s" % exc)
+        print("lab status: the lab module failed to check: %s" % exc)
         return 1
     script = _lab_script_path()
     if os.path.isfile(script):
@@ -193,22 +193,22 @@ def lab_status(lab_url):
                 print(proc.stderr, end="", file=sys.stderr)
             return proc.returncode
         except Exception as exc:
-            print("lab status: script gagal: %s" % exc)
+            print("lab status: script failed: %s" % exc)
             return 1
-    print("lab status: modul lab & script lab-up.sh belum tersedia — "
-          "probe HTTP minimal ke %s" % lab_url)
+    print("lab status: module lab & script lab-up.sh not yet available — "
+          "minimal HTTP probe to %s" % lab_url)
     status, _body = http_get(lab_url, timeout=5)
     if status == 0:
-        print("  http      : tidak terjangkau (lab VM tidak jalan)")
-        print("  mariadb   : tidak diketahui")
-        print("  php       : tidak diketahui")
-        print("  wordpress : tidak jalan")
+        print("  http      : unreachable (lab VM not running)")
+        print("  mariadb   : unknown")
+        print("  php       : unknown")
+        print("  wordpress : not running")
         return 1
     print("  http      : %s" % status)
-    print("  mariadb   : tidak diketahui (modul lab belum tersedia)")
-    print("  php       : tidak diketahui (modul lab belum tersedia)")
-    print("  wordpress : %s" % ("kemungkinan jalan" if status == 200
-                                else "tidak diketahui"))
+    print("  mariadb   : unknown (module lab not yet available)")
+    print("  php       : unknown (module lab not yet available)")
+    print("  wordpress : %s" % ("likely running" if status == 200
+                                else "unknown"))
     return 0 if status == 200 else 1
 
 
@@ -231,13 +231,13 @@ def _read_json(path):
 
 
 def dedupe_findings(findings):
-    """Gabung temuan sejenis dalam satu run menjadi SATU finding.
+    """Merge findings of the same kind in one run into ONE finding.
 
-    Kunci dedup: (kind, file). Bila dua temuan punya kind + file yang
-    sama (mis. missing-cap-check di handler yang sama lewat dua vector),
-    gabungkan: snippet digabung (maks 3, unik), vector dicatat semua,
-    merged_from mencatat id yang digabung. Bila hanya satu temuan per
-    kunci, kembalikan apa adanya.
+    Dedup key: (kind, file). If two findings have the same kind + file that
+    same (e.g. missing-cap-check in the same handler via two vectors),
+    merge: snippets merged (max 3, unique), all vectors recorded,
+    merged_from records the merged id. If only one finding per
+    key, return it as-is.
     """
     grouped = {}
     order = []
@@ -271,11 +271,11 @@ def dedupe_findings(findings):
 
 
 def _collect_tool_versions():
-    """Kumpulkan versi tool yang dipakai (reproducibility).
+    """Collect the versions of the tools used (reproducibility).
 
-    Python + curl selalu dicatat; tool eksternal (wpscan, nuclei, ffuf,
-    ...) dicatat bila modul tools.py tersedia. Tidak pernah gagal —
-    bila tidak bisa dibaca, isi "unknown".
+    Python + curl always recorded; tool external (wpscan, nuclei, ffuf,
+    ...) recorded if the tools.py module is available. Never fails —
+    if it cannot be read, fill in "unknown".
     """
     versions = {"python": sys.version.split()[0]}
     try:
@@ -293,11 +293,11 @@ def _collect_tool_versions():
 
 
 def _extract_log_excerpt(log_path, keywords, max_lines=12):
-    """Kutip baris progress.log yang menyebut salah satu keyword.
+    """Quote progress.log lines that mention either keyword.
 
-    Dipakai untuk mengisi finding["log_excerpt"] supaya folder level
-    self-contained (spec update #3): tiap finding membawa bukti log
-    yang relevan dengan dirinya.
+    Used to fill finding["log_excerpt"] so that the folder level
+    self-contained (spec update #3): each finding carries log evidence
+    that is relevant to it.
     """
     try:
         with open(log_path, "r", encoding="utf-8",
@@ -315,7 +315,7 @@ def _extract_log_excerpt(log_path, keywords, max_lines=12):
 # ---------------------------------------------------------------------------
 
 def list_audits(audits_dir="audits"):
-    """Tampilkan riwayat audit (target, versi, verdict, tanggal)."""
+    """Show the audit history (target, version, verdict, date)."""
     rows = []
     try:
         names = sorted(os.listdir(audits_dir))
@@ -325,13 +325,13 @@ def list_audits(audits_dir="audits"):
         path = os.path.join(audits_dir, name)
         if not os.path.isdir(path):
             continue
-        # Folder results-<slug>/ bukan direktori audit (wadah finding).
+        # The results-<slug>/ folder is not the audit directory (finding container).
         if name.startswith("results-"):
             continue
         audit = _read_json(os.path.join(path, "audit.json")) or {}
         verdict = _read_json(os.path.join(path, "verdict.json")) or {}
-        # audit.json bersarang: plugin{slug,version}, verdict{decision},
-        # generated_at (ISO). Fallback ke bentuk datar lama bila ada.
+        # audit.json nested: plugin{slug,version}, verdict{decision},
+        # generated_at (ISO). Fallback to shape flat old if present.
         plugin = audit.get("plugin") or {}
         if isinstance(plugin, dict):
             slug = plugin.get("slug") or name
@@ -349,10 +349,10 @@ def list_audits(audits_dir="audits"):
                 or audit.get("audit_date") or audit.get("date") or "?")
         rows.append((slug, version, str(decision), str(date)))
     if not rows:
-        print("Belum ada audit di %s." % audits_dir)
-        print("Jalankan: wp-audit <slug-plugin>")
+        print("No audit in %s yet." % audits_dir)
+        print("Run: wp-audit <slug-plugin>")
         return 0
-    print("%-28s %-12s %-20s %s" % ("Target", "Versi", "Verdict", "Tanggal"))
+    print("%-28s %-12s %-20s %s" % ("Target", "Version", "Verdict", "Date"))
     print("-" * 76)
     for slug, version, decision, date in rows:
         print("%-28s %-12s %-20s %s" % (slug, version, decision, date))
@@ -366,13 +366,13 @@ def list_audits(audits_dir="audits"):
 # ---------------------------------------------------------------------------
 
 def recheck(slug, opts):
-    """Cek ulang freshness + probe pasca version bump.
+    """Re-check freshness + probes after a version bump.
 
-    - Ambil metadata terbaru; bandingkan versi dengan audit terakhir.
-    - Versi SAMA: jalankan ulang probe audit lama (retest) + cek duplikat
-      + update verdict/report di direktori yang sama.
-    - Versi NAIK: jalankan audit penuh ke direktori baru, catat bump.
-    Kembalikan exit code.
+    - Take the latest metadata; compare the version with the last audit.
+    - SAME version: re-run the old audit probes (retest) + check for duplicates
+      + update the verdict/report in the same directory.
+    - Version BUMPED: run the full audit to the new directory, record the bump.
+    Return exit code.
     """
     from . import checkpoint as checkpoint_mod
     from . import fetch as fetch_mod
@@ -381,36 +381,36 @@ def recheck(slug, opts):
     audits_dir = getattr(opts, "audits_dir", None) or "audits"
     audit_dir = checkpoint_mod.find_audit_dir(audits_dir, slug)
     if not audit_dir:
-        _say("recheck: belum ada audit untuk %s — jalankan audit penuh "
-             "dulu: wp-audit %s" % (slug, slug), quiet)
+        _say("recheck: no audit yet for %s — run the full audit "
+             "first: wp-audit %s" % (slug, slug), quiet)
         return 2
     old_fetch = _read_json(os.path.join(audit_dir, "fetch.json")) or {}
     old_meta = old_fetch.get("meta") or {}
     old_version = old_meta.get("version") or "?"
-    _say("recheck %s: versi audit terakhir %s" % (slug, old_version),
+    _say("recheck %s: version audit last %s" % (slug, old_version),
          quiet)
     meta = fetch_mod.fetch_plugin(slug)
     if meta.get("error"):
-        _say("recheck gagal: metadata tidak bisa diambil: %s"
+        _say("recheck failed: metadata cannot be retrieved: %s"
              % meta["error"], quiet)
         return 1
     new_version = meta.get("version") or "?"
     if new_version != old_version:
-        _say("Version bump: %s -> %s. Menjalankan audit penuh ke "
-             "direktori baru." % (old_version, new_version), quiet)
+        _say("Version bump: %s -> %s. Run audit full to "
+             "directory new." % (old_version, new_version), quiet)
         return run_full_audit(slug, "plugin", opts)
-    _say("Versi sama (%s). Menjalankan ulang probe audit lama..."
+    _say("Same version (%s). Re-running the old audit probes..."
          % new_version, quiet)
     try:
         from . import retest as retest_mod
         result = retest_mod.retest(slug, audit_dir, lab_url, audit_dir)
-        _say("recheck selesai: %s" % result.get("summary", result), quiet)
+        _say("recheck done: %s" % result.get("summary", result), quiet)
         return 0
     except ImportError:
-        _say("recheck: modul retest belum tersedia.", quiet)
+        _say("recheck: module retest not yet available.", quiet)
         return 1
     except Exception as exc:
-        _say("recheck gagal: %s" % exc, quiet)
+        _say("recheck failed: %s" % exc, quiet)
         return 1
 
 # ---------------------------------------------------------------------------
@@ -422,7 +422,7 @@ _DECISION_RANK = {"SUBMIT-CANDIDATE": 4, "DISCLOSE-TO-VENDOR": 3,
 
 
 def _overall_decision(decisions):
-    """Keputusan keseluruhan: yang terkuat dari keputusan per finding."""
+    """Decision overall: that strongest from decision per finding."""
     best = None
     best_rank = 0
     for decision in decisions or []:
@@ -434,8 +434,8 @@ def _overall_decision(decisions):
 
 
 def _unique_out_dir(base):
-    """Bila direktori audit sudah ada (audit selesai sebelumnya),
-    tambahkan suffix -2, -3, ... supaya audit baru tidak menimpa lama."""
+    """If the audit directory is already present (audit done previously),
+    add suffix -2, -3, ... so that audit new not overwrite old."""
     if not os.path.exists(base):
         return base
     n = 2
@@ -445,11 +445,11 @@ def _unique_out_dir(base):
 
 
 def _lab_admin_login(lab_url, cookie_dir):
-    """Login admin lab, kembalikan path jar cookie atau None.
+    """Login admin lab, return path jar cookie or None.
 
-    Urutan: env WP_AUDIT_LAB_ADMIN_USER/PASS (default admin/labadmin123 —
-    password dummy lab HP yang sudah dikenal), lalu akun dummy
-    ``labadmin`` dari config.DUMMY_USERS. Semua ini LAB-ONLY.
+    Order: env WP_AUDIT_LAB_ADMIN_USER/PASS (default admin/labadmin123 —
+    dummy password for the low-memory lab that already known), then account dummy
+    ``labadmin`` from config.DUMMY_USERS. All of this is LAB-ONLY.
     """
     from . import lab as lab_mod
     candidates = []
@@ -470,7 +470,7 @@ def _lab_admin_login(lab_url, cookie_dir):
 
 def _save_checkpoint(out_dir, slug, kind, version, completed, stage,
                      extra=None):
-    """Tulis checkpoint setelah satu stage selesai (resume/checkpoint)."""
+    """Write a checkpoint after one stage is done (resume/checkpoint)."""
     from . import checkpoint as checkpoint_mod
     state = {"slug": slug, "kind": kind, "version": version,
              "out_dir": os.path.abspath(out_dir),
@@ -487,7 +487,7 @@ def _save_checkpoint(out_dir, slug, kind, version, completed, stage,
 
 
 def _append_stage_summary(report_path, stages, tool_versions):
-    """Tambahkan ringkasan per-stage + versi tool ke akhir report.md."""
+    """Add per-stage summary + tool versions to the end of report.md."""
     lines = ["", "## Stage summary", "",
              "| Stage | Seconds | Counts |",
              "|-------|---------|--------|"]
@@ -504,8 +504,8 @@ def _append_stage_summary(report_path, stages, tool_versions):
     for name in sorted(tool_versions):
         lines.append("- %s: %s" % (name, tool_versions[name]))
     lines.append("")
-    lines.append("_No results folder = clean: bila tidak ada folder "
-                 "`results-<slug>/`, audit ini menemukan 0 finding._")
+    lines.append("_No results folder = clean: if there is none folder "
+                 "`results-<slug>/`, audit this find 0 finding._")
     lines.append("")
     try:
         with open(report_path, "a", encoding="utf-8") as fh:
@@ -516,9 +516,9 @@ def _append_stage_summary(report_path, stages, tool_versions):
 
 def _timebox_hit(deadline, out_dir, slug, kind, version, completed,
                  stage):
-    """True bila --max-time habis: simpan checkpoint + beri tahu user.
+    """True if --max-time expires: save the checkpoint + tell the user.
 
-    Pemanggil harus `return 2` bila ini True (berhenti bersih,
+    The caller must `return 2` if this is True (clean stop,
     resumable via `wp-audit resume <slug>`).
     """
     if deadline is None or time.time() < deadline:
@@ -534,9 +534,9 @@ def _timebox_hit(deadline, out_dir, slug, kind, version, completed,
 
 
 def _parse_max_time_fallback(spec):
-    """Parse --max-time tanpa modul timebox ("30m"/"2h"/"90s"/"120").
+    """Parse --max-time without module timebox ("30m"/"2h"/"90s"/"120").
 
-    Mengembalikan detik (int); ValueError bila format tidak dikenal.
+    Return second (int); ValueError if unknown format.
     """
     text = str(spec or "").strip().lower()
     if not text:
@@ -549,18 +549,18 @@ def _parse_max_time_fallback(spec):
     try:
         value = int(number)
     except ValueError:
-        raise ValueError("format tidak dikenal: %r (contoh: 30m, 2h, 90s)"
+        raise ValueError("unknown format: %r (example: 30m, 2h, 90s)"
                          % spec)
     if value <= 0:
-        raise ValueError("--max-time harus > 0")
+        raise ValueError("--max-time must > 0")
     return value * mult[unit]
 
 
 def _load_cached_audit(audits_dir, slug):
-    """Muat fetch/static/matrix terakhir untuk slug (bila ada).
+    """Load the latest fetch/static/matrix for the slug (if present).
 
-    Dipakai mode --offline dan --dry-run (tanpa jaringan). Kembalikan
-    dict {fetch, static, matrix, dir} atau None bila tidak ada cache.
+    Used in --offline and --dry-run mode (without network). Return
+    dict {fetch, static, matrix, dir} or None if there is none cache.
     """
     try:
         from . import checkpoint as checkpoint_mod
@@ -580,13 +580,13 @@ def _load_cached_audit(audits_dir, slug):
 
 def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
                   max_time_seconds, quiet=False, tactics_budget=None):
-    """Rencana audit TANPA eksekusi apa pun (spec #10 dry-run).
+    """Audit plan WITHOUT execution whatever (spec #10 dry-run).
 
-    Tidak ada fetch jaringan, tidak ada download zip, tidak ada lab.
-    Data diambil dari cache audit terakhir bila ada; bila tidak ada,
-    pakai rencana generik (tipe "other", semua vector prioritas).
-    Mencetak hitungan PASTI: X tactics, Y probes, Z exploits.
-    Mengembalikan exit code 0.
+    No network fetch, no zip download, no lab.
+    Data taken from the last audit cache if present; if there is none,
+    use plan generic (type "other", all vector priority).
+    Print the EXACT counts: X tactics, Y probes, Z exploits.
+    Return exit code 0.
     """
     from . import i18n as _i18n
     cached = _load_cached_audit(audits_dir, slug)
@@ -617,7 +617,7 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
             plugin_type, static_findings, matrix, focus=focus)
     except Exception:
         plan = []
-    # CVE-to-probe (spec #9): probe turunan CVE dari cache.
+    # CVE-to-probe (spec #9): probe derived CVE from cache.
     cve_probes = []
     try:
         from . import cve_probe as _cve_probe_mod
@@ -625,8 +625,8 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
             {"meta": meta, "cves": cves}) or []
     except Exception:
         cve_probes = []
-    # Hitungan massive generation (spec #10) — murni kombinatorik,
-    # tanpa eksekusi.
+    # Counts massive generation (spec #10) — pure combinatorial,
+    # without execution.
     counts = {"tactics": 0, "probes": len(plan) + len(cve_probes),
               "exploits": 0}
     try:
@@ -680,12 +680,12 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
 
 
 def run_full_audit(slug, kind, opts, resume_from=None):
-    """Jalankan audit penuh 4 stage untuk satu plugin/tema.
+    """Run audit full 4 stage for one plugin/themes.
 
-    Urutan: fetch (Stage 0) -> static (Stage 1) -> dynamic (Stage 2)
-    -> external tools (Stage 3) -> retest (Stage 4, hanya bila ada
+    Order: fetch (Stage 0) -> static (Stage 1) -> dynamic (Stage 2)
+    -> external tools (Stage 3) -> retest (Stage 4, only if present
     finding CONFIRMED) -> verdict + report + results folders.
-    Kembalikan exit code (0 = selesai, 1 = gagal fetch, 2 = dibatalkan).
+    Return exit code (0 = done, 1 = failed fetch, 2 = cancelled).
     """
     import shutil
     import time
@@ -696,10 +696,10 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     static_only = bool(getattr(opts, "static_only", False))
     keep_zip = bool(getattr(opts, "keep_zip", False))
     allow_remote = bool(getattr(opts, "allow_remote_lab", False))
-    # Bahasa verbose + fokus severity (spec #9): flag CLI menang atas
-    # config; tanpa flag, pakai config (default: language en, fokus
-    # semua severity ON). Kunci config `language` (baru); `lang` lama
-    # tetap dibaca sebagai alias oleh settings.load_language().
+    # Verbose language + severity focus (spec #9): flag CLI takes precedence over
+    # config; without flag, use config (default: language en, focus
+    # all severity ON). Key config `language` (new); `lang` old
+    # still read as alias by settings.load_language().
     try:
         from . import i18n as _i18n
         from . import settings as _settings_mod
@@ -717,9 +717,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                  if _sev_flag else _settings_mod.load_focus())
     except Exception:
         focus = None
-    # Rate limit (spec #9): toggle `no_rate_limit` dari settings
-    # (default True = tanpa throttling, lab localhost). Dengan
-    # --allow-remote-lab toggle DIPAKSA OFF (rate limit menyala).
+    # Rate limit (spec #9): toggle `no_rate_limit` from settings
+    # (default True = without throttling, local lab). With
+    # --allow-remote-lab toggle FORCED OFF (rate limit on).
     try:
         from . import settings as _settings_mod
         no_rate_limit = _settings_mod.load_no_rate_limit()
@@ -733,8 +733,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             _say(_i18n.t("rate_limit_forced"), quiet)
         except Exception:
             pass
-    # Tactic budget (spec #11): --tactics menang atas settings
-    # (default 50000, range 1..99999, streaming — bukan cap 10 ribu).
+    # Tactic budget (spec #11): --tactics takes precedence over settings
+    # (default 50000, range 1..99999, streaming — not cap 10 thousand).
     try:
         from . import settings as _settings_mod
         _tactics_raw = getattr(opts, "tactics", None)
@@ -747,8 +747,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         tactics_budget = 50000
     # Destructive-probe guard (spec #11 P2): read-only default.
     allow_destructive = bool(getattr(opts, "allow_destructive", False))
-    # Time-boxing (spec #10): --max-time membatasi durasi audit;
-    # bila habis, audit checkpoint + berhenti bersih (resumable).
+    # Time-boxing (spec #10): --max-time limit duration audit;
+    # if it expires, audit checkpoint + clean stop (resumable).
     max_time_seconds = None
     _max_time_raw = getattr(opts, "max_time", None)
     if _max_time_raw:
@@ -780,17 +780,17 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 completed = set(cp.get("completed_stages") or [])
                 out_dir = cp.get("out_dir") or latest
                 kind = cp.get("kind") or kind
-                _say("Auto-resume: melanjutkan audit %s yang terputus di "
+                _say("Auto-resume: continue the audit %s interrupted in "
                      "stage %s." % (slug, cp.get("stage")), quiet)
-    # ---- --dry-run (spec #10): rencana SAJA, tanpa eksekusi apa pun.
-    # Tidak ada fetch jaringan, tidak ada download zip, tidak ada lab.
-    # (Dulu dry-run jalan setelah Stage 1 — itu men-download zip;
-    # sekarang dry-run benar-benar execution-free.)
+    # ---- --dry-run (spec #10): plan ONLY, without execution whatever.
+    # No network fetch, no zip download, no lab.
+    # (First dry-run running after Stage 1 — that downloaded the zip;
+    # now dry-run is actually execution-free.)
     if dry_run:
         return _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
                              max_time_seconds, quiet=quiet,
                              tactics_budget=tactics_budget)
-    # Event log (spec #9 P1): audit dimulai (dry-run bukan audit).
+    # Event log (spec #9 P1): audit started (dry-run not audit).
     try:
         from . import events as _events_mod
         _events_mod.log_event("audit_started", slug=slug, kind=kind,
@@ -808,7 +808,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         cves = fetch_data.get("cves") or []
         warnings = fetch_data.get("warnings") or []
     elif getattr(opts, "offline", False):
-        # Mode --offline (spec #9): hanya data cache, tanpa jaringan.
+        # Mode --offline (spec #9): only data cache, without network.
         try:
             from . import i18n as _i18n
             _say(_i18n.t("offline_mode", lang=lang), quiet)
@@ -833,7 +833,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         meta = (fetch_mod.fetch_plugin(slug) if kind == "plugin"
                 else fetch_mod.fetch_theme(slug))
         if meta.get("error"):
-            _say("Fetch gagal: %s" % meta["error"], quiet)
+            _say("Fetch failed: %s" % meta["error"], quiet)
             return 1
         ps = fetch_mod.fetch_patchstack(slug, kind=kind)
         cves = fetch_mod.fetch_cve_history(
@@ -842,11 +842,11 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         fetch_data = {"meta": meta, "patchstack": ps, "cves": cves,
                       "warnings": warnings, "date": _today()}
     version = meta.get("version") or "?"
-    # Pemetaan field untuk report/audit.json: fetch_plugin mengembalikan
-    # versi terbaru apa adanya (is_latest None) — karena kita selalu
-    # meminta info tanpa versi tertentu, versi yang kembali ADALAH yang
-    # terbaru. Scraper Patchstack memakai kunci "vdp_status", sementara
-    # report memakai "vdp" — samakan di sini supaya tampil benar.
+    # Field mapping for report/audit.json: fetch_plugin returns
+    # the latest version as-is (is_latest None) — because we always
+    # request info without a specific version, the version returned IS the
+    # latest. The Patchstack scraper uses the "vdp_status" key, while
+    # the report uses "vdp" — normalize here so it displays correctly.
     if not meta.get("error") and meta.get("is_latest") is None:
         meta["is_latest"] = True
     if isinstance(ps, dict) and "vdp" not in ps:
@@ -902,9 +902,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                      and not c.get("error")]
         static_data = static_mod.run_static(out_dir, slug, zip_url,
                                             cve_list=cve_clean)
-        # Guard DB (spec #9 P1): lewati temuan statis yang sudah
-        # ditandai false-positive / guard di audit sebelumnya — re-audit
-        # tidak mengulang hipotesis mati.
+        # Guard DB (spec #9 P1): skip static findings that already
+        # marked false-positive / guard in audit previously — re-audit
+        # not repeat hypothesis dead.
         try:
             from . import guarddb as _guard_mod
             _kept, _skipped = _guard_mod.apply_guards(
@@ -921,8 +921,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                      quiet)
         except Exception:
             pass
-        # Hotspot map (spec #11 P0): rangking file/fungsi berisiko dari
-        # code smells SEBELUM probing — zona terpanas diprobe duluan.
+        # Hotspot map (spec #11 P0): ranking risky files/functions from
+        # code smells BEFORE probing — the hottest zone is probed first.
         try:
             from . import hotspots as _hot_mod
             _hotspots = _hot_mod.rank_hotspots(static_data)
@@ -972,8 +972,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         plan = probes_mod.build_plan(
             plugin_type, static_data.get("findings") or [], matrix_data,
             focus=focus)
-        # CVE-to-probe (spec #9 P0): probe turunan CVE historis — tiap
-        # CVE dipetakan ke template probe dari CWE + komponennya.
+        # CVE-to-probe (spec #9 P0): probe derived CVE historical — each
+        # CVE mapped to template probe from CWE + its components.
         try:
             from . import cve_probe as _cve_probe_mod
             _cve_probes = _cve_probe_mod.cve_probes_for_audit(fetch_data) \
@@ -994,9 +994,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             pass
         _write_json(os.path.join(out_dir, "probe-plan.json"),
                     {"plugin_type": plugin_type, "plan": plan})
-        # Destructive-probe guard (spec #11 P2): probe read-only secara
-        # default; delete/overwrite hanya dengan --allow-destructive
-        # (lab-only — lab_url sudah pasti localhost di sini).
+        # Destructive-probe guard (spec #11 P2): probes are read-only by default; delete/overwrite only with --allow-destructive
+        # (lab-only — lab_url is already certainly localhost here).
         try:
             from . import destructive as _destr_mod
             plan, _blocked = _destr_mod.check_destructive(
@@ -1025,17 +1024,17 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                               "findings": len(static_findings),
                               "probes_planned": len(plan)}})
     _save_checkpoint(out_dir, slug, kind, version, completed, "static")
-    # Time-box (spec #10): berhenti bersih bila --max-time habis.
+    # Time-box (spec #10): clean stop if --max-time expires.
     if _timebox_hit(_deadline, out_dir, slug, kind, version, completed,
                     "static"):
         return 2
 
-    # (dry-run lama di sini sudah dipindah ke awal run_full_audit —
-    # _dry_run_plan() — supaya dry-run benar-benar execution-free.)
+    # (dry-run old here already moved to start run_full_audit —
+    # _dry_run_plan() — so that dry-run actually execution-free.)
 
-    # Resource guard (spec #10): sebelum fase dinamis masif, cek
-    # RAM/disk — HP Arief ~3.5 GB RAM. Bila rendah: pause + checkpoint,
-    # lanjut nanti via `wp-audit resume <slug>`.
+    # Resource guard (spec #10): before the massive dynamic phase, check
+    # RAM/disk — the low-memory machine ~3.5 GB RAM. If low: pause + checkpoint,
+    # continue later via `wp-audit resume <slug>`.
     try:
         from . import resources as _res_mod
         _ok, _res_report = _res_mod.check_resources(path=out_dir)
@@ -1052,7 +1051,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     except Exception:
         pass
 
-    # ---- Stage 2: dynamic (lab probes, single curl, satu per satu) ----
+    # ---- Stage 2: dynamic (lab probes, single curl, one by one) ----
     from . import lab as lab_mod
     t0 = time.time()
     dynamic_data = {"lab_url": lab_url,
@@ -1062,7 +1061,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     cookies = {}
     context = {}
     if static_only:
-        dynamic_data["reason"] = "--static-only: fase dinamis dilewati."
+        dynamic_data["reason"] = "--static-only: dynamic phase skipped."
         _log(log_path, "Stage 2 skipped: --static-only.", quiet)
     elif "dynamic" in completed:
         dynamic_data = _read_json(
@@ -1076,8 +1075,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         lab_info = lab_mod.lab_status(lab_url)
         if not lab_info.get("wordpress"):
             dynamic_data["reason"] = (
-                "lab tidak jalan (WordPress tidak merespons di %s) — "
-                "jalankan `wp-audit lab up`, lalu `wp-audit resume %s`."
+                "lab not running (WordPress not responding in %s) — "
+                "run `wp-audit lab up`, then `wp-audit resume %s`."
                 % (lab_url, slug))
             _log(log_path, "Stage 2 skipped: lab down.", quiet)
         else:
@@ -1085,8 +1084,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             admin_jar = _lab_admin_login(lab_url, cookie_dir)
             if admin_jar is None:
                 dynamic_data["reason"] = (
-                    "login admin lab gagal — cek WP_AUDIT_LAB_ADMIN_USER / "
-                    "WP_AUDIT_LAB_ADMIN_PASS atau password admin lab.")
+                    "login admin lab failed — check WP_AUDIT_LAB_ADMIN_USER / "
+                    "WP_AUDIT_LAB_ADMIN_PASS or password admin lab.")
                 _log(log_path, "Stage 2 skipped: admin login failed.",
                      quiet)
             else:
@@ -1105,7 +1104,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                                 lab_url, uname, pwd, cookie_dir)
                         except Exception as exc:
                             _log(log_path,
-                                 "User %s (%s) gagal disiapkan: %s"
+                                 "User %s (%s) failed prepared: %s"
                                  % (uname, role, exc), quiet)
                 try:
                     fixtures = lab_mod.ensure_fixtures(lab_url, admin_jar)
@@ -1117,7 +1116,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         "page_id": fixtures.get("page") or 1,
                         "user_id": 1}
                 except Exception as exc:
-                    _log(log_path, "Fixtures gagal: %s" % exc, quiet)
+                    _log(log_path, "Fixtures failed: %s" % exc, quiet)
                     fixtures = {}
                 zip_path = os.path.join(out_dir, "source", slug + ".zip")
                 if os.path.exists(zip_path):
@@ -1130,7 +1129,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                                 "manual steps needed (see lab.py "
                                 "LAST_MANUAL_STEPS)"), quiet)
                     except Exception as exc:
-                        _log(log_path, "Install plugin gagal: %s" % exc,
+                        _log(log_path, "Install plugin failed: %s" % exc,
                              quiet)
                 mvdp = False
                 try:
@@ -1177,7 +1176,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     "dynamic"):
         return 2
 
-    # ---- Stage 3: external tools (leads ONLY — bukan findings) ----
+    # ---- Stage 3: external tools (leads ONLY — not findings) ----
     t0 = time.time()
     stage3_data = {"status": "skipped", "reason": ""}
     if static_only:
@@ -1201,18 +1200,18 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     (stage3_data.get("counts") or {}).get(
                         "leads_total", 0)), quiet)
             if stage3_data.get("wpscan_skipped_no_token"):
-                # Spec #8: satu baris catatan, bukan error.
+                # Spec #8: one line note, not error.
                 _log(log_path,
                      "WPScan skipped — no API token configured "
                      "(free tier is 25/day)", quiet)
         except ImportError:
-            stage3_data["reason"] = "modul stage3 belum tersedia"
+            stage3_data["reason"] = "module stage3 not yet available"
             _log(log_path, "Stage 3 skipped: module missing.", quiet)
         except Exception as exc:
             stage3_data = {"status": "error", "reason": str(exc)}
             _log(log_path, "Stage 3 error: %s" % exc, quiet)
     else:
-        stage3_data["reason"] = "dynamic tidak jalan — stage 3 butuh lab."
+        stage3_data["reason"] = "dynamic not running — stage 3 need lab."
         _log(log_path, "Stage 3 skipped: no dynamic phase.", quiet)
     if stage3_data.get("status") == "done":
         completed.add("stage3")
@@ -1225,7 +1224,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     "stage3"):
         return 2
 
-    # ---- Stage 4: retest (hanya bila ada finding CONFIRMED) ----
+    # ---- Stage 4: retest (only if present finding CONFIRMED) ----
     t0 = time.time()
     retest_data = {"status": "skipped", "reason": ""}
     confirmed_count = (dynamic_data.get("summary") or {}).get("confirmed", 0)
@@ -1245,8 +1244,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 retest_data = {"status": "error", "reason": str(exc)}
                 _log(log_path, "Stage 4 error: %s" % exc, quiet)
     else:
-        retest_data["reason"] = ("tidak ada finding CONFIRMED — retest "
-                                 "hanya jalan bila ada finding.")
+        retest_data["reason"] = ("no CONFIRMED finding — retest "
+                                 "only runs if a finding exists.")
         _log(log_path, "Stage 4 skipped: no CONFIRMED findings.", quiet)
     if retest_data.get("status") == "done":
         completed.add("retest")
@@ -1333,13 +1332,13 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     confirmed[0].get("role"), "anonymous")
             marker = confirmed[0].get("vulnerable_marker") or ""
             finding["expected_result"] = (
-                "HTTP 200 + marker dampak terlihat di body: %s" % marker
+                "HTTP 200 + marker impact visible in body: %s" % marker
                 if marker else
-                "HTTP 200 + dampak terlihat di body (lihat dynamic.json)")
+                "HTTP 200 + impact visible in the body (see dynamic.json)")
         elif refs and all(r.get("verdict") == "closed" for r in refs):
             finding["status"] = "dead"
             finding["technique"] = (
-                "Static pattern %s — semua probe menutup (guard bekerja)"
+                "Static pattern %s — all probe close (guard works)"
                 % finding.get("kind"))
             hyp_id = hyp_map.get(finding.get("id"))
             if hyp_id:
@@ -1352,7 +1351,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         else:
             finding["status"] = finding.get("status") or "candidate"
             finding["technique"] = (
-                "Static-only pattern %s — belum dibuktikan di lab"
+                "Static-only pattern %s — not yet proven in lab"
                 % finding.get("kind"))
         keywords = [finding.get("id"), finding.get("title")]
         if confirmed:
@@ -1363,7 +1362,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             dup = verdict_mod.duplicate_check(slug, finding, _dup_fetch)
         except Exception as exc:
             dup = {"date": _today(), "result": "clear",
-                   "fetch_error": "duplicate check gagal: %s" % exc}
+                   "fetch_error": "duplicate check failed: %s" % exc}
         try:
             decision = verdict_mod.evaluate(
                 finding, meta, ps, score, vector,
@@ -1371,8 +1370,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 duplicate_check_result=dup)
         except Exception as exc:
             decision = {"decision": "PARK",
-                        "rationale": "Evaluasi verdict gagal (%s) — "
-                                     "parkir sebagai static-only." % exc,
+                        "rationale": "Verdict evaluation failed (%s) — "
+                                     "park as static-only." % exc,
                         "warnings": [str(exc)]}
         finding["decision"] = decision.get("decision")
         finding["verdict"] = decision
@@ -1381,9 +1380,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                                         "DISCLOSE-TO-VENDOR", "PARK"):
             folder_findings.append(finding)
     overall = _overall_decision([d.get("decision") for d in decisions])
-    # Fokus severity (spec #8): label tiap finding sebagai in-focus /
-    # out-of-focus (parked) — tampilan saja, bukan penghapusan; strict
-    # gate submission tetap seperti di atas.
+    # Focus severity (spec #8): label each finding as in-focus /
+    # out-of-focus (parked) — display only, not deletion; strict
+    # the submission gate still works as above.
     _in_focus_count = 0
     _parked_focus_count = 0
     if focus is not None:
@@ -1409,28 +1408,28 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         except Exception:
             pass
     if overall == "NO-FINDING":
-        rationale = "No finding: tidak ada temuan statis yang lolos " \
-                    "sebagai finding."
+        rationale = "No finding: no static finding that passed " \
+                    "as finding."
     elif overall == "SUBMIT-CANDIDATE":
-        rationale = "Ada temuan kandidat submit (strict gate lolos) — " \
-                    "tetap butuh persetujuan manual Arief sebelum submit."
+        rationale = "There is a submit-candidate finding (strict gate passed) — " \
+                    "still need approval manual The user before submit."
     elif overall == "DISCLOSE-TO-VENDOR":
-        rationale = "Ada temuan lab-CONFIRMED tapi jalur Patchstack " \
-                    "tertutup — pertimbangkan disclosure ke vendor."
+        rationale = "There is a lab-CONFIRMED finding but path Patchstack " \
+                    "closed — consider disclosure to vendor."
     else:
-        rationale = "Temuan diparkir di ledger sebagai static-only / " \
-                    "di bawah gate — bukan untuk submit."
+        rationale = "Finding parked in the ledger as static-only / " \
+                    "below gate — not for submit."
     verdict_view = {"decision": overall, "rationale": rationale,
                     "decisions": decisions,
                     "findings_count": len(findings),
                     "folder_findings": len(folder_findings),
                     "duplicate_check_note": (
-                        "Same-day duplicate check memakai riwayat CVE + "
-                        "Patchstack (scraper hanya memberi hitungan, bukan "
-                        "daftar entri) — cek manual di Patchstack/WPScan "
-                        "tetap wajib sebelum submit.")}
+                        "Same-day duplicate check uses CVE history + "
+                        "Patchstack (scraper only give counts, not "
+                        "list of entries) — check manually in Patchstack/WPScan "
+                        "still required before submit.")}
     _log(log_path,
-         "Verdict done: %s (%d findings, %d masuk folder hasil)."
+         "Verdict done: %s (%d findings, %d enter folder result)."
          % (overall, len(findings), len(folder_findings)), quiet)
     if focus is not None and findings:
         try:
@@ -1441,14 +1440,14 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 quiet)
         except Exception:
             _log(log_path,
-                 "Severity focus: %d in-focus, %d parked (di luar fokus "
+                 "Severity focus: %d in-focus, %d parked (outside the focus "
                  "severity)." % (_in_focus_count, _parked_focus_count),
                  quiet)
     stages.append({"stage": "verdict", "seconds": time.time() - t0,
                    "counts": {"findings": len(findings),
                               "folder_findings": len(folder_findings)}})
 
-    # ---- Report + audit.json + results folders (hanya bila ada finding) ----
+    # ---- Report + audit.json + results folders (only if present finding) ----
     fetch_view = dict(meta)
     fetch_view["patchstack"] = ps
     fetch_view["freshness_warnings"] = warnings
@@ -1476,10 +1475,10 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     _write_json(os.path.join(out_dir, "verdict.json"), verdict_view)
     results_dir = None
     if folder_findings:
-        # render_finding_folders mengembalikan LIST path folder finding
-        # (satu per finding, urut sama dengan folder_findings) dan sudah
-        # menulis patchstack-draft.md di tiap folder — CLI hanya perlu
-        # folder-nya untuk notifikasi.
+        # render_finding_folders return LIST path folder finding
+        # (one per finding, order same with folder_findings) and already
+        # write patchstack-draft.md in each folder — the CLI only needs
+        # its folder for notification.
         created_folders = report_mod.render_finding_folders(
             out_dir, folder_findings, meta, lang=lang)
         results_dir = os.path.join(
@@ -1505,7 +1504,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                                finding.get("cvss_score"),
                                finding.get("title"))):
                         _log(log_path,
-                             "Termux notification sent for %s."
+                             "System notification sent for %s."
                              % finding.get("id"), quiet)
                 except Exception:
                     pass
@@ -1527,7 +1526,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         _say(_i18n.t("audit_done", lang=lang, slug=slug, version=version,
                      verdict=overall, path=report_path), quiet)
     except Exception:
-        _say("Audit selesai: %s %s — %s. Report: %s"
+        _say("Audit done: %s %s — %s. Report: %s"
              % (slug, version, overall, report_path), quiet)
     if results_dir:
         try:
@@ -1535,7 +1534,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             _say(_i18n.t("findings_in", lang=lang,
                          n=len(folder_findings), path=results_dir), quiet)
         except Exception:
-            _say("Findings: %d di %s" % (len(folder_findings), results_dir),
+            _say("Findings: %d in %s" % (len(folder_findings), results_dir),
                  quiet)
     else:
         try:
@@ -1544,7 +1543,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         except Exception:
             _say("No findings — no results folder created "
                  "(no results folder = clean).", quiet)
-    # Event log (spec #9 P1): audit selesai + finding terkonfirmasi.
+    # Event log (spec #9 P1): audit done + finding confirmed.
     try:
         from . import events as _events_mod
         _events_mod.log_event(
@@ -1560,9 +1559,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     decision=_finding.get("decision"))
     except Exception:
         pass
-    # Hook hunt (spec #7, guarded): perbarui status slug di hunt state
-    # bila slug ini tercatat sebagai kandidat hunt. Gagal hook tidak
-    # boleh menggagalkan audit.
+    # Hook hunt (spec #7, guarded): update status slug in hunt state
+    # if slug this recorded as candidate hunt. Failed hook not
+    # may fail the audit.
     try:
         from . import hunt as _hunt_mod
         if folder_findings:
@@ -1587,7 +1586,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     return 0
 
 # ---------------------------------------------------------------------------
-# Perintah tambahan + dispatch CLI
+# Additional commands + CLI dispatch
 # ---------------------------------------------------------------------------
 
 _EXTRA_COMMANDS = ("history", "telegram", "config", "selftest",
@@ -1595,11 +1594,11 @@ _EXTRA_COMMANDS = ("history", "telegram", "config", "selftest",
 
 
 def _split_command(argv):
-    """Pisahkan token perintah pertama dari sisanya.
+    """Split the first command token from the rest.
 
-    Bila token pertama bukan nama perintah yang dikenal (dan bukan flag),
-    anggap sebagai audit plugin (slug). Kembalikan (perintah, sisa_argv);
-    perintah None berarti hanya ada flag global.
+    If the first token does not name a known command (and is not a flag),
+    assume as audit plugin (slug). Return (command, sisa_argv);
+    command None means only exists flag global.
     """
     if not argv:
         return None, []
@@ -1612,70 +1611,70 @@ def _split_command(argv):
 
 
 def build_parser(cfg=None):
-    """Parser argumen untuk perintah audit utama (`wp-audit <slug>`)."""
+    """Argument parser for the main audit command (`wp-audit <slug>`)."""
     cfg = cfg or {}
     parser = argparse.ArgumentParser(
         prog="wp-audit",
-        description="Audit plugin/tema WordPress secara deterministik "
-                    "(lab-only, tanpa AI).",
-        epilog="Tanpa argumen: menu interaktif (bila tty). Subcommand: "
+        description="Audit WordPress plugins/themes deterministically "
+                    "(lab-only, without AI).",
+        epilog="Without arguments: interactive menu (if tty). Subcommand: "
                "lab, theme, diff, cvss, retest, ledger, hunt, stats, "
                "queue, list, history, resume, settings, init, update, "
                "completions, clean, backup, watchlist, bisect, autopilot, "
                "digest, doctor, guard, credit, results, hotspots, "
                "diff-audit, vault, h1-ready, bounty, changelog, dna, "
-               "session, note, ... (lihat README). `wp-audit doctor` = "
-               "self-test CLI headless (render menu di 80x24/120x40).")
+               "session, note, ... (see README). `wp-audit doctor` = "
+               "self-test CLI headless (render menu in 80x24/120x40).")
     parser.add_argument("slug", nargs="?",
-                        help="slug plugin/tema wordpress.org")
+                        help="slug plugin/themes wordpress.org")
     parser.add_argument("--kind", choices=["plugin", "theme"],
-                        default="plugin", help="jenis target")
+                        default="plugin", help="type target")
     parser.add_argument("--lab-url",
                         default=(cfg.get("lab_url") or config.LAB_URL),
-                        help="URL lab WordPress lokal (default: %(default)s)")
+                        help="URL lab WordPress local (default: %(default)s)")
     parser.add_argument("--static-only", action="store_true",
-                        help="tanpa fase dinamis (tanpa lab)")
+                        help="without the dynamic phase (without a lab)")
     parser.add_argument("--dry-run", action="store_true",
-                        help="tampilkan rencana audit tanpa eksekusi")
+                        help="show the audit plan without execution")
     parser.add_argument("--quiet", action="store_true",
-                        help="log verbose ke file saja")
+                        help="log verbose to file just")
     parser.add_argument("--keep-zip", action="store_true",
-                        help="jangan hapus zip plugin setelah audit")
+                        help="do not delete zip plugin after audit")
     parser.add_argument("--allow-remote-lab", action="store_true",
-                        help="izinkan lab non-localhost (butuh konfirmasi)")
+                        help="allow lab non-localhost (need confirmation)")
     parser.add_argument("--recheck", metavar="SLUG",
-                        help="cek ulang freshness + probe pasca version bump")
+                        help="re-check freshness + probes after a version bump")
     parser.add_argument("--severity", default=None,
-                        help="override fokus severity per-run, mis. "
-                             "'medium+' (default: dari settings)")
+                        help="override focus severity per-run, e.g. "
+                             "'medium+' (default: from settings)")
     parser.add_argument("--lang", default=None, choices=["id", "en"],
-                        help="bahasa verbose (default: dari config)")
+                        help="verbose language (default: from config)")
     parser.add_argument("--no-color", action="store_true",
-                        help="matikan warna ANSI di output")
+                        help="turn off color ANSI in output")
     parser.add_argument("--offline", action="store_true",
-                        help="mode offline: hanya memakai data cache, "
-                             "tanpa fetch wordpress.org/Patchstack")
+                        help="offline mode: only uses cached data, "
+                             "without fetch wordpress.org/Patchstack")
     parser.add_argument("--max-time", default=None, metavar="DURATION",
-                        help="batas waktu audit, mis. 30m, 2h, 90s — "
-                             "bila habis, checkpoint + berhenti bersih "
+                        help="bound time audit, e.g. 30m, 2h, 90s — "
+                             "if it expires, checkpoint + clean stop "
                              "(resumable)")
     parser.add_argument("--tactics", default=None, metavar="N|max",
-                        help="budget taktik mutation engine per audit "
-                             "(1..99999 atau 'max'; default dari settings, "
+                        help="budget tactics mutation engine per audit "
+                             "(1..99999 or 'max'; default from settings, "
                              "50000)")
     parser.add_argument("--allow-destructive", action="store_true",
-                        help="izinkan probe destruktif (delete/overwrite) — "
-                             "lab-only; default: probe read-only saja "
+                        help="allow probe destructive (delete/overwrite) — "
+                             "lab-only; default: probe read-only just "
                              "(spec #11)")
     parser.add_argument("--out", default=None,
-                        help="direktori audit (default: audits/<slug>-<ver>)")
+                        help="directory audit (default: audits/<slug>-<ver>)")
     parser.add_argument("--audits-dir", default="audits",
-                        help="direktori riwayat audit")
+                        help="directory history audit")
     return parser
 
 
 def history(slug, audits_dir="audits"):
-    """Tampilkan semua audit lampau untuk satu plugin/tema."""
+    """Show all past audits for one plugin/theme."""
     rows = []
     try:
         names = sorted(os.listdir(audits_dir))
@@ -1705,11 +1704,11 @@ def history(slug, audits_dir="audits"):
         findings = verdict.get("findings_count", "?")
         rows.append((version, str(decision), str(findings), str(date)))
     if not rows:
-        print("Belum ada audit untuk %s di %s." % (slug, audits_dir))
+        print("No audit for %s in %s yet." % (slug, audits_dir))
         return 1
-    print("Riwayat audit %s:" % slug)
-    print("%-12s %-20s %-10s %s" % ("Versi", "Verdict", "Findings",
-                                    "Tanggal"))
+    print("History audit %s:" % slug)
+    print("%-12s %-20s %-10s %s" % ("Version", "Verdict", "Findings",
+                                    "Date"))
     print("-" * 60)
     for version, decision, findings, date in rows:
         print("%-12s %-20s %-10s %s" % (version, decision, findings, date))
@@ -1719,9 +1718,9 @@ def history(slug, audits_dir="audits"):
 
 
 def _default_wp_dir():
-    """Direktori WordPress default (proot-aware, sama seperti lab-up.sh):
-    $HOME/wordpress bila ada, lalu home Termux yang terlihat dari proot,
-    lalu $HOME/wordpress sebagai fallback."""
+    """Default WordPress directory (container-aware, same as lab-up.sh):
+    $HOME/wordpress if present, then the Termux home path when visible from proot,
+    then $HOME/wordpress as fallback."""
     home_wp = os.path.join(os.path.expanduser("~"), "wordpress")
     if os.path.isdir(home_wp):
         return home_wp
@@ -1732,16 +1731,16 @@ def _default_wp_dir():
 
 
 def _run_lab_script(mode):
-    """Jalankan lab/lab-up.sh dengan mode (up/setup/check/status)."""
+    """Run lab/lab-up.sh with mode (up/setup/check/status)."""
     script = _lab_script_path()
     if not os.path.isfile(script):
-        print("lab %s: script %s belum ada." % (mode, script))
+        print("lab %s: script %s does not exist yet." % (mode, script))
         return 1
     try:
         proc = subprocess.run(["bash", script, mode],
                               capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:
-        print("lab %s: timeout — script tidak selesai dalam 10 menit."
+        print("lab %s: timeout — the script did not finish within 10 minutes."
               % mode)
         return 1
     print(proc.stdout, end="")
@@ -1751,8 +1750,8 @@ def _run_lab_script(mode):
 
 
 def _queue_rows(slugs, audits_dir="audits"):
-    """Bangun baris ringkasan queue dari audit terakhir tiap slug
-    (untuk notifikasi Telegram pasca-queue)."""
+    """Build queue summary rows from the latest audit of each slug
+    (for notification Telegram post--queue)."""
     from . import checkpoint as checkpoint_mod
     rows = []
     for slug in slugs:
@@ -1786,7 +1785,7 @@ def _queue_rows(slugs, audits_dir="audits"):
     return rows
 
 
-# --- handler tiap sub-perintah -------------------------------------------
+# --- handler each sub-command -------------------------------------------
 
 def _cmd_audit(rest, cfg):
     parser = build_parser(cfg)
@@ -1804,7 +1803,7 @@ def _cmd_lab(rest, cfg):
     parser.add_argument("action", nargs="?", default="up",
                         choices=["up", "status", "setup", "check",
                                  "doctor", "snapshot", "restore"],
-                        help="aksi lab")
+                        help="action lab")
     parser.add_argument("--lab-url",
                         default=(cfg.get("lab_url") or config.LAB_URL))
     parser.add_argument("--wp-dir", default=None)
@@ -1822,7 +1821,7 @@ def _cmd_lab(rest, cfg):
         try:
             from . import doctor as doctor_mod
         except ImportError:
-            print("lab doctor: modul doctor belum tersedia.")
+            print("lab doctor: module doctor not yet available.")
             return 2
         return doctor_mod.cmd_doctor(_ns(lab_url=lab_url,
                                          wp_dir=opts.wp_dir
@@ -1831,7 +1830,7 @@ def _cmd_lab(rest, cfg):
         try:
             from . import snapshot as snapshot_mod
         except ImportError:
-            print("lab snapshot: modul snapshot belum tersedia.")
+            print("lab snapshot: module snapshot not yet available.")
             return 2
         return snapshot_mod.cmd_snapshot(_ns(
             lab_url=lab_url, wp_dir=opts.wp_dir or _default_wp_dir(),
@@ -1840,7 +1839,7 @@ def _cmd_lab(rest, cfg):
         try:
             from . import snapshot as snapshot_mod
         except ImportError:
-            print("lab restore: modul snapshot belum tersedia.")
+            print("lab restore: module snapshot not yet available.")
             return 2
         return snapshot_mod.cmd_restore(_ns(
             lab_url=lab_url, snapshot_dir=opts.snapshot_dir,
@@ -1861,7 +1860,7 @@ def _cmd_diff(rest, cfg):
     try:
         from . import diff as diff_mod
     except ImportError:
-        print("diff: modul diff belum tersedia.")
+        print("diff: module diff not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit diff")
     parser.add_argument("slug")
@@ -1878,7 +1877,7 @@ def _cmd_cvss(rest, cfg):
     try:
         from . import cvss_builder as cvss_mod
     except ImportError:
-        print("cvss: modul cvss_builder belum tersedia.")
+        print("cvss: module cvss_builder not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit cvss")
     parser.add_argument("--vector", default=None)
@@ -1890,7 +1889,7 @@ def _cmd_retest(rest, cfg):
     try:
         from . import retest as retest_mod
     except ImportError:
-        print("retest: modul retest belum tersedia.")
+        print("retest: module retest not yet available.")
         return 2
     parser = retest_mod.build_retest_parser()
     return retest_mod.cmd_retest(parser.parse_args(rest))
@@ -1900,7 +1899,7 @@ def _cmd_cve_retest(rest, cfg):
     try:
         from . import retest as retest_mod
     except ImportError:
-        print("cve-retest: modul retest belum tersedia.")
+        print("cve-retest: module retest not yet available.")
         return 2
     parser = retest_mod.build_cve_parser()
     return retest_mod.cmd_cve_retest(parser.parse_args(rest))
@@ -1910,7 +1909,7 @@ def _cmd_ledger(rest, cfg):
     try:
         from . import ledger as ledger_mod
     except ImportError:
-        print("ledger: modul ledger belum tersedia.")
+        print("ledger: module ledger not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit ledger")
     parser.add_argument("show", nargs="?", default=None)
@@ -1927,9 +1926,9 @@ def _cmd_hunt(rest, cfg):
     try:
         from . import hunt as hunt_mod
     except ImportError:
-        print("hunt: modul hunt belum tersedia.")
+        print("hunt: module hunt not yet available.")
         return 2
-    # Subcommand: hunt status [kategori] | hunt mark <slug> <status>
+    # Subcommand: hunt status [category] | hunt mark <slug> <status>
     if rest and rest[0] == "status":
         parser = argparse.ArgumentParser(prog="wp-audit hunt status")
         parser.add_argument("category", nargs="?", default=None)
@@ -1953,8 +1952,8 @@ def _cmd_hunt(rest, cfg):
     parser.add_argument("--no-queue", action="store_true")
     parser.add_argument("--hunt-dir", default="hunt")
     parser.add_argument("--severity", default=None,
-                        help="override fokus severity per-run, mis. "
-                             "'medium+' (default: dari settings)")
+                        help="override focus severity per-run, e.g. "
+                             "'medium+' (default: from settings)")
     parser.add_argument("--seeds", default=None)
     parser.add_argument("--slugs", default=None)
     parser.add_argument("--out", default=None)
@@ -1965,7 +1964,7 @@ def _cmd_stats(rest, cfg):
     try:
         from . import stats as stats_mod
     except ImportError:
-        print("stats: modul stats belum tersedia.")
+        print("stats: module stats not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit stats")
     parser.add_argument("--audits", default="audits")
@@ -1978,7 +1977,7 @@ def _cmd_disclose(rest, cfg):
     try:
         from . import disclosure as disclosure_mod
     except ImportError:
-        print("disclose: modul disclosure belum tersedia.")
+        print("disclose: module disclosure not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit disclose")
     parser.add_argument("--finding", default=None)
@@ -1993,7 +1992,7 @@ def _cmd_watch(rest, cfg):
     try:
         from . import watch as watch_mod
     except ImportError:
-        print("watch: modul watch belum tersedia.")
+        print("watch: module watch not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit watch")
     parser.add_argument("watch_action", nargs="?", default="list",
@@ -2007,7 +2006,7 @@ def _cmd_updatedb(rest, cfg):
     try:
         from . import updatedb as updatedb_mod
     except ImportError:
-        print("updatedb: modul updatedb belum tersedia.")
+        print("updatedb: module updatedb not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit updatedb")
     parser.add_argument("--data-dir", default=None)
@@ -2019,7 +2018,7 @@ def _cmd_hackerone(rest, cfg):
     try:
         from . import hackerone as h1_mod
     except ImportError:
-        print("hackerone: modul hackerone belum tersedia.")
+        print("hackerone: module hackerone not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit hackerone")
     parser.add_argument("h1_action", nargs="?", default="allowance",
@@ -2036,7 +2035,7 @@ def _cmd_queue(rest, cfg):
     try:
         from . import queue as queue_mod
     except ImportError:
-        print("queue: modul queue belum tersedia.")
+        print("queue: module queue not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit queue")
     parser.add_argument("queue_action", nargs="?", default="plan",
@@ -2078,7 +2077,7 @@ def _cmd_wpcore(rest, cfg):
     try:
         from . import wpcore as wpcore_mod
     except ImportError:
-        print("wpcore: modul wpcore belum tersedia.")
+        print("wpcore: module wpcore not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit wpcore")
     parser.add_argument("--lab-url",
@@ -2111,18 +2110,18 @@ def _cmd_resume(rest, cfg):
     audits_dir = getattr(opts, "audits_dir", None) or "audits"
     audit_dir = checkpoint_mod.find_audit_dir(audits_dir, opts.slug)
     if not audit_dir:
-        print("resume: tidak ada audit untuk %s di %s."
+        print("resume: no audit for %s in %s."
               % (opts.slug, audits_dir))
         return 2
     cp = checkpoint_mod.load_checkpoint(audit_dir)
     if not cp:
-        print("resume: tidak ada checkpoint di %s." % audit_dir)
+        print("resume: no checkpoint in %s." % audit_dir)
         return 2
     if cp.get("stage") == "done":
-        print("resume: audit %s sudah selesai (stage done) — jalankan "
-              "audit baru bila ingin mengulang." % opts.slug)
+        print("resume: audit %s already done (stage done) — run "
+              "new audit if you want to repeat." % opts.slug)
         return 0
-    print("resume: melanjutkan audit %s dari stage %s."
+    print("resume: continue audit %s from stage %s."
           % (opts.slug, cp.get("stage")))
     return run_full_audit(opts.slug, cp.get("kind") or opts.kind, opts,
                           resume_from=cp)
@@ -2139,14 +2138,14 @@ def _cmd_notify(rest, cfg):
         try:
             from . import telegram as telegram_mod
         except ImportError:
-            print("notify: modul telegram belum tersedia.")
+            print("notify: module telegram not yet available.")
             return 1
         return telegram_mod.cmd_telegram(_ns(action="test"))
     return notify_cmd(opts)
 
 
 def notify_cmd(opts):
-    """Kirim notifikasi tes Termux (dipisah supaya mudah dites)."""
+    """Send a system test notification (separated so that it is easy to test)."""
     from . import notify as notify_mod
     return notify_mod.cmd_notify(opts)
 
@@ -2155,7 +2154,7 @@ def _cmd_stage3(rest, cfg):
     try:
         from . import stage3 as stage3_mod
     except ImportError:
-        print("stage3: modul stage3 belum tersedia.")
+        print("stage3: module stage3 not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit stage3")
     parser.add_argument("--lab-url",
@@ -2169,11 +2168,11 @@ def _cmd_stage3(rest, cfg):
         print("stage3: %s" % exc)
         return 1
     counts = result.get("counts") or {}
-    print("Stage 3 selesai: %d tools available, %d leads "
+    print("Stage 3 done: %d tools available, %d leads "
           "(leads are NOT findings)."
           % (counts.get("tools_available", 0),
              counts.get("leads_total", 0)))
-    print("Hasil ditulis ke %s/stage3.json" % opts.audit_dir)
+    print("Result written to %s/stage3.json" % opts.audit_dir)
     return 0
 
 
@@ -2181,7 +2180,7 @@ def _cmd_telegram(rest, cfg):
     try:
         from . import telegram as telegram_mod
     except ImportError:
-        print("telegram: modul telegram belum tersedia.")
+        print("telegram: module telegram not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit telegram")
     parser.add_argument("action", nargs="?", default="test",
@@ -2193,7 +2192,7 @@ def _cmd_config(rest, cfg):
     try:
         from . import toolconfig as toolconfig_mod
     except ImportError:
-        print("config: modul toolconfig belum tersedia.")
+        print("config: module toolconfig not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit config")
     parser.add_argument("--init", action="store_true")
@@ -2205,7 +2204,7 @@ def _cmd_selftest(rest, cfg):
     try:
         from . import selftest as selftest_mod
     except ImportError:
-        print("selftest: modul selftest belum tersedia.")
+        print("selftest: module selftest not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit selftest")
     parser.add_argument("--send-test", action="store_true")
@@ -2218,7 +2217,7 @@ def _cmd_portfolio(rest, cfg):
     try:
         from . import portfolio as portfolio_mod
     except ImportError:
-        print("portfolio: modul portfolio belum tersedia.")
+        print("portfolio: module portfolio not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit portfolio")
     parser.add_argument("--audits-dir", default="audits")
@@ -2231,7 +2230,7 @@ def _cmd_replay(rest, cfg):
     try:
         from . import replay as replay_mod
     except ImportError:
-        print("replay: modul replay belum tersedia (spec update #6).")
+        print("replay: module replay not yet available (spec update #6).")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit replay")
     parser.add_argument("folder")
@@ -2244,7 +2243,7 @@ def _cmd_learn(rest, cfg):
     try:
         from . import learn as learn_mod
     except ImportError:
-        print("learn: modul learn belum tersedia (stub v1.1).")
+        print("learn: module learn not yet available (stub v1.1).")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit learn")
     parser.add_argument("slug")
@@ -2255,7 +2254,7 @@ def _cmd_settings(rest, cfg):
     try:
         from . import settings as settings_mod
     except ImportError:
-        print("settings: modul settings belum tersedia.")
+        print("settings: module settings not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit settings")
     parser.add_argument("subcommand", nargs="?", default=None,
@@ -2269,7 +2268,7 @@ def _cmd_init(rest, cfg):
     try:
         from . import init_wizard as init_mod
     except ImportError:
-        print("init: modul init_wizard belum tersedia.")
+        print("init: module init_wizard not yet available.")
         return 2
     return init_mod.run_wizard()
 
@@ -2280,8 +2279,8 @@ def _cmd_update(rest, cfg):
     repo_root = REPO_ROOT
     git_dir = os.path.join(repo_root, ".git")
     if not os.path.isdir(git_dir):
-        print("update: repo ini bukan git clone (tidak ada .git).")
-        print("Clone dari GitHub dulu: "
+        print("update: this repo is not a git clone (no .git).")
+        print("Clone from GitHub first: "
               "git clone https://github.com/21xthSerenade/wp-audit.git")
         return 1
     print("update: git pull ...")
@@ -2290,21 +2289,21 @@ def _cmd_update(rest, cfg):
     print((result.stdout or "").strip())
     if result.returncode != 0:
         print((result.stderr or "").strip())
-        print("update: git pull gagal — selesaikan konflik manual dulu.")
+        print("update: git pull failed — resolve conflict manual first.")
         return 1
     print("update: refresh data (updatedb) ...")
     try:
         from . import updatedb as updatedb_mod
         updatedb_mod.update_db()
-        print("update: selesai (kode + data terbaru).")
+        print("update: done (latest code + data).")
     except Exception as exc:
-        print("update: refresh data gagal: %s" % exc)
+        print("update: refresh data failed: %s" % exc)
         return 1
     return 0
 
 
 def _cmd_completions(rest, cfg):
-    """Cetak file completion bash/zsh (spec #8)."""
+    """Print file completion bash/zsh (spec #8)."""
     parser = argparse.ArgumentParser(prog="wp-audit completions")
     parser.add_argument("shell", nargs="?", default="bash",
                         choices=["bash", "zsh"])
@@ -2316,7 +2315,7 @@ def _cmd_completions(rest, cfg):
             print(fh.read(), end="")
         return 0
     except OSError as exc:
-        print("completions: file tidak ditemukan: %s (%s)" % (path, exc))
+        print("completions: file not found: %s (%s)" % (path, exc))
         return 1
 
 
@@ -2324,7 +2323,7 @@ def _cmd_clean(rest, cfg):
     try:
         from . import maintenance as maint_mod
     except ImportError:
-        print("clean: modul maintenance belum tersedia.")
+        print("clean: module maintenance not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit clean")
     parser.add_argument("--audits-dir", default="audits")
@@ -2338,7 +2337,7 @@ def _cmd_backup(rest, cfg):
     try:
         from . import maintenance as maint_mod
     except ImportError:
-        print("backup: modul maintenance belum tersedia.")
+        print("backup: module maintenance not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit backup")
     parser.add_argument("--out-dir", default="backups")
@@ -2351,7 +2350,7 @@ def _cmd_watchlist(rest, cfg):
     try:
         from . import watchlist as watchlist_mod
     except ImportError:
-        print("watchlist: modul watchlist belum tersedia.")
+        print("watchlist: module watchlist not yet available.")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit watchlist")
     parser.add_argument("subcommand", nargs="?", default="list",
@@ -2452,7 +2451,7 @@ def _cmd_compare(rest, cfg):
     try:
         from . import compare as compare_mod
     except ImportError:
-        print("compare: modul compare belum tersedia (stub v1.1).")
+        print("compare: module compare not yet available (stub v1.1).")
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit compare")
     parser.add_argument("slug1")
@@ -2614,7 +2613,7 @@ def _cmd_doctor(rest, cfg):
     try:
         from . import doctor_cli as doctor_mod
     except ImportError:
-        print("doctor: modul doctor_cli belum tersedia.")
+        print("doctor: module doctor_cli not yet available.")
         return 2
     return doctor_mod.cmd_doctor(rest)
 
@@ -2680,14 +2679,14 @@ _COMMAND_HANDLERS = {
 
 
 def _action_to_argv(action):
-    """Terjemahkan descriptor menu (-> argv) untuk dispatch biasa.
+    """Translate descriptor menu (-> argv) for dispatch normal.
 
-    Descriptor dari ``menu.run_main_menu()``: ``{"command": ..., "args":
-    [...], "kwargs": {...}}``. Audit/theme memakai kwargs -> flag CLI
+    Descriptor from ``menu.run_main_menu()``: ``{"command": ..., "args":
+    [...], "kwargs": {...}}``. Audit/theme uses kwargs -> CLI flags
     (kind -> --kind, static_only -> --static-only, dry_run ->
     --dry-run, tactics -> --tactics N, severity -> --severity X);
-    perintah lain -> [command] + args. ``{"command": "quit"}``
-    ditangani caller (return 0 sebelum sampai sini).
+    command other -> [command] + args. ``{"command": "quit"}``
+    handled caller (return 0 before until here).
     """
     command = action.get("command")
     args = [str(a) for a in (action.get("args") or [])]
@@ -2711,26 +2710,26 @@ def _action_to_argv(action):
 
 
 def main(argv=None):
-    """Titik masuk CLI."""
+    """Point enter CLI."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--version" in argv or "-V" in argv:
         print("wp-audit %s" % __version__)
         return 0
-    # Interactive menu (spec #12/#13): tanpa argumen -> menu gaya
-    # Cantarella (tty). Bukan tty (piped/scripted) -> petunjuk, exit 2
-    # (menu butuh terminal interaktif; subcommand tetap scriptable).
+    # Interactive menu (spec #12/#13): without arguments -> menu style
+    # Cantarella (tty). Not a tty (piped/scripted) -> instructions, exit 2
+    # (menu need terminal interactive; subcommand still scriptable).
     if not argv:
         try:
             from . import menu as menu_mod
             action = menu_mod.run_main_menu()
         except RuntimeError as exc:
             print(exc)
-            print("Jalankan `wp-audit --help` untuk daftar perintah.")
+            print("Run `wp-audit --help` for the list of commands.")
             return 2
         if action.get("command") == "quit":
             return 0
         argv = _action_to_argv(action)
-        # Lanjut ke dispatch biasa di bawah (wizard + handler).
+        # Continue to the normal dispatch below (wizard + handler).
     cfg = {}
     try:
         from . import toolconfig as toolconfig_mod
@@ -2740,9 +2739,9 @@ def main(argv=None):
     if cfg.get("wpscan_token") and not os.environ.get("WPSCAN_TOKEN"):
         os.environ["WPSCAN_TOKEN"] = str(cfg["wpscan_token"])
     cmd, rest = _split_command(argv)
-    # First-run wizard (spec #8): tawarkan setup saat pertama kali
-    # menjalankan audit/queue/hunt tanpa config. Tidak pernah memblokir
-    # (non-tty hanya cetak petunjuk; menolak = lanjut seperti biasa).
+    # First-run wizard (spec #8): offer setup when first time
+    # run audit/queue/hunt without config. Never block
+    # (non-tty only prints instructions; reject = continue as normal).
     if cmd in ("audit", "queue", "hunt"):
         try:
             from . import init_wizard as _init_mod
@@ -2755,8 +2754,8 @@ def main(argv=None):
         else:
             handler = _COMMAND_HANDLERS.get(cmd)
             if handler is None:
-                print("Perintah tidak dikenal: %s" % cmd)
-                print("Jalankan `wp-audit --help` untuk daftar perintah.")
+                print("Command not known: %s" % cmd)
+                print("Run `wp-audit --help` for the list of commands.")
                 code = 2
             else:
                 code = handler(rest, cfg)
@@ -2764,9 +2763,9 @@ def main(argv=None):
         print("Error: %s" % exc)
         code = 1
     except KeyboardInterrupt:
-        print("\nDibatalkan oleh pengguna.")
+        print("\nCancelled by user.")
         code = 130
-    # Event log (spec #9 P1): tiap perintah + exit code (JSONL).
+    # Event log (spec #9 P1): each command + exit code (JSONL).
     try:
         from . import events as _events_mod
         _events_mod.log_command(cmd or "audit", code)

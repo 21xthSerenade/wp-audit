@@ -1,36 +1,36 @@
-"""wp-audit — wordlist hasil panen dari kode plugin (untuk ffuf).
+"""wp-audit — wordlist result harvest from code plugin (for ffuf).
 
-Modul ini memanen token dari kode sumber plugin/tema — nama route REST,
-nama aksi AJAX, nama option, nama shortcode, nama field form, dan kunci
-$_GET/$_POST — lalu menulisnya sebagai wordlist (satu token per baris,
-unik, terurut) untuk dipakai ffuf di Stage 3.
+Module this harvest token from code source plugin/themes — name route REST,
+name action AJAX, name option, name shortcode, name field form, and key
+$_GET/$_POST — then writing it as wordlist (one token per line,
+unique, ordered) for used ffuf in Stage 3.
 
-Kenapa dipanen, bukan pakai SecLists mentah? SecLists itu generik:
-ribuan kata yang tidak ada hubungannya dengan plugin yang diaudit.
-Wordlist hasil panen jauh lebih kecil dan tepat sasaran — route dan
-parameter yang BENAR-BENAR ada di kode plugin — jadi ffuf lebih cepat
-dan lebih sedikit membanjiri lab HP.
+Why harvest instead of using raw SecLists? SecLists is generic:
+thousands of words unrelated with plugin that being audited.
+The harvested wordlist is much smaller and exact target — route and
+parameters that REALLY exist in the plugin code — so ffuf is faster
+and fewer flooding the low-memory lab.
 
-Dipakai Stage 3 (run_stage3) SEBELUM menjalankan ffuf: bila panen
-berhasil, ffuf memakai wordlist ini; bila gagal/tidak ada root_dir,
-ffuf jatuh kembali ke _wordlist_path() (data/wordlists/ atau inline).
+Used in Stage 3 (run_stage3) BEFORE running ffuf: if harvest
+succeeded, ffuf uses this wordlist; if it fails / root_dir is not present,
+ffuf falls back to _wordlist_path() (data/wordlists/ or inline).
 
-Python 3.8+ stdlib saja. Komentar Bahasa Indonesia.
+Python 3.8+ stdlib only. Comments in English.
 """
 
 import os
 import re
 
-# Direktori yang dilewati saat memanen (dependensi / VCS / tes — bukan
-# kode plugin itu sendiri).
+# Directories skipped when harvesting (dependencies / VCS / tests — not
+# code plugin that own).
 _SKIP_DIRS = {".git", ".svn", "node_modules", "vendor", "tests", "test",
               "__pycache__"}
 
-# Panjang token minimal — token 1 huruf (mis. "a", "x") hanya noise.
+# Minimal token length — 1-letter tokens (e.g. "a", "x") are only noise.
 _MIN_TOKEN_LEN = 2
 
-# --- Pola panen (regex atas isi file PHP/JS) -------------------------------
-# Tiap pola menghasilkan token dari group yang ditangkap.
+# --- Pattern harvest (regex over PHP/JS file contents) -------------------------------
+# Each pattern produces tokens from the captured group.
 _REST_RE = re.compile(
     r"register_rest_route\s*\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]")
 _SHORTCODE_RE = re.compile(
@@ -45,16 +45,16 @@ _FORM_FIELD_RE = re.compile(
     r"""name\s*=\s*['"]([^'"]+)['"]""")
 _REQUEST_KEY_RE = re.compile(
     r"""\$_(?:GET|POST|REQUEST|COOKIE)\s*\[\s*['"]([^'"]+)['"]""")
-# Versi di nama file, mis. jquery-3.6.0.min.js -> "3.6.0" (bukan token
-# wordlist, tapi berguna untuk deps.py — tidak dipakai di sini).
+# Version in the file name, e.g. jquery-3.6.0.min.js -> "3.6.0" (not a token
+# wordlist, but useful for deps.py — not used here).
 
 
 def _add_token(tokens, sources, category, value):
-    """Tambah satu token mentah: pecah jadi segmen + sub-bagian.
+    """Add one raw token: split into segments + sub-parts.
 
     - "my-plugin/v1/items" -> "my-plugin", "v1", "items", "my", "plugin".
     - "my_option_name" -> "my_option_name", "my", "option", "name".
-    Token disimpan lowercase, unik (set), dan dicatat jumlah per kategori.
+    Token saved lowercase, unique (set), and recorded count per category.
     """
     if not value:
         return
@@ -69,9 +69,9 @@ def _add_token(tokens, sources, category, value):
                 if part:
                     candidates.add(part.lower())
     for tok in candidates:
-        # Hanya token path/identifier yang valid untuk ffuf — buang
-        # noise dari route regex WP, mis. "(?P<id>\d+)" dari
-        # '/items/(?P<id>\d+)' (segmen "items" tetap kepanen).
+        # Only path/identifier tokens valid for ffuf — discard
+        # noise from route regex WP, e.g. "(?P<id>\d+)" from
+        # '/items/(?P<id>\d+)' (segment "items" still harvested).
         if (len(tok) >= _MIN_TOKEN_LEN
                 and re.fullmatch(r"[a-z0-9][a-z0-9_\-/]*", tok)):
             if tok not in tokens:
@@ -80,7 +80,7 @@ def _add_token(tokens, sources, category, value):
 
 
 def _harvest_text(tokens, sources, text):
-    """Panen semua pola dari satu isi file (teks)."""
+    """Harvest all pattern from one contents file (text)."""
     for namespace, route in _REST_RE.findall(text):
         _add_token(tokens, sources, "rest_routes", namespace)
         _add_token(tokens, sources, "rest_routes", route)
@@ -99,26 +99,26 @@ def _harvest_text(tokens, sources, text):
 
 
 def harvest_wordlist(root_dir, out_path=None, audit_dir=None):
-    """Panen wordlist dari kode plugin di `root_dir`.
+    """Harvest wordlist from code plugin in `root_dir`.
 
-    - `root_dir`: direktori root plugin/tema hasil ekstrak (wajib ada).
-    - `out_path`: file wordlist tujuan. Bila None: pakai
-      <audit_dir>/wordlist.txt bila `audit_dir` diberikan, kalau tidak
-      /tmp/wp-audit-wordlist-<nama-plugin>.txt.
-    - Mengembalikan {"count", "path", "sources": {...}}; "sources"
-      menghitung token unik per kategori (rest_routes, ajax_actions,
+    - `root_dir`: directory root plugin/themes result extract (required exists).
+    - `out_path`: destination wordlist file. If None: use
+      <audit_dir>/wordlist.txt if `audit_dir` is given, if not
+      /tmp/wp-audit-wordlist-<name-plugin>.txt.
+    - Return {"count", "path", "sources": {...}}; "sources"
+      count token unique per category (rest_routes, ajax_actions,
       options, shortcodes, form_fields, request_keys).
-    - Bila root_dir tidak ada / tidak ada token: tetap menulis file
-      (boleh kosong) dan mengembalikan count 0 — pemanggil (Stage 3)
-      yang memutuskan fallback ke wordlist inline.
+    - If root_dir is not present / no tokens are present: still write the file
+      (may be empty) and return count 0 — caller (Stage 3)
+      that decides fallback to wordlist inline.
     """
     root_dir = os.path.abspath(root_dir) if root_dir else ""
     tokens = set()
     sources = {}
     if os.path.isdir(root_dir):
         for dirpath, dirnames, filenames in os.walk(root_dir):
-            # Lewati direktori yang tidak relevan (in-place, supaya
-            # os.walk tidak masuk ke dalamnya).
+            # Skip directory that not relevant (in-place, so that
+            # os.walk not enter to inside it).
             dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
             for fname in filenames:
                 if not fname.endswith((".php", ".js")):
@@ -148,12 +148,12 @@ def harvest_wordlist(root_dir, out_path=None, audit_dir=None):
 
 
 def harvest_from_static(static_data, out_path=None, audit_dir=None):
-    """Panen wordlist dari `entry_points` di static.json (tanpa baca file).
+    """Harvest wordlist from `entry_points` in static.json (without read file).
 
-    Dipakai bila root_dir plugin tidak tersedia lagi (mis. hasil audit
-    lama yang hanya menyisakan static.json) — token diambil dari nama
-    entry point yang sudah direkam static.analyze(): route REST dipecah
-    per segmen, aksi AJAX/shortcode dipakai utuh.
+    Used if the plugin root_dir is not available anymore (e.g. an audit result
+    old one that only leaves static.json) — tokens taken from the name
+    entry point that already recorded static.analyze(): route REST split
+    per segment, action AJAX/shortcode used intact.
     """
     tokens = set()
     sources = {}
@@ -228,9 +228,9 @@ def load_target_wordlist(slug):
 
 if __name__ == "__main__":
     import sys
-    # Tes cepat manual: python3 -m wpaudit.wordlists <root_dir> [out]
+    # Test fast manual: python3 -m wpaudit.wordlists <root_dir> [out]
     root = sys.argv[1] if len(sys.argv) > 1 else "."
     out = sys.argv[2] if len(sys.argv) > 2 else None
     result = harvest_wordlist(root, out)
     print("wordlist: %d token -> %s" % (result["count"], result["path"]))
-    print("sumber: %s" % result["sources"])
+    print("source: %s" % result["sources"])

@@ -1,36 +1,37 @@
-"""Akses ke 35 custom skill yang dikodekan sebagai data (data/skills/).
+"""Access to the 35 custom skills encoded as data (data/skills/).
 
-Tiap skill di ~/workspace/custom-skills/<skill-id>/SKILL.md diringkas
-menjadi satu file JSON di data/skills/<skill-id>.json berisi yang
-actionable saja: tujuan, kelas bug, checklist taktik, pola grep,
-petunjuk probe dinamis, dan aturan keras. SKILL.md asli tetap sumber
-lengkapnya — file JSON di sini hanya ringkasan yang bisa dibaca mesin.
+Each skill in ~/workspace/custom-skills/<skill-id>/SKILL.md is summarised
+into one JSON file at data/skills/<skill-id>.json containing only what is
+actionable: purpose, bug classes, tactic checklists, grep patterns,
+dynamic probe hints, and hard rules. The original SKILL.md stays the full
+source — the JSON files here are only machine-readable summaries.
 
-Path data relatif terhadap paket (bukan cwd), mengikuti pola matrix.py,
-supaya bisa diimpor dari mana saja. Impor modul ini tanpa efek samping.
+Data paths are relative to the package (not cwd), following the matrix.py
+pattern, so they can be imported from anywhere. Importing this module has
+no side effects.
 """
 
 import json
 import os
 
-# Cache modul supaya file JSON tidak dibaca ulang tiap panggilan.
+# Module cache so JSON files are not re-read on every call.
 _INDEX_CACHE = None
 _SKILL_CACHE = {}
 
 
 def _skills_dir():
-    """Direktori data/skills relatif terhadap paket, bukan cwd."""
+    """The data/skills directory, relative to the package, not cwd."""
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(here, "..", "data", "skills")
 
 
 def _data_path(filename):
-    """Path file data relatif terhadap paket, bukan cwd."""
+    """Data file path relative to the package, not cwd."""
     return os.path.join(_skills_dir(), filename)
 
 
 def load_index():
-    """Baca data/skills/skills_index.json -> dict {"count": n, "skills": [...]}."""
+    """Read data/skills/skills_index.json -> dict {"count": n, "skills": [...]}."""
     global _INDEX_CACHE
     if _INDEX_CACHE is None:
         with open(_data_path("skills_index.json"), encoding="utf-8") as f:
@@ -39,21 +40,21 @@ def load_index():
 
 
 def list_skills():
-    """Kembalikan daftar ringkas semua skill dari index.
+    """Return the short list of all skills from the index.
 
-    Tiap entri: {"id", "name", "category", "file", "summary"}.
-    Urutan mengikuti skills_index.json (alfabetis per id).
+    Each entry: {"id", "name", "category", "file", "summary"}.
+    Order follows skills_index.json (alphabetical by id).
     """
     return list(load_index().get("skills", []))
 
 
 def get_skill(skill_id):
-    """Baca satu skill lengkap dari data/skills/<skill_id>.json -> dict.
+    """Read one full skill from data/skills/<skill_id>.json -> dict.
 
-    Dict berisi: id, name, category, purpose, bug_classes, checklists,
+    The dict contains: id, name, category, purpose, bug_classes, checklists,
     grep_patterns, probe_hints, key_rules, source_file.
-    Mengembalikan None bila skill_id tidak dikenal (bukan exception,
-    supaya pemanggil bisa lanjut dengan skill lain).
+    Return None when skill_id is unknown (not an exception,
+    so the caller can continue with another skill).
     """
     if skill_id in _SKILL_CACHE:
         return _SKILL_CACHE[skill_id]
@@ -67,16 +68,16 @@ def get_skill(skill_id):
 
 
 def _norm(text):
-    """Normalisasi kelas bug / vector id untuk pencocokan (huruf kecil, strip)."""
+    """Normalise a bug class / vector id for matching (lowercase, strip)."""
     return str(text).strip().lower()
 
 
 def skills_for_bug_class(bug_class):
-    """Kembalikan skill yang relevan untuk satu kelas bug.
+    """Return the skills relevant to one bug class.
 
-    Cocok bila bug_class sama dengan (atau terkandung dalam) salah satu
-    bug_classes skill, atau muncul di probe_hints-nya. Pencocokan
-    case-insensitive. Contoh: "stored-xss" -> bug-bounty-hunt-xss,
+    A match is when bug_class equals (or is contained in) one of
+    the skill's bug_classes, or appears in its probe_hints. Matching is
+    case-insensitive. Example: "stored-xss" -> bug-bounty-hunt-xss,
     bug-bounty-hunt-web, patchstack-bug-bounty, attack-vector-thinking.
     """
     want = _norm(bug_class)
@@ -88,8 +89,8 @@ def skills_for_bug_class(bug_class):
         if skill is None:
             continue
         classes = [_norm(c) for c in skill.get("bug_classes", [])]
-        # Cocok persis, atau salah satu mengandung yang lain
-        # ("sqli" cocok dengan "blind-sqli", "xss" cocok "stored-xss").
+        # Exact match, or one contains the other
+        # ("sqli" matches "blind-sqli", "xss" matches "stored-xss").
         if any(want == c or want in c or c in want for c in classes):
             out.append(skill)
             continue
@@ -100,13 +101,13 @@ def skills_for_bug_class(bug_class):
 
 
 def skills_for_vector(vector_id):
-    """Kembalikan skill yang relevan untuk satu vector attack_matrix.json.
+    """Return the skills relevant to one vector in attack_matrix.json.
 
-    Vector dicari di data/attack_matrix.json; skill cocok bila salah satu
-    bug_classes vector ada di bug_classes skill, atau vector id-nya
-    disebut di probe_hints skill. Bila attack_matrix.json belum ada
-    (atau vector_id tidak dikenal), kembalikan [] — pemanggil tetap bisa
-    memakai skills_for_bug_class() sebagai fallback.
+    The vector is looked up in data/attack_matrix.json; a skill matches when
+    one of the vector's bug_classes is in the skill's bug_classes, or the
+    vector id is mentioned in the skill's probe_hints. When attack_matrix.json
+    does not exist yet (or vector_id is unknown), return [] — the caller can
+    still use skills_for_bug_class() as a fallback.
     """
     matrix_path = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "data",
@@ -140,7 +141,7 @@ def skills_for_vector(vector_id):
 
 
 if __name__ == "__main__":
-    # Cek cepat manual: python3 -m wpaudit.skills
+    # Quick manual check: python3 -m wpaudit.skills
     print("total skill: %d" % len(list_skills()))
     for s in skills_for_bug_class("stored-xss"):
         print("stored-xss ->", s["id"])

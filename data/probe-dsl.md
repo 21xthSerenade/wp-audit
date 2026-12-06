@@ -43,7 +43,7 @@ does not exist in the plan, that probe is skipped (verdict `skipped` + note).
 [
   {
     "id": "harvest-nonce",
-    "title": "Panen _wpnonce dari halaman setting (Subscriber)",
+    "title": "Harvest _wpnonce from the settings page (Subscriber)",
     "method": "GET",
     "url_template": "{lab}/wp-admin/admin.php?page=target-settings",
     "role": "subscriber",
@@ -53,7 +53,7 @@ does not exist in the plan, that probe is skipped (verdict `skipped` + note).
   },
   {
     "id": "use-nonce",
-    "title": "Pakai nonce hasil panen untuk aksi plugin",
+    "title": "Use the harvested nonce for the plugin action",
     "method": "POST",
     "url_template": "{lab}/wp-admin/admin-post.php",
     "data": "action=target_action&_wpnonce={target_nonce}",
@@ -103,7 +103,7 @@ Meaning:
   **PASSES** (status matches expected) **AND** the negative control **PASSES**
   (blocked as expected).
 - If either control fails → verdict drops to `inconclusive` +
-  note `control pair gagal — jangan klaim finding`.
+  note `control pair failed — do not claim a finding`.
 - Control results are stored in `result["controls"]`:
 
 ```json
@@ -119,10 +119,10 @@ Meaning:
 
 - If a probe does **NOT** declare controls, the old behavior stays
   (`CONFIRMED` from status + marker only) — but the `note` records
-  `tanpa control pair`, so the reader knows the proof has not been
+  `no control pair`, so the reader knows the proof has not been
   controlled yet.
 - If the cookie jar for a control role is not available in `cookies`,
-  that control is recorded as `passed: false` + note `cookie jar tidak tersedia`
+  that control is recorded as `passed: false` + note `cookie jar not available`
   (not silently skipped) — and `CONFIRMED` still drops to
   `inconclusive`.
 

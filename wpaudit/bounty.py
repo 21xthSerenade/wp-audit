@@ -185,7 +185,7 @@ def cmd_bounty(args):
 #       try:
 #           from . import bounty as bounty_mod
 #       except ImportError:
-#           print("bounty: modul bounty belum tersedia.")
+#           print("bounty: bounty module not available.")
 #           return 2
 #       parser = bounty_mod.build_bounty_parser()
 #       return bounty_mod.cmd_bounty(parser.parse_args(rest))

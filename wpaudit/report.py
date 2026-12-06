@@ -1,27 +1,27 @@
-"""Render laporan audit (report.md) dan entri ledger dari data audit.
+"""Render the audit report (report.md) and ledger entries from audit data.
 
-Gaya laporan mengikuti tiga laporan contoh di ~/workspace/patchstack/:
+The report style follows three example reports in ~/workspace/patchstack/:
 google-site-kit/audit-report-1.193.0.md, redirection/audit-report-5.10.1.md,
-duplicate-post/audit-report-4.7.md — judul + tabel verdict, freshness,
-ringkasan statis dengan counts, tabel probe dinamis P1..Pn dengan
+duplicate-post/audit-report-4.7.md — title + verdict table, freshness,
+static summary with counts, dynamic probe table P1..Pn with
 Expected/Got/Verdict, weak candidates, cleanup, compliance.
 
-``render_report(audit_dir, data)`` menulis ``<audit_dir>/report.md`` dan
-mengembalikan path-nya (sesuai ARCHITECTURE.md). Bila ``audit_dir`` kosong
-(None/""), kembalikan string markdown-nya saja (berguna untuk pengujian).
-``render_ledger_entry(finding, meta)`` hanya mengembalikan string entri —
-penambahan ke ledger.md tetap manual / atas persetujuan Arief.
+``render_report(audit_dir, data)`` writes ``<audit_dir>/report.md`` and
+returns its path (per ARCHITECTURE.md). When ``audit_dir`` is empty
+(None/""), return just the markdown string (useful for testing).
+``render_ledger_entry(finding, meta)`` only returns the entry string —
+adding it to ledger.md stays manual / with the user's approval.
 """
 
 import os
 import re
 from datetime import datetime, timezone
 
-try:  # dipakai sebagai paket (wp-audit/wpaudit/...)
+try:  # used as a package (wp-audit/wpaudit/...)
     from .cvss import score as cvss_score, severity as cvss_severity
     from .verdict import draft_patchstack_report as _draft_patchstack_report
     from . import __version__ as _TOOL_VERSION
-except ImportError:  # dipakai sebagai modul lepas (python3 report.py)
+except ImportError:  # used as a standalone module (python3 report.py)
     try:
         from cvss import score as cvss_score, severity as cvss_severity
     except ImportError:
@@ -39,7 +39,7 @@ __all__ = ["render_report", "render_ledger_entry",
 
 
 def _get(data, *keys, default=None):
-    """Ambil nilai bersarang secara aman: _get(d, 'a', 'b')."""
+    """Get a nested value safely: _get(d, 'a', 'b')."""
     cur = data
     for key in keys:
         if isinstance(cur, dict):
@@ -52,7 +52,7 @@ def _get(data, *keys, default=None):
 
 
 def _table(rows, headers):
-    """Bangun tabel Markdown dari daftar baris (list of list of str)."""
+    """Build a Markdown table from a list of rows (list of list of str)."""
     lines = ["| " + " | ".join(headers) + " |",
              "| " + " | ".join("---" for _ in headers) + " |"]
     for row in rows:
@@ -115,7 +115,7 @@ def _render_freshness(fetch, ps):
 
 
 def _render_static(static):
-    """Bagian 2: ringkasan statis dengan counts."""
+    """Section 2: static summary with counts."""
     lines = ["## 2. Static audit", ""]
     if not isinstance(static, dict) or not static:
         lines.append("Static audit not run / no data.")
@@ -168,8 +168,8 @@ def _render_static(static):
 
 
 def _render_dynamic(dynamic):
-    """Bagian 3: tabel probe dinamis P1..Pn dengan Expected/Got/Verdict."""
-    lines = ["## 3. Dynamic probes (phone lab, single curl, one at a time)",
+    """Section 3: dynamic probe table P1..Pn with Expected/Got/Verdict."""
+    lines = ["## 3. Dynamic probes (local lab, single curl, one at a time)",
              ""]
     if not isinstance(dynamic, dict) or not dynamic:
         lines.append("Dynamic probes not run (static-only).")
@@ -212,7 +212,7 @@ def _render_dynamic(dynamic):
 
 
 def _render_weak(verdict, static, dynamic):
-    """Bagian 4: weak candidates (bukan findings — jangan dilaporkan)."""
+    """Section 4: weak candidates (not findings — do not report them)."""
     weak = []
     for src in (static, dynamic, verdict):
         if isinstance(src, dict):
@@ -236,12 +236,12 @@ def _render_weak(verdict, static, dynamic):
 
 
 def render_patchstack_draft(finding, meta):
-    """Draf laporan Patchstack per finding (Bahasa Inggris), DRAFT saja.
+    """Patchstack report draft per finding (in English), DRAFT only.
 
-    Mengikuti references/report-templates.md (judul, summary, affected,
-    preconditions, steps, PoC, impact + CVSS, remediation). Ini HANYA
-    draf — persetujuan manual Arief wajib, dan tool TIDAK PERNAH submit.
-    Dipakai untuk ``patchstack-draft.md`` di tiap folder finding.
+    Follows references/report-templates.md (title, summary, affected,
+    preconditions, steps, PoC, impact + CVSS, remediation). This is ONLY
+    a draft — the user's manual approval is required, and the tool NEVER submits.
+    Used for ``patchstack-draft.md`` in each finding folder.
     """
     finding = finding or {}
     meta = meta or {}
@@ -252,13 +252,13 @@ def render_patchstack_draft(finding, meta):
     if _draft_patchstack_report is not None:
         return _draft_patchstack_report(finding, meta, ps, cvss, vector,
                                         evidence)
-    # Fallback bila verdict.py tidak bisa diimpor: draf minimal mandiri.
+    # Fallback when verdict.py cannot be imported: a minimal standalone draft.
     name = meta.get("name") or meta.get("slug") or "Plugin"
     version = meta.get("version") or "?"
     lines = [
-        "> **DRAFT — DO NOT SUBMIT.** Draf ini dibuat oleh wp-audit dan "
-        "WAJIB disetujui Arief secara manual sebelum dikirim ke "
-        "Patchstack. Tool ini tidak pernah submit sendiri.",
+        "> **DRAFT — DO NOT SUBMIT.** This draft was created by wp-audit and "
+        "MUST be approved manually by the user before sending to "
+        "Patchstack. This tool never submits by itself.",
         "",
         "# [%s %s] %s" % (name, version,
                           finding.get("title") or "Vulnerability"),
@@ -274,7 +274,7 @@ def render_patchstack_draft(finding, meta):
         "- File/line: `%s:%s`" % (finding.get("file") or "?",
                                   finding.get("line") or "?"),
         "- CVSS v3.1: %s (`%s`)"
-        % (cvss if cvss is not None else "belum dinilai", vector or ""),
+        % (cvss if cvss is not None else "not assessed yet", vector or ""),
         "",
         "## Preconditions",
         "",
@@ -282,7 +282,7 @@ def render_patchstack_draft(finding, meta):
         "",
         "## Steps to reproduce",
         "",
-        "[ISI LANGKAH REPRODUKSI DARI PoC LAB]",
+        "[FILL IN REPRODUCTION STEPS FROM THE LAB POC]",
         "",
         "## Impact",
         "",
@@ -297,12 +297,12 @@ def render_patchstack_draft(finding, meta):
 
 
 def build_audit_json(data):
-    """Bangun ringkasan lengkap audit sebagai dict (untuk audit.json).
+    """Build the full audit summary as a dict (for audit.json).
 
-    Dipakai CLI untuk menulis ``audit.json`` di samping ``report.md``;
-    ``render_report()`` juga memanggilnya otomatis. Struktur: identitas
-    tool + plugin, ringkasan statis/dinamis, verdict (termasuk gate,
-    warnings, duplicate check), daftar findings, dan compliance.
+    Used by the CLI to write ``audit.json`` next to ``report.md``;
+    ``render_report()`` also calls it automatically. Structure: tool +
+    plugin identity, static/dynamic summaries, verdict (including gate,
+    warnings, duplicate check), findings list, and compliance.
     """
     data = data or {}
     fetch = data.get("fetch") or data.get("meta") or {}
@@ -366,9 +366,9 @@ def build_audit_json(data):
 
 
 def write_audit_json(audit_dir, data):
-    """Tulis audit.json (dari build_audit_json) di samping report.md.
+    """Write audit.json (from build_audit_json) next to report.md.
 
-    Mengembalikan path file, atau None bila audit_dir kosong.
+    Return the file path, or None when audit_dir is empty.
     """
     if not audit_dir:
         return None
@@ -383,10 +383,10 @@ def write_audit_json(audit_dir, data):
 
 
 def _severity_folder(finding):
-    """Nama folder level severity untuk satu finding.
+    """Severity-level folder name for one finding.
 
-    Zero-day = flag ``zero_day=True`` (bukan dari skor). Selain itu dari
-    skor CVSS lewat cvss.severity(): None/Low -> low, Medium -> medium,
+    Zero-day = flag ``zero_day=True`` (not from the score). Otherwise from
+    the CVSS score via cvss.severity(): None/Low -> low, Medium -> medium,
     High -> high, Critical -> critical.
     """
     if finding.get("zero_day") is True:
@@ -405,17 +405,17 @@ def _severity_folder(finding):
 
 
 def _slug_from_audit_dir(audit_dir):
-    """Ambil slug dari nama direktori audit ``<slug>-<version>``."""
+    """Take the slug from the audit directory name ``<slug>-<version>``."""
     base = os.path.basename(os.path.abspath(audit_dir))
     parts = base.split("-")
-    # Buang segmen versi di ujung (segmen yang diawali angka: 5.10.1).
+    # Drop the trailing version segment (a segment starting with a digit: 5.10.1).
     while len(parts) > 1 and parts[-1] and parts[-1][0].isdigit():
         parts.pop()
     return "-".join(parts) or base
 
 
 def _safe_folder_name(text):
-    """Nama folder aman: hanya huruf/angka/'-'/'_', sisanya '_'."""
+    """Safe folder name: only letters/digits/'-'/'_', the rest '_'."""
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", str(text or "finding"))
     return cleaned.strip("_") or "finding"
 
@@ -428,7 +428,7 @@ def _write_text(path, content):
 
 
 def _finding_steps(finding):
-    """Langkah PoC (list string) dari berbagai kunci yang mungkin ada."""
+    """PoC steps (list of strings) from whichever keys may be present."""
     steps = (finding.get("steps") or finding.get("poc_steps")
              or (finding.get("dynamic_evidence") or {}).get("steps")
              or (finding.get("evidence") or {}).get("steps")
@@ -561,9 +561,9 @@ def _render_documentation_md(finding, meta):
                     "check to the affected handler, and escape output "
                     "when rendering.")
     lines.append("")
-    # Verbose log excerpt (spec update #3): bukti kontekstual supaya
-    # folder level ini self-contained — kutipan log yang relevan dengan
-    # finding ini, diisi koordinator dari progress.log saat render.
+    # Verbose log excerpt (spec update #3): contextual evidence so
+    # this level folder is self-contained — log quotes relevant to
+    # this finding, filled in by the coordinator from progress.log at render.
     excerpt = finding.get("log_excerpt")
     if excerpt:
         lines.append("## Verbose log (excerpt)")
@@ -592,7 +592,7 @@ def _render_manual_test_md(finding, meta, lang="en"):
     lines = [
         "# Manual Test — %s" % (finding.get("title") or "Finding"),
         "",
-        "Run this yourself in the phone lab when the automated PoC was "
+        "Run this yourself in the local lab when the automated PoC was "
         "blocked or has not run yet.",
         "",
         "## Preparation",
@@ -608,7 +608,7 @@ def _render_manual_test_md(finding, meta, lang="en"):
     ]
     if steps:
         for n, step in enumerate(steps, 1):
-            lines.append("%d. Run this one command in Termux, wait for "
+            lines.append("%d. Run this one command in your terminal, wait for "
                          "the result, then continue:" % n)
             lines.append("")
             lines.append("   ```sh")
@@ -652,11 +652,11 @@ def _render_manual_test_md(finding, meta, lang="en"):
 
 
 def _render_manual_test_md_id(finding, meta, name, version, steps):
-    """manual-test.md versi Bahasa Indonesia (setting language=id)."""
+    """manual-test.md Indonesian version (language=id setting)."""
     lines = [
         "# Tes Manual — %s" % (finding.get("title") or "Finding"),
         "",
-        "Panduan ini untuk Arief: jalankan sendiri di lab HP (Termux) "
+        "Panduan ini untuk Anda: jalankan sendiri di lab lokal "
         "bila PoC otomatis terblokir atau belum sempat dijalankan.",
         "",
         "## Persiapan",
@@ -672,7 +672,7 @@ def _render_manual_test_md_id(finding, meta, name, version, steps):
     ]
     if steps:
         for n, step in enumerate(steps, 1):
-            lines.append("%d. Jalankan satu perintah ini di Termux, "
+            lines.append("%d. Jalankan satu perintah ini di terminal, "
                          "tunggu hasilnya, baru lanjut:" % n)
             lines.append("")
             lines.append("   ```sh")
@@ -751,8 +751,8 @@ def _render_technique_md(finding, meta):
         "by the same guard are not re-tested blindly.",
         "",
     ]
-    # Dedup info (spec update #3): bila finding ini hasil gabungan
-    # beberapa vector/temuan sejenis, catat semuanya di sini.
+    # Dedup info (spec update #3): when this finding is the merge of
+    # several similar vectors/findings, record them all here.
     vectors = finding.get("vectors")
     merged = finding.get("merged_from")
     if vectors or merged:
@@ -777,28 +777,28 @@ def _render_technique_md(finding, meta):
 
 
 def render_finding_folders(audit_dir, findings, meta=None, lang="en"):
-    """Bangun struktur folder hasil per target di samping direktori audit.
+    """Build the per-target results folder structure next to the audit directory.
 
-    ``results-<slug>/`` dibuat di samping (sibling) ``audit_dir``,
-    berisi subfolder per severity (``low/``, ``medium/``, ``high/``,
-    ``critical/``, ``zero-day/``) — folder level HANYA dibuat bila ada
-    finding di level itu. Bila tidak ada finding sama sekali, TIDAK ADA
-    folder yang dibuat (laporan audit tetap dibuat di direktori audit).
+    ``results-<slug>/`` is created next to (sibling of) ``audit_dir``,
+    containing one subfolder per severity (``low/``, ``medium/``, ``high/``,
+    ``critical/``, ``zero-day/``) — a level folder is ONLY created when there
+    is a finding at that level. When there are no findings at all, NO
+    folder is created (the audit report is still created in the audit directory).
 
-    Tiap finding mendapat satu folder ``<finding-id>/`` berisi 5 file:
+    Each finding gets one ``<finding-id>/`` folder with 5 files:
     ``poc.md``, ``documentation.md``, ``manual-test.md``,
-    ``technique.md``, dan ``patchstack-draft.md`` (draf SAJA — tool
-    tidak pernah submit).
+    ``technique.md``, and ``patchstack-draft.md`` (draft ONLY — the tool
+    never submits).
 
-    Severity dari skor CVSS (``cvss.severity``); zero-day = flag
-    ``zero_day=True`` (bukan dari skor). Slug diambil dari ``meta``,
-    lalu dari finding, lalu dari nama ``audit_dir`` (``<slug>-<version>``).
+    Severity comes from the CVSS score (``cvss.severity``); zero-day = flag
+    ``zero_day=True`` (not from the score). The slug is taken from ``meta``,
+    then from the finding, then from the ``audit_dir`` name (``<slug>-<version>``).
 
-    ``lang`` mengatur bahasa manual-test.md saja (spec #9): "en"
-    (default) atau "id". File lain selalu English.
+    ``lang`` sets the language of manual-test.md only (spec #9): "en"
+    (default) or "id". All other files are always English.
 
-    Mengembalikan list path folder finding yang dibuat (kosong bila
-    tidak ada finding).
+    Return the list of finding folder paths created (empty when
+    there are no findings).
     """
     findings = [f for f in (findings or []) if isinstance(f, dict)]
     if not findings:
@@ -821,8 +821,8 @@ def render_finding_folders(audit_dir, findings, meta=None, lang="en"):
         level = _severity_folder(finding)
         folder_id = _safe_folder_name(finding.get("id") or "finding")
         folder = os.path.join(results_root, level, folder_id)
-        # Attack narrative (spec #10): cerita rantai tactic -> probe
-        # -> exploit -> impact, ditulis ke documentation.md.
+        # Attack narrative (spec #10): the tactic -> probe chain story
+        # -> exploit -> impact, written to documentation.md.
         if not finding.get("narrative"):
             try:
                 from . import narrative as _narr_mod
@@ -844,14 +844,14 @@ def render_finding_folders(audit_dir, findings, meta=None, lang="en"):
 
 
 def render_report(audit_dir, data):
-    """Gabung fetch + static + dynamic + verdict menjadi report.md.
+    """Combine fetch + static + dynamic + verdict into report.md.
 
-    ``data`` boleh berisi kunci ``fetch`` / ``static`` / ``dynamic`` /
-    ``verdict`` (masing-masing dict hasil load JSON), atau kunci datar
-    (``meta``, ``ps``, ...). Menulis ``<audit_dir>/report.md`` dan
-    ``<audit_dir>/audit.json`` (ringkasan lengkap via
-    ``build_audit_json``) dan mengembalikan path report.md; bila
-    ``audit_dir`` kosong, kembalikan string markdown.
+    ``data`` may contain ``fetch`` / ``static`` / ``dynamic`` /
+    ``verdict`` keys (each a dict from loading JSON), or flat keys
+    (``meta``, ``ps``, ...). Writes ``<audit_dir>/report.md`` and
+    ``<audit_dir>/audit.json`` (full summary via
+    ``build_audit_json``) and returns the report.md path; when
+    ``audit_dir`` is empty, return the markdown string.
     """
     data = data or {}
     fetch = data.get("fetch") or data.get("meta") or {}
@@ -920,11 +920,11 @@ def render_report(audit_dir, data):
         lines.append("VDP: %s." % vdp)
     lines.append("")
 
-    # Bagian 7: compliance — yang TIDAK dilakukan.
+    # Section 7: compliance — what was NOT done.
     lines.append("## 7. Compliance")
     lines.append("")
     lines.append("- Nothing submitted to Patchstack (the tool never "
-                 "submits; a draft needs manual approval from Arief).")
+                 "submits; a draft needs manual approval from the user).")
     lines.append("- No vendor contacted.")
     lines.append("- Lab-only: all dynamic probes ran on the local lab "
                  "(localhost), never on live sites, never on real data.")
@@ -947,17 +947,17 @@ def render_report(audit_dir, data):
     path = os.path.join(audit_dir, "report.md")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(markdown)
-    # audit.json selalu ditulis di samping report.md (ringkasan lengkap).
+    # audit.json is always written next to report.md (full summary).
     write_audit_json(audit_dir, data)
     return path
 
 
 def render_ledger_entry(finding, meta):
-    """Satu entri ledger bernomor, mengikuti format ledger.md.
+    """One numbered ledger entry, following the ledger.md format.
 
-    Mengembalikan string saja — penambahan ke ledger.md tetap manual /
-    atas persetujuan Arief. Nomor entri dari ``meta["ledger_entry_number"]``
-    atau ``finding["ledger_number"]`` (default "N").
+    Return the string only — adding it to ledger.md stays manual /
+    with the user's approval. The entry number comes from ``meta["ledger_entry_number"]``
+    or ``finding["ledger_number"]`` (default "N").
     """
     finding = finding or {}
     meta = meta or {}
@@ -977,18 +977,18 @@ def render_ledger_entry(finding, meta):
     elif cvss_score is not None:
         severity_text = "CVSS %.1f" % float(cvss_score)
     else:
-        severity_text = "CVSS belum dinilai"
+        severity_text = "CVSS not assessed yet"
     lines = [
         "## %s. %s %s — %s — PARKED" % (number, name, version, title),
         "",
         "- **Date parked:** %s" % (meta.get("date_parked")
                                     or finding.get("date_parked")
-                                    or "isi tanggal parkir"),
+                                    or "fill in parking date"),
         "- **Status:** %s." % status,
         "- **Severity:** %s." % severity_text,
         "- **Installs / VDP:** %s installs, Patchstack %s."
         % (meta.get("active_installs") or "?",
-           meta.get("vdp") or "VDP tidak dicatat"),
+           meta.get("vdp") or "VDP not recorded"),
     ]
     chain = finding.get("chain") or []
     if chain:
@@ -1037,7 +1037,7 @@ def render_ledger_entry(finding, meta):
 
 
 if __name__ == "__main__":
-    # Demo cepat: render laporan contoh Redirection + entri W1 Duplicate Post.
+    # Quick demo: render the example Redirection report + Duplicate Post W1 entry.
     _data = {
         "fetch": {"name": "Redirection", "slug": "redirection",
                   "version": "5.10.1", "active_installs": "2,000,000+",
@@ -1064,7 +1064,7 @@ if __name__ == "__main__":
                          "expected": "403", "got": "403 rest_forbidden",
                          "verdict": "CLOSED"}]},
         "verdict": {"decision": "PARK",
-                    "rationale": "NO FINDING untuk strict gate."},
+                    "rationale": "NO FINDING for the strict gate."},
         "audit_date": "2026-12-06",
     }
     print(render_report(None, _data))

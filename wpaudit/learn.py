@@ -1,34 +1,35 @@
-"""wp-audit — mode belajar (STUB v1.1).
+"""wp-audit — learn mode (STUB v1.1).
 
-DESAIN (belum diimplementasikan — target v1.1):
-    `wp-audit learn <slug>` menjalankan audit seperti biasa, tapi di
-    setiap langkah ia MENJELASKAN dalam Bahasa Indonesia apa yang sedang
-    terjadi dan kenapa:
+DESIGN (not implemented yet — v1.1 target):
+    `wp-audit learn <slug>` runs an audit as usual, but at
+    each step it EXPLAINS in Indonesian what is happening
+    and why:
 
-    - Tiap vector di attack matrix: apa kerentanannya, kenapa kelas itu
-      berbahaya di WordPress, dan contoh pola kode yang dicari.
-    - Tiap probe dinamis: apa yang diuji, respons seperti apa yang
-      menandakan rentan vs aman, dan cara membaca hasilnya.
-    - Tiap temuan: rantai sebab-akibat (root -> guard -> missing
-      condition) dengan bahasa awam, plus apa yang harus dipelajari
-      selanjutnya (mis. "baca tentang capability check di WP").
+    - Each vector in the attack matrix: what the vulnerability is,
+      why that class is dangerous in WordPress, and example code
+      patterns to look for.
+    - Each dynamic probe: what is tested, what kind of response
+      signals vulnerable vs safe, and how to read the result.
+    - Each finding: the cause-and-effect chain (root -> guard ->
+      missing condition) in plain language, plus what to learn
+      next (e.g. "read about capability checks in WP").
 
-    Tujuannya: Arief belajar taktik sambil menonton log audit berjalan
-    (bukan sekadar menerima laporan akhir). Penjelasan memakai data
-    yang sudah ada — attack_matrix.json, probe_library.json, dan
-    references/audit-checklists.md — tanpa AI dan tanpa API eksternal.
+    Goal: The user learns tactics while watching the audit log run
+    (not just receiving the final report). Explanations use data
+    that already exists — attack_matrix.json, probe_library.json, and
+    references/audit-checklists.md — no AI and no external API.
 
-    cmd_learn() di bawah dengan sengaja hanya mencetak pesan v1.1 dan
-    mengembalikan exit code 2 — JANGAN pura-pura menjalankan audit
-    sambil menjelaskan.
+    cmd_learn() below deliberately only prints the v1.1 message and
+    returns exit code 2 — DO NOT fake running an audit
+    while explaining.
 """
 
-# v1.1 — belum diimplementasikan.
+# v1.1 — not implemented yet.
 
 
 def cmd_learn(args):
     """Handler CLI `wp-audit learn <slug>` (stub v1.1)."""
-    print("v1.1 — mode belajar (wp-audit learn) belum diimplementasikan")
+    print("v1.1 — learn mode (wp-audit learn) not implemented yet")
     return 2
 
 

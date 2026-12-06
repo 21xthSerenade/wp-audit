@@ -432,12 +432,12 @@ def register_parser(subparsers):
     """
     parser = subparsers.add_parser(
         "hotspots", help="rank code hotspots from a cached static audit")
-    parser.add_argument("slug", help="slug plugin/tema wordpress.org")
+    parser.add_argument("slug", help="wordpress.org plugin/theme slug")
     parser.add_argument("--audit-dir", default=None,
-                        help="direktori audit (default: audit terbaru "
-                             "untuk slug itu)")
+                        help="audit directory (default: latest audit "
+                             "for that slug)")
     parser.add_argument("--audits-dir", default="audits",
-                        help="direktori riwayat audit")
+                        help="audit history directory")
     parser.set_defaults(func=cmd_hotspots)
     return parser
 
