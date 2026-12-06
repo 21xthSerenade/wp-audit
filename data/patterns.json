@@ -1,5 +1,5 @@
 {
-  "_notes": "All regex patterns for the wp-audit static engine. Data, not hardcoded in .py — so patterns can be added without touching code. Comments/notes in English. severity_hint = only an initial estimate, NOT a verdict: static findings always have candidate status until proven in the lab. Spec update #6 (2026-12-06): +4 nonce patterns in gates (nonce-create, nonce-field, nonce-localize, nonce-rest-header) and +6 deep file-handling patterns in sinks (sink-phar-scheme, sink-file-op-var, sink-zip-extract, sink-xml-parser-upload, sink-csv-export, sink-exif-read).",
+  "_notes": "All regex patterns for the wp-audit static engine. Data, not hardcoded in .py — so patterns can be added without touching code. Comments/notes in English. severity_hint = only an initial estimate, NOT a verdict: static findings always have candidate status until proven in the lab. Spec update #6 (2026-12-06): +4 nonce patterns in gates (nonce-create, nonce-field, nonce-localize, nonce-rest-header) and +6 deep file-handling patterns in sinks (sink-phar-scheme, sink-file-op-var, sink-zip-extract, sink-xml-parser-upload, sink-csv-export, sink-exif-read). Golden-fixture expansion (2026-12-06): +3 user-input patterns in sinks (sink-eval-user-input, sink-create-function-user-input, sink-command-exec-user-input — a code/shell function called directly on a request superglobal is always execution, so no tracing is needed) and sink-sql-var now excludes a $wpdb->prepare() call passed directly as the query argument (prepare() with placeholders is the canonical safe idiom; flagging it was a false positive on the golden-clean fixture).",
   "entry_points": [
     {
       "callback_group": 2,
@@ -366,12 +366,36 @@
       "user_input": false
     },
     {
+      "kind": "sink-eval",
+      "name": "sink-eval-user-input",
+      "note": "eval() called directly on a request superglobal — the argument IS user input, so this is RCE with no tracing needed.",
+      "regex": "\\\\?\\beval\\s*\\(\\s*\\$_(GET|POST|REQUEST|COOKIE)",
+      "severity_hint": "critical",
+      "user_input": true
+    },
+    {
       "kind": "sink-create-function",
       "name": "sink-create-function",
       "note": "create_function() — as dangerous as eval, deprecated in PHP 7.2+.",
       "regex": "\\\\?\\bcreate_function\\s*\\(",
       "severity_hint": "critical",
       "user_input": false
+    },
+    {
+      "kind": "sink-create-function",
+      "name": "sink-create-function-user-input",
+      "note": "create_function() with a request superglobal in its code argument — user input becomes executed PHP code.",
+      "regex": "\\\\?\\bcreate_function\\b[^;\\n]{0,200}\\$_(GET|POST|REQUEST|COOKIE)",
+      "severity_hint": "critical",
+      "user_input": true
+    },
+    {
+      "kind": "sink-exec",
+      "name": "sink-command-exec-user-input",
+      "note": "A shell command function (shell_exec/exec/system/passthru/popen) called directly on a request superglobal — the command IS user input, so this is command injection with no tracing needed.",
+      "regex": "\\\\?\\b(shell_exec|exec|system|passthru|popen)\\s*\\(\\s*\\$_(GET|POST|REQUEST|COOKIE)",
+      "severity_hint": "critical",
+      "user_input": true
     },
     {
       "kind": "sink-assert",
@@ -416,8 +440,8 @@
     {
       "kind": "sink-sql",
       "name": "sink-sql-var",
-      "note": "A $wpdb query from a variable — trace the variable's origin: if built from user input without prepare(), this is SQLi.",
-      "regex": "\\$wpdb->(query|get_results|get_row|get_var|get_col)\\s*\\(\\s*\\$",
+      "note": "A $wpdb query from a variable — trace the variable's origin: if built from user input without prepare(), this is SQLi. A $wpdb->prepare() call passed directly is NOT flagged: prepare() with placeholders is the correct safe idiom, so flagging it would be a false positive on every properly written query.",
+      "regex": "\\$wpdb->(query|get_results|get_row|get_var|get_col)\\s*\\(\\s*\\$(?!wpdb->prepare\\s*\\()",
       "severity_hint": "high",
       "user_input": true
     },

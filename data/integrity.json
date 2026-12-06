@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-06T07:56:22.633218+00:00",
+  "generated_by": "wp-audit doctor --update-manifest",
+  "note": "Regenerate after any probe-library or CVE-corpus update: wp-audit doctor --update-manifest",
+  "files": {
+    "probe_library.json.gz.b64": {
+      "sha256": "5a41c2d733cbc4579eda29e2ef3971aaf16123c016a42727c2cc7a2290c3aacc",
+      "bytes": 261556
+    },
+    "cve_corpus.sqlite3.gz.b64.part00": {
+      "sha256": "b76d9d7dc3ca1483b8c490c67ec5dbdb2f3e04d3c9c59baa486f2e79755e8852",
+      "bytes": 1947226
+    },
+    "cve_corpus.sqlite3.gz.b64.part01": {
+      "sha256": "1f095a3c9bd234d366b317ac433c0bec383a1a703e8147f940d9e71aa4307eb6",
+      "bytes": 1947226
+    },
+    "cve_corpus.sqlite3.gz.b64.part02": {
+      "sha256": "09f0816c304bf79cf5bb71554afde5b2d493a22f4e39126f9ad9a9e9f1ecdc7d",
+      "bytes": 1947226
+    },
+    "cve_corpus.sqlite3.gz.b64.part03": {
+      "sha256": "cf4ca109d7280f2362cc8138c66b6a33850780fe78393e626ef91b4749b541f4",
+      "bytes": 1852374
+    }
+  },
+  "counts": {
+    "probes": 4393,
+    "cve_records": 23612,
+    "cve_ids": 23287,
+    "tiers": {
+      "A": 857,
+      "B": 1918,
+      "C": 20837
+    }
+  }
+}

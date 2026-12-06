@@ -1,0 +1,597 @@
+{
+  "_notes": "Theme-type profiles for profiler.profile_theme(). Same schema as data/plugin_profiles.json, but for WordPress themes: keywords match the theme slug, name and description. priority_vectors are vector ids from attack_matrix.json.",
+  "profiles": {
+    "theme-blog": {
+      "keywords": [
+        "blog",
+        "blogging",
+        "personal blog",
+        "blog theme",
+        "weblog",
+        "travel blog",
+        "tech blog",
+        "holiday"
+      ],
+      "notes": "Most common findings: stored XSS via theme options/customizer values rendered on posts, and customizer settings update without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "post template",
+        "single post",
+        "blog archive"
+      ]
+    },
+    "theme-builder-base": {
+      "keywords": [
+        "builder base",
+        "starter theme",
+        "blank theme",
+        "hello elementor",
+        "page builder theme",
+        "minimal base",
+        "canvas theme"
+      ],
+      "notes": "Most common findings: the theme itself is minimal, so findings usually live in the paired page builder; theme hooks/filters that render unescaped builder output.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "canvas template",
+        "builder hook",
+        "header/footer"
+      ]
+    },
+    "theme-business": {
+      "keywords": [
+        "business",
+        "corporate",
+        "company",
+        "business theme",
+        "corporate theme",
+        "agency",
+        "startup",
+        "lawyer",
+        "attorney",
+        "law firm",
+        "construction",
+        "contractor",
+        "medical",
+        "clinic",
+        "dentist",
+        "healthcare",
+        "gym",
+        "fitness",
+        "spa",
+        "salon",
+        "hotel",
+        "hostel",
+        "motel",
+        "travel",
+        "travel agency",
+        "finance",
+        "consulting"
+      ],
+      "notes": "Most common findings: stored XSS via service/testimonial sections, and theme contact/quote forms without nonce or cap checks.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "services section",
+        "contact form",
+        "homepage sections"
+      ]
+    },
+    "theme-community": {
+      "keywords": [
+        "community",
+        "forum",
+        "buddypress",
+        "social network",
+        "membership theme",
+        "community theme",
+        "dating",
+        "members"
+      ],
+      "notes": "Most common findings: private group/member disclosure via theme templates, and profile-field XSS rendered on member pages.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "ac-bola-rest",
+        "ac-user-meta-write"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "member directory",
+        "group page",
+        "activity stream"
+      ]
+    },
+    "theme-directory": {
+      "keywords": [
+        "directory",
+        "listings",
+        "classified",
+        "directory theme",
+        "real estate",
+        "property",
+        "automotive",
+        "car dealer",
+        "job board"
+      ],
+      "notes": "Most common findings: listing IDOR via theme AJAX, and unpublished-listing disclosure via theme search output.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "ac-bola-rest",
+        "so-export-rest"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "listing search",
+        "directory page",
+        "claim listing"
+      ]
+    },
+    "theme-ecommerce": {
+      "keywords": [
+        "e-commerce",
+        "ecommerce",
+        "online store",
+        "woocommerce theme",
+        "shop theme",
+        "store theme",
+        "online shop"
+      ],
+      "notes": "Most common findings: theme shop templates leaking order data, and theme cart/checkout hooks without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "bl-price-tamper",
+        "wh-signature-bypass"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "shop page",
+        "product page",
+        "cart hook"
+      ]
+    },
+    "theme-education": {
+      "keywords": [
+        "education",
+        "school",
+        "university",
+        "courses",
+        "elearning",
+        "education theme",
+        "school theme",
+        "kindergarten",
+        "college"
+      ],
+      "notes": "Most common findings: course/lesson content disclosure via theme templates, and stored XSS via course meta rendered raw.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "ac-bola-rest",
+        "so-export-rest"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "course page",
+        "lesson template",
+        "enrollment"
+      ]
+    },
+    "theme-entertainment": {
+      "keywords": [
+        "entertainment",
+        "music",
+        "movies",
+        "gaming",
+        "celebrity",
+        "entertainment theme",
+        "video",
+        "podcast",
+        "radio"
+      ],
+      "notes": "Most common findings: stored XSS via video/music embeds rendered raw, and oEmbed/SSRF via media URLs.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "wh-ssrf-oembed"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "video embed",
+        "playlist",
+        "oEmbed"
+      ]
+    },
+    "theme-events": {
+      "keywords": [
+        "conference",
+        "event",
+        "events",
+        "summit",
+        "meetup",
+        "event theme",
+        "concert"
+      ],
+      "notes": "Most common findings: private-event disclosure via theme templates, and ticket/registration forms without nonce checks.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "bl-state-bypass"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "event page",
+        "schedule",
+        "speaker page"
+      ]
+    },
+    "theme-food": {
+      "keywords": [
+        "food",
+        "restaurant",
+        "recipes",
+        "cooking",
+        "food and drink",
+        "food theme",
+        "restaurant theme",
+        "recipe",
+        "cafe",
+        "bakery"
+      ],
+      "notes": "Most common findings: stored XSS via menu/dish content, and reservation forms without nonce or cap checks.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "menu section",
+        "reservation form",
+        "dish page"
+      ]
+    },
+    "theme-landing": {
+      "keywords": [
+        "landing page",
+        "one page",
+        "one-page",
+        "landing theme",
+        "squeeze page",
+        "wedding",
+        "coming soon page"
+      ],
+      "notes": "Most common findings: stored XSS via lead-capture/CTA content, and form submissions without nonce or rate limits.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "email-header-injection"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "lead form",
+        "CTA section",
+        "countdown"
+      ]
+    },
+    "theme-minimal": {
+      "keywords": [
+        "minimal",
+        "minimalist",
+        "clean",
+        "simple",
+        "minimal theme",
+        "blank",
+        "starter"
+      ],
+      "notes": "Most common findings: the theme itself is minimal, so findings usually live in paired plugins; theme option updates without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "post template",
+        "page template"
+      ]
+    },
+    "theme-multipurpose": {
+      "keywords": [
+        "multipurpose",
+        "versatile",
+        "all purpose",
+        "multipurpose theme",
+        "any type of website",
+        "any website"
+      ],
+      "notes": "Most common findings: stored XSS via demo-import content and theme options, and demo import (ZIP/XML) without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "file-zip-slip",
+        "imp-xml-xxe"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "demo import",
+        "starter templates",
+        "one click import"
+      ]
+    },
+    "theme-news": {
+      "keywords": [
+        "news",
+        "magazine",
+        "newspaper",
+        "editorial",
+        "news theme",
+        "magazine theme",
+        "journal",
+        "sports",
+        "sports club",
+        "football",
+        "fashion"
+      ],
+      "notes": "Most common findings: stored XSS via headline/teaser content, and private/draft article disclosure via theme REST output.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "so-export-rest"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "news archive",
+        "headline",
+        "breaking news ticker"
+      ]
+    },
+    "theme-nonprofit": {
+      "keywords": [
+        "nonprofit",
+        "non-profit",
+        "charity",
+        "church",
+        "ministry",
+        "nonprofit theme",
+        "charity theme",
+        "foundation",
+        "ngo"
+      ],
+      "notes": "Most common findings: donation-form amount tampering via theme templates, and donor data disclosure via theme output.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "bl-price-tamper"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "donation form",
+        "cause page",
+        "sermon archive"
+      ]
+    },
+    "theme-other": {
+      "keywords": [],
+      "notes": "Unrecognized theme shape: run the general matrix -- systematic fuzzing first, then REST and second-order, because hidden endpoints are the most common source of findings.",
+      "priority_vectors": [
+        "fuzz-systematic",
+        "rest-batch",
+        "rest-param-pollution",
+        "so-admin-render",
+        "auth-reset-token",
+        "cron-unauth-action",
+        "ac-bola-rest",
+        "inj-sql-injection",
+        "dom-csrf"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "wp_ajax_",
+        "register_rest_route",
+        "shortcode"
+      ]
+    },
+    "theme-personal": {
+      "keywords": [
+        "personal",
+        "resume",
+        "cv",
+        "personal website",
+        "personal theme",
+        "about me",
+        "portfolio resume"
+      ],
+      "notes": "Most common findings: stored XSS via bio/social links rendered raw, and theme contact forms without nonce checks.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "about section",
+        "social links",
+        "contact form"
+      ]
+    },
+    "theme-photography": {
+      "keywords": [
+        "photography",
+        "photographer",
+        "photoblogging",
+        "photo blog",
+        "photography theme"
+      ],
+      "notes": "Most common findings: stored XSS via photo captions/EXIF rendered raw, and gallery AJAX without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception",
+        "file-exif-csv",
+        "file-svg-xxe"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "photo gallery",
+        "lightbox",
+        "EXIF output"
+      ]
+    },
+    "theme-portfolio": {
+      "keywords": [
+        "portfolio",
+        "showcase",
+        "portfolio theme",
+        "creative portfolio",
+        "wedding portfolio"
+      ],
+      "notes": "Most common findings: stored XSS via portfolio item content, and portfolio-item IDOR via theme AJAX.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-option-update",
+        "ac-mass-assignment",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "customizer",
+        "theme options",
+        "portfolio grid",
+        "project page",
+        "filter"
+      ]
+    }
+  }
+}

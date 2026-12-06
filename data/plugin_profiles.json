@@ -1,6 +1,117 @@
 {
   "_notes": "Plugin-type profiles for profiler.py. keywords are matched (case-insensitive, whole-word) against the slug, name, and description from fetch.py. priority_vectors are vector ids from attack_matrix.json, ordered from most often producing findings for this type. typical_entry_points is used by the profiler for score bonuses from static_summary.",
   "profiles": {
+    "accessibility": {
+      "keywords": [
+        "accessibility",
+        "wcag",
+        "screen reader",
+        "a11y",
+        "ada compliance",
+        "accessible content"
+      ],
+      "notes": "Most common findings: stored XSS via accessibility toolbar/skip-link output, and REST settings update without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "rest-batch",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "ac-option-update",
+        "ac-user-meta-write"
+      ],
+      "typical_entry_points": [
+        "accessibility toolbar",
+        "skip link",
+        "REST accessibility settings",
+        "admin bar",
+        "shortcode accessibility"
+      ]
+    },
+    "advertising": {
+      "keywords": [
+        "advertising",
+        "adsense",
+        "ad manager",
+        "banner ad",
+        "ad rotation",
+        "ad inserter",
+        "advertisement",
+        "ad rotator"
+      ],
+      "notes": "Most common findings: stored XSS via ad code/placement rendered to visitors, and ad statistics endpoints without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "rest-orderby-like",
+        "ac-bola-rest",
+        "fuzz-systematic",
+        "dom-hash-xss",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "ad placement",
+        "shortcode ad",
+        "REST ad stats",
+        "wp_ajax_save_ad",
+        "ad rotation"
+      ]
+    },
+    "affiliate": {
+      "keywords": [
+        "affiliate",
+        "affiliates",
+        "referral program",
+        "affiliate link",
+        "affiliate marketing",
+        "affiliate manager"
+      ],
+      "notes": "Most common findings: referral/commission IDOR between affiliates, and affiliate link creation without a cap check.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "bl-state-bypass",
+        "so-admin-render",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-user-meta-write"
+      ],
+      "typical_entry_points": [
+        "affiliate register",
+        "referral link",
+        "REST affiliate",
+        "commission",
+        "affiliate dashboard"
+      ]
+    },
+    "ai": {
+      "keywords": [
+        "artificial intelligence",
+        "ai chatbot",
+        "chatgpt",
+        "openai",
+        "ai content",
+        "ai writer",
+        "ai assistant",
+        "ai engine",
+        "llm",
+        "chatbot ai"
+      ],
+      "notes": "Most common findings: prompt injection via user input passed to the model, unauthenticated AI endpoints (token/credit abuse), and SSRF through AI tool calls.",
+      "priority_vectors": [
+        "ai-prompt-injection",
+        "ai-tool-abuse",
+        "ssrf-collaborator",
+        "so-admin-render",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_ai",
+        "REST ai chat",
+        "chatbot shortcode",
+        "AI playground",
+        "openai API"
+      ]
+    },
     "analytics": {
       "keywords": [
         "analytics",
@@ -11,7 +122,8 @@
         "insight",
         "visitor",
         "pageview",
-        "counter"
+        "counter",
+        "site kit"
       ],
       "notes": "Most common findings: stored XSS via tracker data rendered on the admin dashboard, and IDOR/REST without permission on statistics endpoints.",
       "priority_vectors": [
@@ -30,6 +142,151 @@
         "admin dashboard widget",
         "tracking pixel",
         "shortcode stats"
+      ]
+    },
+    "antispam": {
+      "keywords": [
+        "antispam",
+        "anti-spam",
+        "spam protection",
+        "spam filter",
+        "comment spam",
+        "stop spam",
+        "spam blocker",
+        "akismet"
+      ],
+      "notes": "Most common findings: spam-check endpoints that leak comment content, and allowlist/blocklist updates without a cap check.",
+      "priority_vectors": [
+        "auth-bruteforce",
+        "cron-unauth-action",
+        "rest-batch",
+        "fuzz-systematic",
+        "so-admin-render",
+        "ac-option-update"
+      ],
+      "typical_entry_points": [
+        "spam check",
+        "comment filter",
+        "REST spam settings",
+        "blocklist",
+        "wp_ajax_spam"
+      ]
+    },
+    "api": {
+      "keywords": [
+        "rest api",
+        "graphql",
+        "wp-graphql",
+        "headless",
+        "api integration",
+        "rest-api",
+        "api endpoint",
+        "wp rest api"
+      ],
+      "notes": "Most common findings: GraphQL/REST fields exposing private data, and custom endpoints without permission callbacks.",
+      "priority_vectors": [
+        "api-graphql",
+        "rest-batch",
+        "rest-method-role-matrix",
+        "ac-bola-rest",
+        "ac-excessive-data",
+        "fuzz-systematic",
+        "auth-jwt-oauth"
+      ],
+      "typical_entry_points": [
+        "register_rest_route",
+        "graphql field",
+        "REST endpoint",
+        "register_graphql_field",
+        "API key"
+      ]
+    },
+    "auctions": {
+      "keywords": [
+        "auction",
+        "auctions",
+        "bidding",
+        "bid now",
+        "auction product",
+        "place bid"
+      ],
+      "notes": "Most common findings: bid price/timing manipulation (race on last bid), and auction end-state bypass.",
+      "priority_vectors": [
+        "bl-race-double-apply",
+        "bl-price-tamper",
+        "bl-state-bypass",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_bid",
+        "auction end",
+        "REST auction",
+        "place bid",
+        "bid history"
+      ]
+    },
+    "auth": {
+      "keywords": [
+        "social login",
+        "login form",
+        "custom login",
+        "user registration",
+        "registration form",
+        "single sign-on",
+        "sso",
+        "oauth login",
+        "login page",
+        "magic link"
+      ],
+      "notes": "Most common findings: social-login account takeover via unverified email, and registration flows that assign elevated roles.",
+      "priority_vectors": [
+        "auth-reset-token",
+        "auth-jwt-oauth",
+        "auth-session-fixation",
+        "auth-bruteforce",
+        "auth-host-header-reset",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-role-assignment"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_login",
+        "social login callback",
+        "registration form",
+        "password reset",
+        "REST register",
+        "login page"
+      ]
+    },
+    "automation": {
+      "keywords": [
+        "automation",
+        "automator",
+        "workflow automation",
+        "zapier",
+        "integromat",
+        "auto poster",
+        "workflow",
+        "uncanny automator"
+      ],
+      "notes": "Most common findings: webhook/recipe triggers without auth, and recipe actions (user creation, email) reachable by low roles.",
+      "priority_vectors": [
+        "wh-signature-bypass",
+        "ssrf-collaborator",
+        "rest-method-role-matrix",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "cron-unauth-action"
+      ],
+      "typical_entry_points": [
+        "webhook trigger",
+        "recipe run",
+        "REST automation",
+        "wp_ajax_recipe",
+        "cron trigger"
       ]
     },
     "backup-migration": {
@@ -65,6 +322,36 @@
         "wp_ajax_nopriv_download"
       ]
     },
+    "booking": {
+      "keywords": [
+        "booking",
+        "bookings",
+        "appointment",
+        "appointments",
+        "reservation",
+        "reservations",
+        "book now",
+        "booking calendar",
+        "schedule appointment"
+      ],
+      "notes": "Most common findings: booking IDOR between customers, price/date tampering on the booking form, and calendar feeds leaking private bookings.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "bl-state-bypass",
+        "bl-price-tamper",
+        "so-export-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "email-smartcode-leak"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_booking",
+        "booking form",
+        "REST booking",
+        "calendar feed",
+        "appointment save"
+      ]
+    },
     "cache": {
       "keywords": [
         "cache",
@@ -95,6 +382,252 @@
         "register_rest_route",
         "cron purge",
         "CDN API"
+      ]
+    },
+    "comments": {
+      "keywords": [
+        "comments",
+        "comment system",
+        "disqus",
+        "commenting",
+        "comment form",
+        "wpdiscuz",
+        "comment plugin"
+      ],
+      "notes": "Most common findings: stored XSS via comment content rendered raw, and comment moderation actions without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "dom-hash-xss",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "ac-mass-assignment"
+      ],
+      "typical_entry_points": [
+        "comment form",
+        "wp_ajax_comment",
+        "REST comments",
+        "moderation",
+        "comment reply"
+      ]
+    },
+    "community": {
+      "keywords": [
+        "buddypress",
+        "community",
+        "social network",
+        "member directory",
+        "user groups",
+        "activity stream",
+        "bp group"
+      ],
+      "notes": "Most common findings: private group/activity disclosure to non-members, and profile-field XSS rendered on member pages.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-admin-render",
+        "rest-method-role-matrix",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-user-meta-write"
+      ],
+      "typical_entry_points": [
+        "group create",
+        "activity post",
+        "REST members",
+        "friend request",
+        "private message"
+      ]
+    },
+    "content-types": {
+      "keywords": [
+        "custom post type",
+        "custom post types",
+        "cpt ui",
+        "custom taxonomy",
+        "post type builder",
+        "pods",
+        "custom post type ui"
+      ],
+      "notes": "Most common findings: post-type/taxonomy registration that exposes private types via REST, and settings import without a cap check.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "rest-batch",
+        "so-export-rest",
+        "fuzz-systematic",
+        "ac-option-update",
+        "imp-xml-xxe"
+      ],
+      "typical_entry_points": [
+        "register_post_type",
+        "REST types",
+        "import settings",
+        "taxonomy register",
+        "CPT UI screen"
+      ]
+    },
+    "crm": {
+      "keywords": [
+        "crm",
+        "customer relationship",
+        "lead management",
+        "customer management",
+        "sales crm",
+        "contact manager"
+      ],
+      "notes": "Most common findings: contact/lead IDOR between users, and CRM data export without a cap check.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-export-rest",
+        "ac-excessive-data",
+        "rest-batch",
+        "fuzz-systematic",
+        "email-smartcode-leak"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_contact",
+        "REST contacts",
+        "lead capture",
+        "CRM export",
+        "contact form"
+      ]
+    },
+    "custom-fields": {
+      "keywords": [
+        "custom fields",
+        "acf",
+        "advanced custom fields",
+        "field group",
+        "custom field suite",
+        "meta box",
+        "custom fields plugin"
+      ],
+      "notes": "Most common findings: field-group settings that let low roles store HTML/JS rendered to visitors, and field values rendered raw.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-bola-rest",
+        "ac-mass-assignment",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-option-update"
+      ],
+      "typical_entry_points": [
+        "field group save",
+        "REST fields",
+        "wp_ajax_field",
+        "meta box",
+        "field render"
+      ]
+    },
+    "dev-tools": {
+      "keywords": [
+        "query monitor",
+        "debug",
+        "developer tools",
+        "code snippets",
+        "error log",
+        "cron manager",
+        "wp-cli",
+        "debug bar"
+      ],
+      "notes": "Most common findings: debug/log output exposing paths, options and queries to low roles, and snippet execution without a cap check.",
+      "priority_vectors": [
+        "ac-excessive-data",
+        "so-admin-render",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "cron-wpcli-exposed",
+        "inj-sql-injection"
+      ],
+      "typical_entry_points": [
+        "debug bar",
+        "error log viewer",
+        "REST debug",
+        "snippet run",
+        "cron dashboard"
+      ]
+    },
+    "directory-listings": {
+      "keywords": [
+        "directory",
+        "business directory",
+        "listing",
+        "listings",
+        "classified",
+        "classifieds",
+        "listing directory"
+      ],
+      "notes": "Most common findings: listing IDOR (edit/delete another user's listing), and unpublished-listing disclosure via REST/feed.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-export-rest",
+        "so-admin-render",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-user-meta-write"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_listing",
+        "listing submit",
+        "REST listings",
+        "directory search",
+        "claim listing"
+      ]
+    },
+    "donations": {
+      "keywords": [
+        "donation",
+        "donations",
+        "donate",
+        "fundraising",
+        "crowdfunding",
+        "charitable",
+        "givewp",
+        "fundraiser",
+        "donation form"
+      ],
+      "notes": "Most common findings: donation amount tampering, donor data disclosure via REST/export, and goal/thermometer manipulation.",
+      "priority_vectors": [
+        "bl-price-tamper",
+        "ac-bola-rest",
+        "so-export-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "email-smartcode-leak"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_donate",
+        "donation form",
+        "REST donations",
+        "donor export",
+        "payment webhook"
+      ]
+    },
+    "downloads": {
+      "keywords": [
+        "download manager",
+        "download monitor",
+        "file download",
+        "download plugin",
+        "download files",
+        "easy digital downloads"
+      ],
+      "notes": "Most common findings: download IDOR (paid/private files served without a cap check), and path traversal in file names.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "ac-file-read",
+        "ac-path-traversal",
+        "so-export-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "file-zip-slip"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_download",
+        "download link",
+        "REST downloads",
+        "file access",
+        "download count"
       ]
     },
     "duplicate-clone": {
@@ -162,6 +695,61 @@
         "payment return URL"
       ]
     },
+    "events": {
+      "keywords": [
+        "event",
+        "events",
+        "event calendar",
+        "event manager",
+        "event registration",
+        "event tickets",
+        "calendar events",
+        "calendar"
+      ],
+      "notes": "Most common findings: private-event disclosure via REST/feed, ticket quantity/price tampering, and attendee list export without a cap check.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "bl-price-tamper",
+        "so-export-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "bl-state-bypass"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_event",
+        "event register",
+        "REST events",
+        "calendar feed",
+        "ticket purchase"
+      ]
+    },
+    "file-manager": {
+      "keywords": [
+        "file manager",
+        "media file manager",
+        "file browser",
+        "file explorer",
+        "secure file manager",
+        "file manager plugin"
+      ],
+      "notes": "Most common findings: path traversal and arbitrary file read/write/delete via file operations without a cap check.",
+      "priority_vectors": [
+        "ac-file-read",
+        "ac-path-traversal",
+        "ac-file-delete",
+        "file-zip-slip",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_file",
+        "file list",
+        "REST files",
+        "file upload",
+        "file delete"
+      ]
+    },
     "form": {
       "keywords": [
         "form",
@@ -172,7 +760,8 @@
         "questionnaire",
         "form builder",
         "submission",
-        "lead form"
+        "lead form",
+        "forminator"
       ],
       "notes": "Most common findings: second-order stored XSS via form fields rendered in admin/email, and header injection via email notifications.",
       "priority_vectors": [
@@ -194,6 +783,33 @@
         "wp_mail",
         "file upload field",
         "REST submit"
+      ]
+    },
+    "forum": {
+      "keywords": [
+        "forum",
+        "forums",
+        "bbpress",
+        "discussion board",
+        "discussion forum",
+        "wpforo",
+        "forum plugin"
+      ],
+      "notes": "Most common findings: stored XSS via topic/reply content, private-forum disclosure, and moderation actions without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-bola-rest",
+        "dom-hash-xss",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-mass-assignment"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_topic",
+        "reply form",
+        "REST forums",
+        "private forum",
+        "moderation"
       ]
     },
     "gallery-media": {
@@ -227,6 +843,179 @@
         "oEmbed",
         "image metadata",
         "REST media"
+      ]
+    },
+    "image-optimization": {
+      "keywords": [
+        "image optimization",
+        "image optimizer",
+        "image compression",
+        "compress images",
+        "webp",
+        "smush",
+        "shortpixel",
+        "imagify",
+        "ewww",
+        "image optimiser"
+      ],
+      "notes": "Most common findings: SSRF via remote-image fetch/optimize, SVG upload without sanitization, and bulk-optimize actions without a cap check.",
+      "priority_vectors": [
+        "wh-ssrf-oembed",
+        "file-svg-xxe",
+        "file-exif-csv",
+        "file-phar",
+        "rest-batch",
+        "cron-unauth-action",
+        "fuzz-systematic",
+        "ac-file-read"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_optimize",
+        "bulk optimize",
+        "REST optimize",
+        "image fetch",
+        "CDN API"
+      ]
+    },
+    "import-export": {
+      "keywords": [
+        "import",
+        "export",
+        "csv import",
+        "importer",
+        "import export",
+        "data import",
+        "xml import",
+        "csv importer"
+      ],
+      "notes": "Most common findings: XXE via XML import, CSV formula injection on export, and import runs without a cap check.",
+      "priority_vectors": [
+        "imp-xml-xxe",
+        "imp-csv-object",
+        "file-zip-slip",
+        "file-phar",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-file-read",
+        "cron-unauth-action"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_import",
+        "import run",
+        "REST import",
+        "file upload",
+        "export download"
+      ]
+    },
+    "invoicing": {
+      "keywords": [
+        "invoice",
+        "invoices",
+        "invoicing",
+        "billing",
+        "pdf invoice",
+        "pdf invoices",
+        "packing slip",
+        "invoice plugin"
+      ],
+      "notes": "Most common findings: invoice IDOR between customers, and invoice PDF download without auth.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-export-rest",
+        "ac-excessive-data",
+        "rest-batch",
+        "fuzz-systematic",
+        "bl-state-bypass"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_invoice",
+        "invoice download",
+        "REST invoices",
+        "PDF invoice",
+        "billing settings"
+      ]
+    },
+    "jobs": {
+      "keywords": [
+        "job board",
+        "job listing",
+        "job manager",
+        "jobs",
+        "job search",
+        "employment",
+        "recruitment",
+        "careers",
+        "job posting"
+      ],
+      "notes": "Most common findings: job application disclosure (resumes/CVs) via REST, and job edit/delete IDOR between employers.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-export-rest",
+        "so-admin-render",
+        "rest-batch",
+        "fuzz-systematic",
+        "file-svg-xxe"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_job",
+        "job submit",
+        "REST jobs",
+        "application form",
+        "resume upload"
+      ]
+    },
+    "knowledge-base": {
+      "keywords": [
+        "knowledge base",
+        "documentation",
+        "help center",
+        "wiki",
+        "faq",
+        "knowledgebase",
+        "docs plugin"
+      ],
+      "notes": "Most common findings: private/draft article disclosure via REST/search, and stored XSS via article content rendered raw.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-export-rest",
+        "so-admin-render",
+        "rest-orderby-like",
+        "fuzz-systematic",
+        "rest-batch"
+      ],
+      "typical_entry_points": [
+        "REST docs",
+        "article search",
+        "shortcode docs",
+        "wp_ajax_article",
+        "help center"
+      ]
+    },
+    "live-chat": {
+      "keywords": [
+        "live chat",
+        "livechat",
+        "live support",
+        "chat widget",
+        "chat support",
+        "live help",
+        "live chat plugin"
+      ],
+      "notes": "Most common findings: stored XSS via chat messages rendered in the agent dashboard, and chat transcript disclosure via REST.",
+      "priority_vectors": [
+        "so-admin-render",
+        "dom-postmessage-token",
+        "dom-cors",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-excessive-data"
+      ],
+      "typical_entry_points": [
+        "chat widget",
+        "wp_ajax_chat",
+        "REST chat",
+        "transcript",
+        "agent dashboard"
       ]
     },
     "lms": {
@@ -264,6 +1053,87 @@
         "certificate download"
       ]
     },
+    "maintenance": {
+      "keywords": [
+        "maintenance mode",
+        "coming soon",
+        "under construction",
+        "maintenance",
+        "coming-soon",
+        "maintenance plugin"
+      ],
+      "notes": "Most common findings: maintenance-mode bypass via unguarded paths (REST/feed), and preview-link tokens without expiry.",
+      "priority_vectors": [
+        "ajax-enumeration",
+        "rest-batch",
+        "cache-deception",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "maintenance screen",
+        "preview link",
+        "template_redirect",
+        "coming soon page",
+        "REST bypass"
+      ]
+    },
+    "maps": {
+      "keywords": [
+        "google maps",
+        "map",
+        "maps",
+        "store locator",
+        "geolocation",
+        "location map",
+        "interactive map",
+        "leaflet",
+        "map plugin"
+      ],
+      "notes": "Most common findings: SSRF via geocode/address lookup, stored XSS via marker content, and location-data disclosure via REST.",
+      "priority_vectors": [
+        "ssrf-collaborator",
+        "so-admin-render",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-excessive-data"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_map",
+        "geocode",
+        "REST locations",
+        "shortcode map",
+        "marker save"
+      ]
+    },
+    "marketplace": {
+      "keywords": [
+        "multivendor",
+        "multi-vendor",
+        "marketplace",
+        "vendor dashboard",
+        "dokan",
+        "multi vendor",
+        "vendor store"
+      ],
+      "notes": "Most common findings: vendor privilege escalation (vendor editing another vendor's products/orders), and store-data disclosure via REST.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "bl-state-bypass",
+        "rest-method-role-matrix",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-role-assignment"
+      ],
+      "typical_entry_points": [
+        "vendor dashboard",
+        "REST vendors",
+        "wp_ajax_vendor",
+        "store page",
+        "vendor register"
+      ]
+    },
     "membership": {
       "keywords": [
         "member",
@@ -296,6 +1166,61 @@
         "role assignment",
         "subscription status",
         "shortcode restrict"
+      ]
+    },
+    "multisite": {
+      "keywords": [
+        "multisite",
+        "multisite network",
+        "network admin",
+        "multi-site",
+        "wpmu",
+        "multisite plugin"
+      ],
+      "notes": "Most common findings: cross-subsite data leaks via shared tables/options, and subsite-admin privilege escalation to network admin.",
+      "priority_vectors": [
+        "ms-cross-subsite",
+        "multisite-tenant-isolation",
+        "ms-low-role-indirect",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-option-update"
+      ],
+      "typical_entry_points": [
+        "network admin",
+        "site switch",
+        "REST network",
+        "subsite settings",
+        "wp_ajax_network"
+      ]
+    },
+    "newsletter": {
+      "keywords": [
+        "newsletter plugin",
+        "email marketing",
+        "mailchimp",
+        "mailpoet",
+        "newsletter signup",
+        "email list",
+        "campaign monitor",
+        "convertkit",
+        "newsletter form"
+      ],
+      "notes": "Most common findings: stored XSS via subscriber data rendered in the admin list, list export without a cap check, and signup-form header injection.",
+      "priority_vectors": [
+        "so-admin-render",
+        "so-export-rest",
+        "email-header-injection",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_subscribe",
+        "newsletter form",
+        "REST subscribers",
+        "list export",
+        "campaign send"
       ]
     },
     "other": {
@@ -353,6 +1278,227 @@
         "dynamic content"
       ]
     },
+    "payment-gateway": {
+      "keywords": [
+        "payment gateway",
+        "payment gateways",
+        "gateway for woocommerce",
+        "stripe gateway",
+        "paypal gateway",
+        "checkout gateway",
+        "payment gateway plugin"
+      ],
+      "notes": "Most common findings: webhook signature bypass (fake payment confirmation), and gateway settings that let low roles change the receiver account.",
+      "priority_vectors": [
+        "wh-signature-bypass",
+        "bl-price-tamper",
+        "bl-state-bypass",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-option-update"
+      ],
+      "typical_entry_points": [
+        "payment webhook",
+        "gateway settings",
+        "REST gateway",
+        "payment return URL",
+        "IPN handler"
+      ]
+    },
+    "performance": {
+      "keywords": [
+        "perfmatters",
+        "core web vitals",
+        "pagespeed",
+        "page speed",
+        "performance optimization",
+        "speed optimization",
+        "site speed",
+        "performance plugin"
+      ],
+      "notes": "Most common findings: cache/optimization settings that change site behavior without a cap check, and heartbeat/prefetch endpoints abused for SSRF.",
+      "priority_vectors": [
+        "cache-deception",
+        "cache-key-confusion",
+        "rest-batch",
+        "cron-unauth-action",
+        "fuzz-systematic",
+        "ac-option-update",
+        "ssrf-collaborator"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_optimize",
+        "heartbeat",
+        "REST performance",
+        "prefetch",
+        "settings save"
+      ]
+    },
+    "podcast": {
+      "keywords": [
+        "podcast",
+        "podcasts",
+        "podcasting",
+        "episode",
+        "episodes",
+        "sermon",
+        "audio podcast",
+        "podcast plugin"
+      ],
+      "notes": "Most common findings: private-episode disclosure via RSS/REST, and stored XSS via episode notes rendered raw.",
+      "priority_vectors": [
+        "so-export-rest",
+        "so-admin-render",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "wh-ssrf-oembed"
+      ],
+      "typical_entry_points": [
+        "podcast feed",
+        "REST episodes",
+        "episode save",
+        "RSS feed",
+        "shortcode episode"
+      ]
+    },
+    "polls-surveys": {
+      "keywords": [
+        "quiz maker",
+        "survey master",
+        "voting",
+        "vote",
+        "survey plugin",
+        "poll plugin",
+        "quiz plugin",
+        "poll widget",
+        "survey tool"
+      ],
+      "notes": "Most common findings: vote-count manipulation (no voter binding, race on submit), results disclosure before close, and stored XSS via answer text.",
+      "priority_vectors": [
+        "bl-race-double-apply",
+        "bl-state-bypass",
+        "so-admin-render",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_vote",
+        "poll submit",
+        "REST poll results",
+        "survey submit",
+        "quiz answer"
+      ]
+    },
+    "popup": {
+      "keywords": [
+        "popup",
+        "popups",
+        "pop-up",
+        "pop up",
+        "modal popup",
+        "optin popup",
+        "popup maker",
+        "popup plugin"
+      ],
+      "notes": "Most common findings: stored XSS via popup content rendered to visitors, and popup display-rule bypass leaking targeted content.",
+      "priority_vectors": [
+        "so-admin-render",
+        "dom-hash-xss",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "cache-deception"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_popup",
+        "popup display",
+        "REST popups",
+        "shortcode popup",
+        "optin form"
+      ]
+    },
+    "privacy": {
+      "keywords": [
+        "gdpr",
+        "cookie consent",
+        "cookie notice",
+        "ccpa",
+        "consent banner",
+        "cookie banner",
+        "data privacy",
+        "gdpr compliance"
+      ],
+      "notes": "Most common findings: consent-state bypass (tracking runs before consent), and consent-log disclosure via REST.",
+      "priority_vectors": [
+        "so-admin-render",
+        "rest-batch",
+        "dom-cors",
+        "fuzz-systematic",
+        "ac-excessive-data",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "consent banner",
+        "REST consent",
+        "cookie settings",
+        "data request",
+        "consent log"
+      ]
+    },
+    "project-management": {
+      "keywords": [
+        "project management",
+        "project manager",
+        "task management",
+        "kanban",
+        "gantt",
+        "project management plugin",
+        "task manager"
+      ],
+      "notes": "Most common findings: project/task IDOR between users, and file attachments on tasks without a cap check.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-export-rest",
+        "ac-file-read",
+        "rest-batch",
+        "fuzz-systematic",
+        "so-admin-render"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_task",
+        "project save",
+        "REST projects",
+        "task comment",
+        "file attach"
+      ]
+    },
+    "push": {
+      "keywords": [
+        "push notification",
+        "push notifications",
+        "web push",
+        "onesignal",
+        "push notification for",
+        "push notifications plugin"
+      ],
+      "notes": "Most common findings: push subscription endpoints that let anyone subscribe/trigger pushes, and subscriber-list disclosure via REST.",
+      "priority_vectors": [
+        "rest-batch",
+        "auth-reset-token",
+        "so-admin-render",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "push subscribe",
+        "REST push",
+        "send notification",
+        "service worker",
+        "wp_ajax_push"
+      ]
+    },
     "redirect": {
       "keywords": [
         "redirect",
@@ -377,6 +1523,61 @@
         "REST redirect",
         "template_redirect",
         "404 handler"
+      ]
+    },
+    "reviews": {
+      "keywords": [
+        "customer reviews",
+        "google reviews",
+        "star rating",
+        "review plugin",
+        "rating system",
+        "review slider",
+        "reviews plugin"
+      ],
+      "notes": "Most common findings: stored XSS via review text rendered raw, and fake-review submission without auth or rate limits.",
+      "priority_vectors": [
+        "so-admin-render",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "dom-hash-xss",
+        "auth-bruteforce"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_review",
+        "review submit",
+        "REST reviews",
+        "shortcode reviews",
+        "rating save"
+      ]
+    },
+    "search": {
+      "keywords": [
+        "live search",
+        "ajax search",
+        "searchwp",
+        "relevanssi",
+        "instant search",
+        "search plugin",
+        "search results",
+        "search engine plugin"
+      ],
+      "notes": "Most common findings: SQL injection via search/orderby parameters, and search indexes leaking private-post content.",
+      "priority_vectors": [
+        "rest-orderby-like",
+        "inj-sql-injection",
+        "ac-excessive-data",
+        "fuzz-systematic",
+        "cache-deception",
+        "so-export-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_search",
+        "REST search",
+        "search index",
+        "live search",
+        "search results"
       ]
     },
     "security": {
@@ -447,6 +1648,85 @@
         "REST indexable"
       ]
     },
+    "shipping": {
+      "keywords": [
+        "shipping method",
+        "shipping rates",
+        "table rate shipping",
+        "shipping zones",
+        "shipment tracking",
+        "shipping plugin",
+        "shipping calculator"
+      ],
+      "notes": "Most common findings: shipping-rate tampering at checkout, and tracking endpoints leaking other customers' orders.",
+      "priority_vectors": [
+        "bl-price-tamper",
+        "bl-state-bypass",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic"
+      ],
+      "typical_entry_points": [
+        "shipping rates",
+        "checkout shipping",
+        "REST shipping",
+        "tracking lookup",
+        "shipping zones"
+      ]
+    },
+    "slider": {
+      "keywords": [
+        "slider plugin",
+        "image slider",
+        "slider revolution",
+        "metaslider",
+        "smart slider",
+        "logo slider",
+        "carousel slider",
+        "slider widget"
+      ],
+      "notes": "Most common findings: stored XSS via slide content/captions rendered raw, and slide import (ZIP/XML) without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "file-zip-slip",
+        "imp-xml-xxe",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_slider",
+        "slide save",
+        "REST sliders",
+        "shortcode slider",
+        "slider import"
+      ]
+    },
+    "sms": {
+      "keywords": [
+        "sms gateway",
+        "text message",
+        "sms notification",
+        "text messaging",
+        "sms plugin",
+        "send sms"
+      ],
+      "notes": "Most common findings: SMS endpoints without auth (SMS bombing/credit drain), and subscriber-number disclosure via REST.",
+      "priority_vectors": [
+        "rest-batch",
+        "auth-reset-token",
+        "so-admin-render",
+        "fuzz-systematic",
+        "ac-excessive-data"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_sms",
+        "send SMS",
+        "REST sms",
+        "SMS settings",
+        "verification code"
+      ]
+    },
     "smtp-mail": {
       "keywords": [
         "smtp",
@@ -507,6 +1787,223 @@
         "shortcode feed",
         "cache refresh",
         "API token"
+      ]
+    },
+    "subscriptions": {
+      "keywords": [
+        "subscriptions",
+        "recurring payment",
+        "subscription billing",
+        "woocommerce subscriptions",
+        "subscription renewal",
+        "recurring billing",
+        "subscription product"
+      ],
+      "notes": "Most common findings: renewal/price tampering, subscription IDOR between customers, and trial/plan state bypass.",
+      "priority_vectors": [
+        "bl-state-bypass",
+        "bl-price-tamper",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "bl-race-double-apply"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_subscribe",
+        "renewal",
+        "REST subscriptions",
+        "trial signup",
+        "plan change"
+      ]
+    },
+    "support": {
+      "keywords": [
+        "support ticket",
+        "help desk",
+        "helpdesk",
+        "support tickets",
+        "ticket system",
+        "customer support",
+        "support desk"
+      ],
+      "notes": "Most common findings: ticket IDOR (one customer reading another's tickets + attachments), and agent-reply XSS.",
+      "priority_vectors": [
+        "ac-bola-rest",
+        "so-export-rest",
+        "so-admin-render",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-file-read"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_ticket",
+        "ticket reply",
+        "REST tickets",
+        "support form",
+        "attachment download"
+      ]
+    },
+    "tables": {
+      "keywords": [
+        "data table",
+        "data tables",
+        "tablepress",
+        "pricing table",
+        "table builder",
+        "tables",
+        "spreadsheet",
+        "table plugin"
+      ],
+      "notes": "Most common findings: stored XSS via cell content rendered raw, and table-data export/REST without a cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "rest-orderby-like",
+        "inj-sql-injection",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic",
+        "imp-csv-object"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_table",
+        "table save",
+        "REST tables",
+        "shortcode table",
+        "table export"
+      ]
+    },
+    "testimonials": {
+      "keywords": [
+        "testimonial",
+        "testimonials",
+        "testimonial slider",
+        "testimonial rotator",
+        "testimonial plugin"
+      ],
+      "notes": "Most common findings: stored XSS via testimonial text rendered raw, and testimonial submission without auth or moderation.",
+      "priority_vectors": [
+        "so-admin-render",
+        "dom-hash-xss",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_testimonial",
+        "testimonial submit",
+        "REST testimonials",
+        "shortcode testimonial",
+        "testimonial slider"
+      ]
+    },
+    "translation": {
+      "keywords": [
+        "multilingual",
+        "wpml",
+        "polylang",
+        "language switcher",
+        "translation plugin",
+        "translatepress",
+        "multisite language"
+      ],
+      "notes": "Most common findings: language-switcher cache poisoning, and translation-string XSS rendered on the front end.",
+      "priority_vectors": [
+        "cache-deception",
+        "so-admin-render",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "ac-option-update"
+      ],
+      "typical_entry_points": [
+        "language switcher",
+        "REST translations",
+        "translation editor",
+        "wp_ajax_translate",
+        "language URL"
+      ]
+    },
+    "user-profiles": {
+      "keywords": [
+        "user profile",
+        "user profiles",
+        "profile builder",
+        "user avatar",
+        "author box",
+        "member profile",
+        "profile picture",
+        "user profile plugin"
+      ],
+      "notes": "Most common findings: user-meta write by low roles (role/avatar escalation), and profile-field XSS rendered on author pages.",
+      "priority_vectors": [
+        "ac-user-meta-write",
+        "ac-role-assignment",
+        "so-admin-render",
+        "ac-bola-rest",
+        "rest-batch",
+        "fuzz-systematic"
+      ],
+      "typical_entry_points": [
+        "profile edit",
+        "avatar upload",
+        "REST user meta",
+        "author page",
+        "wp_ajax_profile"
+      ]
+    },
+    "utilities": {
+      "keywords": [
+        "qr code",
+        "barcode",
+        "world clock",
+        "countdown timer",
+        "countdown",
+        "weather widget",
+        "utility plugin"
+      ],
+      "notes": "Most common findings: stored XSS via widget output, and utility endpoints (QR/image generation) abused for SSRF or file writes.",
+      "priority_vectors": [
+        "so-admin-render",
+        "wh-ssrf-oembed",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-file-read",
+        "dom-hash-xss"
+      ],
+      "typical_entry_points": [
+        "widget output",
+        "QR generate",
+        "REST utility",
+        "shortcode utility",
+        "wp_ajax_utility"
+      ]
+    },
+    "video": {
+      "keywords": [
+        "video player",
+        "video embed",
+        "video streaming",
+        "live stream",
+        "youtube video",
+        "video playlist",
+        "html5 video",
+        "video plugin"
+      ],
+      "notes": "Most common findings: SSRF/oEmbed via video URLs, and stored XSS via video titles/descriptions rendered raw.",
+      "priority_vectors": [
+        "wh-ssrf-oembed",
+        "so-admin-render",
+        "dom-hash-xss",
+        "rest-orderby-like",
+        "fuzz-systematic",
+        "file-svg-xxe"
+      ],
+      "typical_entry_points": [
+        "video embed",
+        "oEmbed",
+        "REST videos",
+        "shortcode video",
+        "player settings"
       ]
     }
   }

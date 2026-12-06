@@ -61,7 +61,7 @@
       "guard_taxonomy": [
         "output guard: email template is plain-text or esc_html on all variables",
         "input guard: fields are sanitized before being stored",
-        "configuration guard: email HTML dimatikan secara default"
+        "configuration guard: email HTML is disabled by default"
       ],
       "id": "so-email-xss",
       "missing_condition_taxonomy": [
@@ -231,7 +231,7 @@
         "a trial's expiry is not re-checked when the entitlement is used"
       ],
       "mvdp_only": false,
-      "name": "Bypass alur multi-step / state machine (trial, masa berlaku)",
+      "name": "Bypass multi-step flow / state machine (trial, validity period)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -615,7 +615,7 @@
         "reset_key"
       ],
       "guard_taxonomy": [
-        "input guard: token acak kriptografis (random_bytes/wp_generate_password)",
+        "input guard: cryptographically random token (random_bytes/wp_generate_password)",
         "binding guard: the token is bound to the user + expiry + single-use",
         "rate guard: reset attempts are limited and the old token expires when a new token is created"
       ],
@@ -631,7 +631,11 @@
       "never_submit_reason": null,
       "priority": 5,
       "probe_ids": [
-        "p-auth-reset-token"
+        "cve-2026-107644-bizuno-reset-token",
+        "cve-2026-104014-ceovw-reset",
+        "cve-2026-15964-tng-ssoprocess",
+        "cve-2026-12417-pravel-change-password",
+        "cve-2026-7459-simple-history-react"
       ],
       "roles_in_scope": [
         "unauthenticated",
@@ -671,7 +675,7 @@
       "never_submit_reason": null,
       "priority": 4,
       "probe_ids": [
-        "p-auth-session-fixation"
+        "cve-2025-15671-welcart-fixation"
       ],
       "roles_in_scope": [
         "unauthenticated",
@@ -789,7 +793,7 @@
         "a public notification context uses data that only an admin/owner may see"
       ],
       "mvdp_only": false,
-      "name": "Smartcode notifikasi membocorkan data rahasia",
+      "name": "Notification smartcode leaking secret data",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -913,7 +917,8 @@
       "never_submit_reason": null,
       "priority": 5,
       "probe_ids": [
-        "p-wh-signature-bypass"
+        "cve-2025-14078-paygent-webhook",
+        "cve-2025-6187-bsecure-webhook"
       ],
       "roles_in_scope": [
         "unauthenticated",
@@ -947,12 +952,13 @@
         "validation is only on the initial URL; a redirect to 169.254.169.254 is not checked"
       ],
       "mvdp_only": false,
-      "name": "SSRF via API eksternal / oEmbed / import URL",
+      "name": "SSRF via external API / oEmbed / import URL",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 4,
       "probe_ids": [
-        "p-wh-ssrf-oembed"
+        "cve-2017-6514-oembed-author",
+        "cve-2024-13681-uncode-oembed"
       ],
       "roles_in_scope": [
         "unauthenticated",
@@ -991,7 +997,15 @@
       "never_submit_reason": null,
       "priority": 3,
       "probe_ids": [
-        "p-dom-hash-xss"
+        "cve-2022-29455-elementor-lightbox-dom",
+        "cve-2024-1038-beaver-builder-dom",
+        "cve-2025-5096-tablepress-dom",
+        "cve-2025-5314-dear-flipbook-dom",
+        "cve-2024-13156-html5-video-dom",
+        "cve-2025-0321-elementskit-dom",
+        "cve-2024-4334-supreme-modules-dom",
+        "cve-2025-1261-ht-mega-dom",
+        "dom-post-param"
       ],
       "roles_in_scope": [
         "unauthenticated",
@@ -1229,7 +1243,8 @@
       "never_submit_reason": null,
       "priority": 3,
       "probe_ids": [
-        "p-ai-prompt-injection"
+        "cve-2026-96561-ai-engine-prompt-injection",
+        "ai-endpoint-abuse"
       ],
       "roles_in_scope": [
         "unauthenticated",
@@ -1265,12 +1280,14 @@
         "API key exposed in JS/response so it can be used directly"
       ],
       "mvdp_only": false,
-      "name": "Penyalahgunaan AI tools (biaya, akses data, eksekusi)",
+      "name": "AI tool abuse (cost, data access, execution)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
       "probe_ids": [
-        "p-ai-tool-abuse"
+        "cve-2026-6393-betterdocs-openai-quota",
+        "cve-2026-6639-aiwu-task-key",
+        "ai-endpoint-abuse"
       ],
       "roles_in_scope": [
         "unauthenticated",
@@ -2242,7 +2259,7 @@
         "onMessage"
       ],
       "guard_taxonomy": [
-        "authentication guard: handshake WebSocket memeriksa sesi/token seperti endpoint HTTP",
+        "authentication guard: the WebSocket handshake checks the session/token like an HTTP endpoint",
         "binding guard: a subscription channel is bound to the user/tenant and checked per message"
       ],
       "id": "api-websocket",
@@ -2376,7 +2393,7 @@
         "the handler reads the method from the request manually (e.g. $_SERVER['REQUEST_METHOD']) and takes the wrong branch"
       ],
       "mvdp_only": false,
-      "name": "REST method x role matrix: tiap route diuji tiap method x tiap role",
+      "name": "REST method x role matrix: each route tested for each method x each role",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 5,
@@ -2410,7 +2427,7 @@
         "admin-ajax.php"
       ],
       "guard_taxonomy": [
-        "intent guard: tiap aksi state-changing memeriksa nonce via check_ajax_referer/wp_verify_nonce",
+        "intent guard: each state-changing action checks the nonce via check_ajax_referer/wp_verify_nonce",
         "authorization guard: a sensitive action also checks capability, not just nonce/login"
       ],
       "id": "ajax-enumeration",
@@ -2741,7 +2758,7 @@
         "auth-bypass"
       ],
       "category": "auth-session",
-      "description": "STUB (planned, no probes yet): comparing a token/code/password with == or strcmp without hash_equals, or user lookup with different timing between existing vs non-existing users, so an attacker can guess the secret byte by byte from response time differences. Needs repeated timing measurement in the lab with statistical controls — not yet implemented because it is prone to false positives in a variable low-resource lab.",
+      "description": "Comparing a token/code/password with == or strcmp without hash_equals, or user lookup with different timing between existing vs non-existing users, so an attacker can guess the secret byte by byte from response time differences. The probes carry a timing threshold and a benign baseline control; a delay is only a finding when it beats the baseline by the threshold.",
       "grep_hints": [
         "hash_equals",
         "strcmp",
@@ -2764,13 +2781,16 @@
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
-      "probe_ids": [],
+      "probe_ids": [
+        "cve-2026-4361-divi-timing-oracle",
+        "cve-2021-24199-wdtable-time-sqli",
+        "timing-blind-sqli"
+      ],
       "roles_in_scope": [
         "unauthenticated",
         "subscriber",
         "customer"
       ],
-      "status": "planned",
       "tier": "P2"
     },
     {
@@ -2791,17 +2811,17 @@
         "tools"
       ],
       "guard_taxonomy": [
-        "authorization guard: tiap ability/tool memeriksa capability + ownership seperti REST",
+        "authorization guard: each ability/tool checks capability + ownership like REST",
         "configuration guard: MCP/Abilities do not expose admin tools to low roles"
       ],
       "id": "abilities-mcp",
       "missing_condition_taxonomy": [
         "A registered ability/tool without permission_callback, so a Subscriber can call it",
         "an MCP tool accepts arbitrary arguments (read files/options, send email) without a guard",
-        "enumerasi ability membocorkan daftar kapabilitas internal plugin"
+        "ability enumeration leaks the list of the plugin's internal capabilities"
       ],
       "mvdp_only": false,
-      "name": "Abilities API / MCP: enumerasi kemampuan WordPress 7.x + server MCP plugin",
+      "name": "Abilities API / MCP: enumeration of WordPress 7.x abilities + plugin MCP servers",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 3,
@@ -2821,7 +2841,7 @@
         "session-fixation"
       ],
       "category": "email",
-      "description": "STUB (planned, no probes yet): a single-use login link sent via email (magic link, login link, confirmation link) treated as a session token: if not bound to user + expiry + single-use, or if the link can be regenerated/predicted, an attacker can reuse a victim's link to log in as the victim. Unlike auth-reset-token (guessable reset token): this vector is specifically about the lifecycle of email login links as sessions.",
+      "description": "A single-use login link sent via email (magic link, login link, confirmation link) treated as a session token: if not bound to user + expiry + single-use, or if the link can be regenerated/predicted, an attacker can reuse a victim's link to log in as the victim. Unlike auth-reset-token (guessable reset token): this vector is specifically about the lifecycle of email login links as sessions.",
       "grep_hints": [
         "wp_mail",
         "magic",
@@ -2846,13 +2866,19 @@
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
-      "probe_ids": [],
+      "probe_ids": [
+        "cve-2026-110009-unzer-wc-api",
+        "cve-2026-109516-woo-telegram",
+        "cve-2026-12415-pravel-invoice-email",
+        "cve-2026-14281-wawp-signup",
+        "cve-2026-97637-jsonapi-auth-cookie",
+        "cve-2026-110018-ablocks-registration"
+      ],
       "roles_in_scope": [
         "unauthenticated",
         "subscriber",
         "customer"
       ],
-      "status": "planned",
       "tier": "P2"
     },
     {
@@ -2903,7 +2929,7 @@
         "auth-bypass"
       ],
       "category": "dom-client",
-      "description": "STUB (planned, no probes yet): extension of dom-postmessage-proto specifically for tokens: postMessage messages carrying an auth token, nonce, or session identifier across origins/iframes (embed, payment iframe, third-party widget). If the origin is not validated AND the message content contains a token, an attacker site can receive a victim's token or inject a fake token. Proof needs a browser (not curl), not yet implemented.",
+      "description": "postMessage messages carrying an auth token, nonce, or session identifier across origins/iframes (embed, payment iframe, third-party widget). If the origin is not validated AND the message content contains a token, an attacker site can receive a victim's token or inject a fake token. Proof needs a browser (not curl): the probes are marked evaluation=browser and can never be CONFIRMED from a curl run.",
       "grep_hints": [
         "postMessage",
         "addEventListener.*message",
@@ -2928,13 +2954,16 @@
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
-      "probe_ids": [],
+      "probe_ids": [
+        "cve-2025-5062-woocommerce-postmessage",
+        "cve-2020-28707-stockdio-postmessage",
+        "dom-postmessage-origin"
+      ],
       "roles_in_scope": [
         "unauthenticated",
         "subscriber",
         "customer"
       ],
-      "status": "planned",
       "tier": "P2"
     },
     {
@@ -2965,7 +2994,7 @@
         "a shared quota (team/organization) is counted per user, so the total limit can be exceeded"
       ],
       "mvdp_only": false,
-      "name": "Business logic workflow: alur multi-aktor (approval, refund, pembayaran eksternal)",
+      "name": "Business logic workflow: multi-actor flow (approval, refund, external payment)",
       "never_submit": false,
       "never_submit_reason": null,
       "priority": 2,
@@ -2977,6 +3006,156 @@
       ],
       "status": "planned",
       "tier": "P2"
+    },
+    {
+      "bug_classes": [
+        "prompt-injection",
+        "info-disclosure",
+        "xss",
+        "auth-bypass"
+      ],
+      "category": "ai-endpoints",
+      "description": "AI endpoints as an attack surface: API-key exposure in settings/options or responses, prompt injection through plugin AI endpoints, and AI-generated output rendered raw (stored XSS). Precedents: AI Engine prompt injection CVE-2026-96561, GPTranslate key exposure CVE-2026-89278, GPTranslate AI-output stored XSS CVE-2026-9109.",
+      "grep_hints": [
+        "openai",
+        "chat/completions",
+        "api_key",
+        "gpt",
+        "prompt",
+        "generate",
+        "ai_",
+        "anthropic",
+        "gemini"
+      ],
+      "guard_taxonomy": [
+        "authorization guard: an AI endpoint needs a capability and a per-user quota/rate limit",
+        "configuration guard: the API key stays on the server, never exposed to the client or a response",
+        "output guard: AI-generated output is escaped before it is stored or rendered"
+      ],
+      "id": "ai-endpoint",
+      "missing_condition_taxonomy": [
+        "an AI endpoint without auth/quota calls a paid API or exposes its key",
+        "user input is inserted directly into the system prompt without delimiters",
+        "AI-generated output is stored and rendered raw, so it executes as script"
+      ],
+      "mvdp_only": false,
+      "name": "AI endpoint: API key exposure, prompt injection, AI-output XSS",
+      "never_submit": false,
+      "never_submit_reason": null,
+      "priority": 3,
+      "probe_ids": [
+        "cve-2026-96561-ai-engine-prompt-injection",
+        "cve-2026-9109-gptranslate-stored-xss",
+        "cve-2026-89278-gptranslate-key-exposure",
+        "cve-2026-6639-aiwu-task-key",
+        "cve-2026-1336-ays-api-key",
+        "cve-2026-6393-betterdocs-openai-quota",
+        "cve-2025-5018-hive-ai-settings",
+        "cve-2025-12360-rtafar-openai",
+        "cve-2024-12471-post-saint-upload",
+        "cve-2024-12473-ai-scribe-sqli",
+        "cve-2023-5241-ai-chatbot-traversal",
+        "cve-2024-0451-ai-chatbot-file-list",
+        "cve-2024-0452-ai-chatbot-file-upload",
+        "cve-2024-0453-ai-chatbot-file-delete",
+        "cve-2025-11504-quickcreator-key",
+        "cve-2025-6206-aiomatic-upload",
+        "cve-2025-12113-atgai-delete-key"
+      ],
+      "roles_in_scope": [
+        "unauthenticated",
+        "subscriber",
+        "customer"
+      ]
+    },
+    {
+      "bug_classes": [
+        "auth-bypass",
+        "business-logic"
+      ],
+      "category": "third-party-webhooks",
+      "description": "A webhook receiver endpoint (payment, form, automation, chat) accepts forged requests without a signature, token, or account check, so an attacker can trigger the webhook's side effects (mark an order paid, import content, trigger an automation) for free. Precedents: StoryChief CVE-2025-7441, PAYGENT CVE-2025-14078, bSecure CVE-2025-6187.",
+      "grep_hints": [
+        "webhook",
+        "callback",
+        "ipn",
+        "notify",
+        "verify",
+        "signature",
+        "hash_hmac",
+        "php://input"
+      ],
+      "guard_taxonomy": [
+        "binding guard: HMAC verified with hash_equals + timestamp window (reject replays)",
+        "binding guard: event type and account/merchant ID are checked and bound to the order",
+        "authorization guard: the endpoint needs a shared secret or token, not a public URL"
+      ],
+      "id": "webhook-incoming-auth",
+      "missing_condition_taxonomy": [
+        "a webhook endpoint trusts the raw body with no signature check",
+        "an event from another account/merchant is accepted and applied to the victim's order",
+        "a webhook can be triggered by anyone, so its side effects are free"
+      ],
+      "mvdp_only": false,
+      "name": "Incoming webhook accepted without auth / signature check",
+      "never_submit": false,
+      "never_submit_reason": null,
+      "priority": 5,
+      "probe_ids": [
+        "cve-2025-7441-storychief-webhook",
+        "cve-2025-14078-paygent-webhook",
+        "cve-2025-6187-bsecure-webhook",
+        "cve-2025-9539-automatorwp-import-url",
+        "cve-2025-14901-bitform-workflow"
+      ],
+      "roles_in_scope": [
+        "unauthenticated",
+        "subscriber",
+        "customer"
+      ]
+    },
+    {
+      "bug_classes": [
+        "ssrf"
+      ],
+      "category": "third-party-webhooks",
+      "description": "A user-supplied URL is fetched server-side by a webhook, oEmbed, link preview, or import-by-URL feature without blocking private IPs, so it can reach internal services or cloud metadata. Precedents: Zapier CVE-2024-13411, Uncode oEmbed CVE-2024-13681, oEmbed author disclosure CVE-2017-6514.",
+      "grep_hints": [
+        "wp_remote_get",
+        "wp_safe_remote_get",
+        "oembed",
+        "wp_oembed_get",
+        "wp_remote_post",
+        "fetch",
+        "curl_exec",
+        "import"
+      ],
+      "guard_taxonomy": [
+        "network guard: wp_safe_remote_get blocks private IPs and redirects are validated",
+        "input guard: host is allowlisted for oEmbed/feed/import"
+      ],
+      "id": "webhook-outgoing-ssrf",
+      "missing_condition_taxonomy": [
+        "wp_remote_get with a user URL without blocking private IPs",
+        "oEmbed/import fetches an arbitrary URL and stores/renders its response",
+        "validation is only on the initial URL; a redirect to 169.254.169.254 is not checked"
+      ],
+      "mvdp_only": false,
+      "name": "Outgoing webhook / fetch-by-URL (oEmbed, import-by-URL) SSRF",
+      "never_submit": false,
+      "never_submit_reason": null,
+      "priority": 4,
+      "probe_ids": [
+        "cve-2024-13411-zapier-ssrf",
+        "cve-2024-4789-cost-calculator-webhook",
+        "cve-2024-13681-uncode-oembed",
+        "cve-2017-6514-oembed-author"
+      ],
+      "roles_in_scope": [
+        "unauthenticated",
+        "subscriber",
+        "customer"
+      ]
     }
   ]
 }

@@ -1,0 +1,615 @@
+{
+ "bugs": [
+  {
+   "class": "Reflected XSS",
+   "expected_detection": "static",
+   "file": "includes/reflected-xss.php",
+   "findings": [
+    {
+     "file": "includes/reflected-xss.php",
+     "kind": "sink-echo",
+     "line": 17
+    }
+   ],
+   "id": "G1",
+   "line": 17,
+   "notes": "",
+   "proof": "Create a page containing [golden_search], open it with ?q=<script>alert(1)</script>, confirm the script tag is echoed back unescaped.",
+   "sink_recorded": {
+    "file": "includes/reflected-xss.php",
+    "kind": "sink-echo",
+    "line": 17,
+    "pattern": "sink-echo-user-input"
+   }
+  },
+  {
+   "class": "SQL injection (interpolated query)",
+   "expected_detection": "static",
+   "file": "includes/sql-injection.php",
+   "findings": [
+    {
+     "file": "includes/sql-injection.php",
+     "kind": "sink-sql",
+     "line": 19
+    }
+   ],
+   "id": "G2",
+   "line": 19,
+   "notes": "",
+   "proof": "Create a page containing [golden_lookup], open it with ?id=1 UNION SELECT ... and confirm the query result changes.",
+   "sink_recorded": {
+    "file": "includes/sql-injection.php",
+    "kind": "sink-sql",
+    "line": 19,
+    "pattern": "sink-sql-interp"
+   }
+  },
+  {
+   "class": "Broken access control (missing capability check + missing nonce)",
+   "expected_detection": "static+dynamic",
+   "file": "includes/missing-authz.php",
+   "findings": [
+    {
+     "file": "includes/missing-authz.php",
+     "kind": "missing-cap-check",
+     "line": 16
+    },
+    {
+     "file": "includes/missing-authz.php",
+     "kind": "missing-nonce",
+     "line": 16
+    }
+   ],
+   "id": "G3",
+   "line": 16,
+   "notes": "Finding line is the add_action line (the handler registration), not the handler body.",
+   "proof": "As a logged-in low-privileged user, POST action=golden_reset to /wp-admin/admin-post.php and confirm the golden_flag option changes.",
+   "sink_recorded": {
+    "file": "includes/missing-authz.php",
+    "kind": "sink-update-option",
+    "line": 19,
+    "pattern": "sink-update-option"
+   }
+  },
+  {
+   "class": "Public REST route (no permission callback)",
+   "expected_detection": "static",
+   "file": "includes/public-rest.php",
+   "findings": [
+    {
+     "file": "includes/public-rest.php",
+     "kind": "rest-no-perm",
+     "line": 17
+    }
+   ],
+   "id": "G4",
+   "line": 17,
+   "notes": "",
+   "proof": "curl $LAB/wp-json/golden/v1/secret without login; confirm the secret is returned.",
+   "sink_recorded": null
+  },
+  {
+   "class": "Local file inclusion / path traversal (include)",
+   "expected_detection": "static",
+   "file": "includes/lfi.php",
+   "findings": [
+    {
+     "file": "includes/lfi.php",
+     "kind": "sink-include",
+     "line": 21
+    }
+   ],
+   "id": "G5",
+   "line": 21,
+   "notes": "",
+   "proof": "Open $LAB/?golden_tpl=<path to a lab-local file> and confirm its contents are included in the response.",
+   "sink_recorded": {
+    "file": "includes/lfi.php",
+    "kind": "sink-include",
+    "line": 21,
+    "pattern": "sink-include-var"
+   }
+  },
+  {
+   "class": "Server-side request forgery (SSRF)",
+   "expected_detection": "static",
+   "file": "includes/ssrf.php",
+   "findings": [
+    {
+     "file": "includes/ssrf.php",
+     "kind": "sink-ssrf",
+     "line": 18
+    }
+   ],
+   "id": "G6",
+   "line": 18,
+   "notes": "",
+   "proof": "Create a page containing [golden_fetch], open it with ?url=http://127.0.0.1:8080/ and confirm the lab fetches itself.",
+   "sink_recorded": {
+    "file": "includes/ssrf.php",
+    "kind": "sink-ssrf",
+    "line": 18,
+    "pattern": "sink-remote-user-url"
+   }
+  },
+  {
+   "class": "PHP object injection (unserialize on user input)",
+   "expected_detection": "static",
+   "file": "includes/unserialize.php",
+   "findings": [
+    {
+     "file": "includes/unserialize.php",
+     "kind": "sink-unserialize",
+     "line": 20
+    }
+   ],
+   "id": "G7",
+   "line": 20,
+   "notes": "",
+   "proof": "POST golden_data=<serialized payload> to $LAB/ and confirm the value lands in the golden_imported option.",
+   "sink_recorded": {
+    "file": "includes/unserialize.php",
+    "kind": "sink-unserialize",
+    "line": 20,
+    "pattern": "sink-unserialize-user-input"
+   }
+  },
+  {
+   "class": "Open redirect (wp_redirect)",
+   "expected_detection": "static",
+   "file": "includes/open-redirect.php",
+   "findings": [
+    {
+     "file": "includes/open-redirect.php",
+     "kind": "sink-redirect",
+     "line": 20
+    }
+   ],
+   "id": "G8",
+   "line": 20,
+   "notes": "",
+   "proof": "curl -i \"$LAB/?next=https://example.com\" and confirm a 302 to example.com.",
+   "sink_recorded": {
+    "file": "includes/open-redirect.php",
+    "kind": "sink-redirect",
+    "line": 20,
+    "pattern": "sink-redirect-user-input"
+   }
+  },
+  {
+   "class": "Stored XSS",
+   "expected_detection": "dynamic",
+   "file": "includes/stored-xss.php",
+   "findings": [],
+   "id": "G9",
+   "line": 29,
+   "notes": "No static finding: the sink echoes a stored option value, not direct user input, and the store handler is properly gated. The vulnerable output is line 29; the store is line 24.",
+   "proof": "As a Contributor, POST action=golden_save_note with a valid golden_note_nonce nonce (create one with wp-cli: wp eval \"echo wp_create_nonce('golden_note_nonce');\") and note=<script>alert(1)</script>; then view a page containing [golden_note] and confirm the script tag renders unescaped.",
+   "sink_recorded": {
+    "file": "includes/stored-xss.php",
+    "kind": "sink-update-option",
+    "line": 24,
+    "pattern": "sink-update-option"
+   }
+  },
+  {
+   "class": "Insecure direct object reference (IDOR / BOLA)",
+   "expected_detection": "static+dynamic",
+   "file": "includes/idor.php",
+   "findings": [
+    {
+     "file": "includes/idor.php",
+     "kind": "missing-cap-check",
+     "line": 14
+    },
+    {
+     "file": "includes/idor.php",
+     "kind": "missing-nonce",
+     "line": 14
+    }
+   ],
+   "id": "G10",
+   "line": 14,
+   "notes": "Finding line is the add_action line. The static engine flags the missing gates; the cross-user read itself needs the lab probe.",
+   "proof": "As a Subscriber, GET /wp-admin/admin-ajax.php?action=golden_view_note&note_id=<a private post owned by another user> and confirm the private title/content is returned.",
+   "sink_recorded": null
+  },
+  {
+   "class": "Authentication bypass (magic login token)",
+   "expected_detection": "static+dynamic",
+   "file": "includes/auth-bypass.php",
+   "findings": [
+    {
+     "file": "includes/auth-bypass.php",
+     "kind": "missing-cap-check",
+     "line": 14
+    },
+    {
+     "file": "includes/auth-bypass.php",
+     "kind": "missing-nonce",
+     "line": 14
+    }
+   ],
+   "id": "G11",
+   "line": 14,
+   "notes": "Finding line is the add_action line. The static engine flags the missing gates; the admin session without credentials needs the lab probe.",
+   "proof": "Without logging in, GET /wp-admin/admin-ajax.php?action=golden_magic_login&token=golden-backdoor, then confirm the session can open /wp-admin/ as administrator.",
+   "sink_recorded": null
+  },
+  {
+   "class": "Arbitrary file upload (upload to RCE)",
+   "expected_detection": "static+dynamic",
+   "file": "includes/file-upload.php",
+   "findings": [
+    {
+     "file": "includes/file-upload.php",
+     "kind": "missing-cap-check",
+     "line": 15
+    },
+    {
+     "file": "includes/file-upload.php",
+     "kind": "missing-nonce",
+     "line": 15
+    }
+   ],
+   "id": "G12",
+   "line": 15,
+   "notes": "Finding line is the add_action line. The upload sink is recorded but raises no finding on its own; the missing gates are what the engine flags.",
+   "proof": "As a Subscriber, POST a .php file to /wp-admin/admin-ajax.php?action=golden_upload_avatar (field avatar), then request /wp-content/uploads/<name>.php and confirm it executes.",
+   "sink_recorded": {
+    "file": "includes/file-upload.php",
+    "kind": "sink-upload",
+    "line": 19,
+    "pattern": "sink-upload"
+   }
+  },
+  {
+   "class": "Remote code execution (eval on user input)",
+   "expected_detection": "static",
+   "file": "includes/eval-rce.php",
+   "findings": [
+    {
+     "file": "includes/eval-rce.php",
+     "kind": "sink-eval",
+     "line": 17
+    }
+   ],
+   "id": "G13",
+   "line": 17,
+   "notes": "Detected by the sink-eval-user-input pattern added with this expansion (eval on a request superglobal is always RCE).",
+   "proof": "Create a page containing [golden_eval], open it with ?code=echo 'pwned'; and confirm the output.",
+   "sink_recorded": {
+    "file": "includes/eval-rce.php",
+    "kind": "sink-eval",
+    "line": 17,
+    "pattern": "sink-eval-user-input"
+   }
+  },
+  {
+   "class": "Command injection (shell_exec on user input)",
+   "expected_detection": "static",
+   "file": "includes/command-exec.php",
+   "findings": [
+    {
+     "file": "includes/command-exec.php",
+     "kind": "sink-exec",
+     "line": 17
+    }
+   ],
+   "id": "G14",
+   "line": 17,
+   "notes": "Detected by the sink-command-exec-user-input pattern added with this expansion (shell_exec/exec/system/passthru/popen on a request superglobal is always command injection).",
+   "proof": "Create a page containing [golden_shell], open it with ?cmd=id and confirm the command output is returned.",
+   "sink_recorded": {
+    "file": "includes/command-exec.php",
+    "kind": "sink-exec",
+    "line": 17,
+    "pattern": "sink-command-exec-user-input"
+   }
+  },
+  {
+   "class": "XML external entity injection (XXE)",
+   "expected_detection": "dynamic",
+   "file": "includes/xxe.php",
+   "findings": [],
+   "id": "G15",
+   "line": 22,
+   "notes": "No static finding: the XML parser sink is recorded but the pattern is not flagged as user_input, because parsing user XML is only XXE when external entities are enabled (here LIBXML_NOENT enables them). No new pattern was added for this on purpose — flagging every user-XML parse would over-flag parsers that disable entities.",
+   "proof": "POST xml=<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><root><title>&xxe;</title></root> to $LAB/ and confirm the file contents land in the golden_imported_title option (check with wp-cli: wp option get golden_imported_title).",
+   "sink_recorded": {
+    "file": "includes/xxe.php",
+    "kind": "sink-xxe",
+    "line": 22,
+    "pattern": "sink-xml-parser-upload"
+   }
+  },
+  {
+   "class": "Cross-site request forgery (CSRF)",
+   "expected_detection": "static+dynamic",
+   "file": "includes/csrf.php",
+   "findings": [
+    {
+     "file": "includes/csrf.php",
+     "kind": "missing-nonce",
+     "line": 15
+    }
+   ],
+   "id": "G16",
+   "line": 15,
+   "notes": "Only the missing-nonce finding: the handler DOES check the administrator capability, so there is no missing-cap-check. Finding line is the add_action line.",
+   "proof": "As an administrator, open a page that auto-submits a cross-site POST to /wp-admin/admin-post.php with action=golden_set_message and message=pwned (no nonce field) and confirm the golden_message option changes.",
+   "sink_recorded": {
+    "file": "includes/csrf.php",
+    "kind": "sink-update-option",
+    "line": 21,
+    "pattern": "sink-update-option"
+   }
+  },
+  {
+   "class": "DOM-based XSS (DOM XSS)",
+   "expected_detection": "static",
+   "file": "includes/dom-xss.php",
+   "findings": [
+    {
+     "file": "includes/dom-xss.php",
+     "kind": "sink-dom",
+     "line": 19
+    }
+   ],
+   "id": "G17",
+   "line": 19,
+   "notes": "Caught statically since JS bundle mining (wpaudit/jsmine.py): the inline <script> writes location.hash into innerHTML. The server never sees the payload — the finding still needs a browser proof (see proof).",
+   "proof": "Create a page containing [golden_dom], open it in a browser with #<img src=x onerror=alert(1)> appended to the URL, and confirm the markup is written into the page and executes.",
+   "sink_recorded": null
+  },
+  {
+   "class": "Information disclosure (debug output)",
+   "expected_detection": "manual",
+   "file": "includes/info-disclosure.php",
+   "findings": [],
+   "id": "G18",
+   "line": 18,
+   "notes": "No static finding: phpinfo() is not a sink pattern — it is a function call with no user input. A pattern for it would flag every legitimate debug page, so none was added.",
+   "proof": "Create a page containing [golden_debug] and open it without logging in; confirm full PHP/server configuration details are shown.",
+   "sink_recorded": null
+  },
+  {
+   "class": "Arbitrary file write",
+   "expected_detection": "dynamic",
+   "file": "includes/file-write.php",
+   "findings": [],
+   "id": "G19",
+   "line": 22,
+   "notes": "No static finding: the file-write sink is recorded but the pattern is not flagged as user_input, because file_put_contents is also used for legitimate writes (logs, caches). The caller-controlled path + content is what makes this instance a bug.",
+   "proof": "GET $LAB/?golden_write=/tmp/golden-proof.txt&golden_content=pwned and confirm the file exists on the lab disk with that content.",
+   "sink_recorded": {
+    "file": "includes/file-write.php",
+    "kind": "sink-file-put",
+    "line": 22,
+    "pattern": "sink-file-put"
+   }
+  },
+  {
+   "class": "ZIP slip (path traversal on archive extract)",
+   "expected_detection": "dynamic",
+   "file": "includes/zip-slip.php",
+   "findings": [],
+   "id": "G20",
+   "line": 24,
+   "notes": "No static finding: the extract sink is recorded but the pattern is not flagged as user_input, because extraction without entry validation can only be confirmed by inspecting the code around the call.",
+   "proof": "POST a crafted zip containing an entry named ../golden-slip.txt to $LAB/ (field golden_zip) and confirm the file lands outside the extract directory.",
+   "sink_recorded": {
+    "file": "includes/zip-slip.php",
+    "kind": "sink-zip-slip",
+    "line": 24,
+    "pattern": "sink-zip-extract"
+   }
+  },
+  {
+   "class": "CSV formula injection",
+   "expected_detection": "manual",
+   "file": "includes/csv-injection.php",
+   "findings": [],
+   "id": "G21",
+   "line": 27,
+   "notes": "No static finding: the CSV sink is recorded but the pattern is not flagged as user_input, because fputcsv is legitimate for exports — the bug is the missing formula sanitization on user-sourced fields.",
+   "proof": "Set a lab user's display name to =2+5+cmd|' /C calc'!A0 (or any formula payload), GET $LAB/?golden_export=1, open the downloaded CSV in a spreadsheet, and confirm the cell is treated as a formula.",
+   "sink_recorded": {
+    "file": "includes/csv-injection.php",
+    "kind": "sink-csv",
+    "line": 27,
+    "pattern": "sink-csv-export"
+   }
+  },
+  {
+   "class": "Phar deserialization (user-controlled path to filesystem function)",
+   "expected_detection": "static",
+   "file": "includes/phar.php",
+   "findings": [
+    {
+     "file": "includes/phar.php",
+     "kind": "sink-phar",
+     "line": 21
+    }
+   ],
+   "id": "G22",
+   "line": 21,
+   "notes": "",
+   "proof": "Upload a crafted .phar file to the lab, then GET $LAB/?golden_avatar=phar://<path to the uploaded phar> and confirm the Phar metadata is unserialized (e.g. a canary side effect from the crafted metadata).",
+   "sink_recorded": {
+    "file": "includes/phar.php",
+    "kind": "sink-phar",
+    "line": 21,
+    "pattern": "sink-file-op-var"
+   }
+  },
+  {
+   "class": "Privilege escalation (self-promotion to administrator)",
+   "expected_detection": "static+dynamic",
+   "file": "includes/priv-esc.php",
+   "findings": [
+    {
+     "file": "includes/priv-esc.php",
+     "kind": "missing-cap-check",
+     "line": 14
+    },
+    {
+     "file": "includes/priv-esc.php",
+     "kind": "missing-nonce",
+     "line": 14
+    }
+   ],
+   "id": "G23",
+   "line": 14,
+   "notes": "Finding line is the add_action line. The static engine flags the missing gates; the role change itself needs the lab probe.",
+   "proof": "As a Subscriber, POST action=golden_promote_me to /wp-admin/admin-ajax.php and confirm the account's wp_capabilities now include administrator.",
+   "sink_recorded": {
+    "file": "includes/priv-esc.php",
+    "kind": "sink-update-user-meta",
+    "line": 17,
+    "pattern": "sink-update-user-meta"
+   }
+  },
+  {
+   "class": "Open redirect (Location header)",
+   "expected_detection": "static",
+   "file": "includes/header-redirect.php",
+   "findings": [
+    {
+     "file": "includes/header-redirect.php",
+     "kind": "sink-redirect",
+     "line": 20
+    }
+   ],
+   "id": "G24",
+   "line": 20,
+   "notes": "",
+   "proof": "curl -i \"$LAB/?to=https://example.com\" and confirm a 302 to example.com.",
+   "sink_recorded": {
+    "file": "includes/header-redirect.php",
+    "kind": "sink-redirect",
+    "line": 20,
+    "pattern": "sink-header-location-user-input"
+   }
+  },
+  {
+   "class": "SQL injection (query built in a variable)",
+   "expected_detection": "static",
+   "file": "includes/sql-var.php",
+   "findings": [
+    {
+     "file": "includes/sql-var.php",
+     "kind": "sink-sql",
+     "line": 20
+    }
+   ],
+   "id": "G25",
+   "line": 20,
+   "notes": "Exercises the sink-sql-var pattern (variable query), where G2 exercises sink-sql-interp (inline interpolation).",
+   "proof": "Create a page containing [golden_search_posts], open it with ?s=' UNION SELECT ... and confirm the query result changes.",
+   "sink_recorded": {
+    "file": "includes/sql-var.php",
+    "kind": "sink-sql",
+    "line": 20,
+    "pattern": "sink-sql-var"
+   }
+  },
+  {
+   "class": "Remote code execution (create_function on user input)",
+   "expected_detection": "static",
+   "file": "includes/create-function.php",
+   "findings": [
+    {
+     "file": "includes/create-function.php",
+     "kind": "sink-create-function",
+     "line": 19
+    }
+   ],
+   "id": "G26",
+   "line": 19,
+   "notes": "Detected by the sink-create-function-user-input pattern added with this expansion.",
+   "proof": "On a lab running PHP < 8.0 (create_function was removed in PHP 8.0), create a page containing [golden_maker], open it with ?code=echo 'pwned'; and confirm the output. On PHP 8.0+ the static detection is the proof — the function no longer exists to call.",
+   "sink_recorded": {
+    "file": "includes/create-function.php",
+    "kind": "sink-create-function",
+    "line": 19,
+    "pattern": "sink-create-function-user-input"
+   }
+  },
+  {
+   "class": "Public REST route (permission callback always true)",
+   "expected_detection": "static",
+   "file": "includes/rest-return-true.php",
+   "findings": [
+    {
+     "file": "includes/rest-return-true.php",
+     "kind": "rest-no-perm",
+     "line": 17
+    }
+   ],
+   "id": "G27",
+   "line": 17,
+   "notes": "Exercises the permission_callback_true branch, where G4 exercises the missing-permission_callback branch.",
+   "proof": "curl $LAB/wp-json/golden/v1/open without login; confirm the secret is returned.",
+   "sink_recorded": null
+  },
+  {
+   "class": "Local file inclusion (file_get_contents on user input)",
+   "expected_detection": "static",
+   "file": "includes/file-get-lfi.php",
+   "findings": [
+    {
+     "file": "includes/file-get-lfi.php",
+     "kind": "sink-file-get",
+     "line": 20
+    },
+    {
+     "file": "includes/file-get-lfi.php",
+     "kind": "sink-phar",
+     "line": 20
+    }
+   ],
+   "id": "G28",
+   "line": 20,
+   "notes": "One bug, two findings on the same line: file_get_contents on a variable matches both the file-read pattern and the file-operation pattern. Both are real flags for the same sink.",
+   "proof": "GET $LAB/?doc=/etc/passwd (or a lab-local file) and confirm its contents are printed in the response.",
+   "sink_recorded": {
+    "file": "includes/file-get-lfi.php",
+    "kind": "sink-file-get",
+    "line": 20,
+    "pattern": "sink-file-get-var"
+   }
+  }
+ ],
+ "expected_detection_values": {
+  "dynamic": "the static engine raises no finding; a lab probe (curl) proves the bug",
+  "manual": "the static engine raises no finding; a manual step (browser or file inspection) proves the bug",
+  "static": "the static engine raises a finding at the listed line; no lab step needed to confirm the class",
+  "static+dynamic": "the static engine raises a finding (a missing gate), but the impact still needs a lab probe to prove"
+ },
+ "fixture": "golden-target",
+ "not_planted": [
+  {
+   "class": "Server-side template injection (SSTI)",
+   "reason": "No template engine ships with the fixture. SSTI needs Twig/Blade or a similar engine; planting a fake one would not prove anything about real detection, and the static engine has no SSTI pattern. If a template engine is ever added to the fixture, plant one here."
+  },
+  {
+   "class": "assert() code execution",
+   "reason": "assert() with a string argument is only evaluated as code on old PHP versions (removed in PHP 8.0) and the existing sink-assert pattern only matches a string literal start, which cannot carry direct user input. Contrived to plant; left out."
+  },
+  {
+   "class": "Race condition / TOCTOU",
+   "reason": "A race condition is a timing property, not a code shape — it cannot be planted as a static fixture bug and the static engine has no pattern for it. It belongs to the dynamic probe set, not this fixture."
+  },
+  {
+   "class": "Session fixation / weak session handling",
+   "reason": "WordPress core owns session handling; a plugin fixture cannot plant a meaningful session bug without reimplementing auth. Out of scope for this fixture."
+  },
+  {
+   "class": "Prototype pollution / postMessage flaws",
+   "reason": "Client-side JavaScript bug classes with no PHP surface in this fixture. DOM XSS (G17) is the client-side representative here."
+  }
+ ],
+ "purpose": "Deliberately vulnerable plugin: every bug below is planted on purpose so the wp-audit static engine can prove it detects known bug classes. Lab-only. Never install on a real or production site.",
+ "version": "1.0.0"
+}

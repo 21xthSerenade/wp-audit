@@ -1,0 +1,5304 @@
+{
+  "_notes": "Plugin niches: keyword-driven labels under a broad archetype (functional shape). Each niche maps to one archetype, which drives the factory builder and the probe relevance (priority_vectors). Evidence is real: NVD CVE-corpus product names and/or WordPress.org plugin-directory tags.",
+  "niches": {
+    "301-redirects": {
+      "archetype": "redirect",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "simple_301_redirects-addon-bulk_uploader",
+          "simple_301_redirects",
+          "301_redirects"
+        ]
+      },
+      "keywords": [
+        "301 redirects"
+      ],
+      "notes": "Niche of the redirect archetype."
+    },
+    "abandoned": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "yith_woocommerce_recover_abandoned_cart",
+          "abandoned_cart_lite_for_woocommerce",
+          "abandoned_cart_pro_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "abandoned",
+        "abandoneds"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "abandoned-cart": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "yith_woocommerce_recover_abandoned_cart",
+          "abandoned_cart_lite_for_woocommerce",
+          "abandoned_cart_pro_for_woocommerce"
+        ],
+        "wp_plugin_tag_count": 275
+      },
+      "keywords": [
+        "abandoned cart",
+        "abandoned carts"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "accessibility": {
+      "archetype": "accessibility",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wp_accessibility_helper",
+          "accessibility",
+          "call_now_accessibility_button"
+        ],
+        "wp_plugin_tag_count": 881
+      },
+      "keywords": [
+        "accessibility",
+        "accessibilities"
+      ],
+      "notes": "Niche of the accessibility archetype."
+    },
+    "acf": {
+      "archetype": "custom-fields",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "acf_fronted_display",
+          "acf_to_rest_api",
+          "acf_photo_gallery_field"
+        ],
+        "wp_plugin_tag_count": 473
+      },
+      "keywords": [
+        "acf",
+        "acfs"
+      ],
+      "notes": "Niche of the custom-fields archetype."
+    },
+    "active-directory": {
+      "archetype": "auth",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "ldap_wp_login_\\/_active_directory_integration",
+          "active_directory_integration_\\/_ldap_integration",
+          "staff_\\/_employee_business_directory_for_active_directory"
+        ]
+      },
+      "keywords": [
+        "active directory",
+        "active directories"
+      ],
+      "notes": "Niche of the auth archetype."
+    },
+    "activity-log": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "activity_log",
+          "wp_activity_log",
+          "user_activity_log"
+        ]
+      },
+      "keywords": [
+        "activity log",
+        "activity logs"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "affiliate-links": {
+      "archetype": "affiliate",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "easy_affiliate_links",
+          "auto_affiliate_links",
+          "affiliate_links"
+        ]
+      },
+      "keywords": [
+        "affiliate links"
+      ],
+      "notes": "Niche of the affiliate archetype."
+    },
+    "affiliates": {
+      "archetype": "affiliate",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "2kb_amazon_affiliates_store",
+          "affiliates_manager",
+          "yith_woocommerce_affiliates"
+        ]
+      },
+      "keywords": [
+        "affiliates"
+      ],
+      "notes": "Niche of the affiliate archetype."
+    },
+    "agency": {
+      "archetype": "crm",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "invento_\\/_architecture_building_agency_template",
+          "helion-agency_\\&portfolio",
+          "piqes-creative_startup_\\&_agency_wordpress_theme"
+        ]
+      },
+      "keywords": [
+        "agency",
+        "agencies",
+        "digital agency",
+        "creative agency"
+      ],
+      "notes": "Niche of the crm archetype."
+    },
+    "aggregator": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wp_rss_aggregator",
+          "rss_aggregator_by_feedzy",
+          "rss_aggregator"
+        ]
+      },
+      "keywords": [
+        "aggregator",
+        "aggregators"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "ajax-search": {
+      "archetype": "search",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "yith_woocommerce_ajax_search",
+          "searchwp_live_ajax_search",
+          "ajax_search"
+        ]
+      },
+      "keywords": [
+        "ajax search"
+      ],
+      "notes": "Niche of the search archetype."
+    },
+    "amazon-affiliate": {
+      "archetype": "affiliate",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wp_amasin_-_the_amazon_affiliate_shop",
+          "amazon_affiliate_wordpress_plugin",
+          "simple_amazon_affiliate"
+        ]
+      },
+      "keywords": [
+        "amazon affiliate",
+        "amazon affiliates"
+      ],
+      "notes": "Niche of the affiliate archetype."
+    },
+    "amp": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "amp_for_wp",
+          "pwa_for_wp_\\&_amp",
+          "google_amp"
+        ]
+      },
+      "keywords": [
+        "amp",
+        "amps"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "anti-spam": {
+      "archetype": "antispam",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "random_anti-spam_image",
+          "peter\\'s_math_anti-spam_for_wordpress",
+          "si_captcha_anti-spam"
+        ],
+        "wp_plugin_tag_count": 373
+      },
+      "keywords": [
+        "anti spam",
+        "anti spams"
+      ],
+      "notes": "Niche of the antispam archetype."
+    },
+    "app": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 11,
+        "nvd_products": [
+          "skysa_app_bar_integration_plugin",
+          "wp_app_maker",
+          "zen_mobile_app_native"
+        ]
+      },
+      "keywords": [
+        "app",
+        "apps"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "app-builder": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "mobile-friendly-app-builder-by-easytouch",
+          "mobile-app-builder-by-wappress",
+          "app_builder"
+        ]
+      },
+      "keywords": [
+        "app builder",
+        "app builders"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "application": {
+      "archetype": "jobs",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "candidate-application-form",
+          "vixus-startup_\\/_mobile_application",
+          "employee_job_application"
+        ]
+      },
+      "keywords": [
+        "application",
+        "applications"
+      ],
+      "notes": "Niche of the jobs archetype."
+    },
+    "article": {
+      "archetype": "knowledge-base",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wp_unique_article_header_image",
+          "article_directory",
+          "article_analytics"
+        ]
+      },
+      "keywords": [
+        "article",
+        "articles"
+      ],
+      "notes": "Niche of the knowledge-base archetype."
+    },
+    "assistant": {
+      "archetype": "ai",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "media_library_assistant",
+          "assistant",
+          "ai_assistant"
+        ]
+      },
+      "keywords": [
+        "assistant",
+        "assistants"
+      ],
+      "notes": "Niche of the ai archetype."
+    },
+    "attachments": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "gd_bbpress_attachments",
+          "zip_attachments",
+          "download_zip_attachments"
+        ]
+      },
+      "keywords": [
+        "attachments"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "audio-player": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "audio_player",
+          "wonderplugin_audio_player",
+          "se_html5_album_audio_player"
+        ]
+      },
+      "keywords": [
+        "audio player",
+        "audio players"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "audit": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "content_audit",
+          "security_audit",
+          "wp_security_audit_log"
+        ]
+      },
+      "keywords": [
+        "audit",
+        "audits"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "authentication": {
+      "archetype": "auth",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "two-factor_authentication",
+          "two-factor-authentication",
+          "simplesamlphp_authentication"
+        ],
+        "wp_plugin_tag_count": 490
+      },
+      "keywords": [
+        "authentication",
+        "authentications"
+      ],
+      "notes": "Niche of the auth archetype."
+    },
+    "author-box": {
+      "archetype": "user-profiles",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "about_author_box",
+          "ultimate_author_box_lite",
+          "fancier_author_box"
+        ]
+      },
+      "keywords": [
+        "author box",
+        "author boxes"
+      ],
+      "notes": "Niche of the user-profiles archetype."
+    },
+    "automatic": {
+      "archetype": "automation",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "automatic_grid_image_listing",
+          "automatic_user_roles_switcher",
+          "wordpress_automatic_plugin"
+        ]
+      },
+      "keywords": [
+        "automatic",
+        "automatics"
+      ],
+      "notes": "Niche of the automation archetype."
+    },
+    "background": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "soundy_background_music",
+          "wp_background_takeover_advertisements",
+          "video_background"
+        ]
+      },
+      "keywords": [
+        "background",
+        "backgrounds"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "backup": {
+      "archetype": "backup-migration",
+      "evidence": {
+        "cve_products": 26,
+        "nvd_products": [
+          "wp-db_backup_plugin_for_wordpress",
+          "lazyest-backup",
+          "db_backup"
+        ],
+        "wp_plugin_tag_count": 581
+      },
+      "keywords": [
+        "backup",
+        "backups"
+      ],
+      "notes": "Niche of the backup-migration archetype."
+    },
+    "bad-bots": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "stop_bad_bots",
+          "block_and_stop_bad_bots",
+          "blackhole_for_bad_bots"
+        ]
+      },
+      "keywords": [
+        "bad bots"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "bank": {
+      "archetype": "payment-gateway",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "contact_bank",
+          "gallery_bank",
+          "parsian_bank_gateway_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "bank",
+        "banks"
+      ],
+      "notes": "Niche of the payment-gateway archetype."
+    },
+    "beaver-builder": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "powerpack_for_beaver_builder",
+          "beaver_builder",
+          "ultimate_addons_for_beaver_builder"
+        ]
+      },
+      "keywords": [
+        "beaver builder",
+        "beaver builders"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "better-search": {
+      "archetype": "search",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "_better_search_project",
+          "better_search_replace",
+          "better_search"
+        ]
+      },
+      "keywords": [
+        "better search"
+      ],
+      "notes": "Niche of the search archetype."
+    },
+    "blacklist": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "ip_blacklist_cloud",
+          "bsk_contact_form_7_blacklist",
+          "bsk_forms_blacklist"
+        ]
+      },
+      "keywords": [
+        "blacklist",
+        "blacklists"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "booking-calendar": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "appointment_booking_calendar",
+          "booking_calendar_sms",
+          "booking_calendar"
+        ]
+      },
+      "keywords": [
+        "booking calendar",
+        "booking calendars"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "booking-engine": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "vikbooking_hotel_booking_engine_\\&_property_management_system_plugin",
+          "hotel_booking_engine_\\&_pms",
+          "hotels_online_booking_engine"
+        ]
+      },
+      "keywords": [
+        "booking engine",
+        "booking engines"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "bootstrap": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "easy_bootstrap_shortcode",
+          "cpt_bootstrap_carousel",
+          "bootstrap_shortcodes"
+        ]
+      },
+      "keywords": [
+        "bootstrap",
+        "bootstraps"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "bridge": {
+      "archetype": "automation",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "wordpress_bridge",
+          "bridge",
+          "whmcs_bridge"
+        ]
+      },
+      "keywords": [
+        "bridge",
+        "bridges"
+      ],
+      "notes": "Niche of the automation archetype."
+    },
+    "broken-link": {
+      "archetype": "redirect",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "broken_link_checker",
+          "broken_link_manager",
+          "broken_link_notifier"
+        ]
+      },
+      "keywords": [
+        "broken link",
+        "broken links"
+      ],
+      "notes": "Niche of the redirect archetype."
+    },
+    "brute-force": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "brute_force_login_protection",
+          "anti-malware_security_and_brute-force_firewall",
+          "download_anti-malware_security_and_brute-force_firewall"
+        ]
+      },
+      "keywords": [
+        "brute force",
+        "brute forces"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "builder": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 106,
+        "nvd_products": [
+          "page-layout-builder",
+          "mobile-friendly-app-builder-by-easytouch",
+          "mobile-app-builder-by-wappress"
+        ]
+      },
+      "keywords": [
+        "builder",
+        "builders"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "bulk": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 19,
+        "nvd_products": [
+          "mq-woocommerce-products-price-bulk-edit",
+          "simple_301_redirects-addon-bulk_uploader",
+          "yith_woocommerce_bulk_product_editing"
+        ]
+      },
+      "keywords": [
+        "bulk",
+        "bulks"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "bulk-edit": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "mq-woocommerce-products-price-bulk-edit",
+          "bulk_edit_and_create_user_profiles_-_wp_sheet_editor",
+          "bulk_edit_post_titles"
+        ]
+      },
+      "keywords": [
+        "bulk edit",
+        "bulk edits"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "bulk-editor": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wolf_-_wordpress_posts_bulk_editor_and_manager_professional",
+          "wolf_-_wordpress_posts_bulk_editor_and_products_manager_professional",
+          "bear_-_woocommerce_bulk_editor_and_products_manager_professional"
+        ]
+      },
+      "keywords": [
+        "bulk editor",
+        "bulk editors"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "business-directory": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "wp-business_directory",
+          "connections_business_directory_plugin",
+          "chamber_dashboard_business_directory"
+        ]
+      },
+      "keywords": [
+        "business directory",
+        "business directories"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "buy": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "easy_paypal_buy_now_button",
+          "buy_me_a_coffee",
+          "paypal_pay_now\\,_buy_now\\,_donation_and_cart_buttons_shortcode"
+        ]
+      },
+      "keywords": [
+        "buy",
+        "buys"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "calculator": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "stylish_cost_calculator",
+          "mortgage_calculator\\/loan_calculator",
+          "cost_calculator"
+        ],
+        "wp_plugin_tag_count": 393
+      },
+      "keywords": [
+        "calculator",
+        "calculators"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "call": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "call_to_action",
+          "inline_call_to_action_builder_lite",
+          "call_now_button"
+        ]
+      },
+      "keywords": [
+        "call",
+        "calls"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "car-dealer": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "car_dealer_\\/_auto_dealer_responsive",
+          "car_dealer",
+          "car_dealer_automotive"
+        ]
+      },
+      "keywords": [
+        "car dealer",
+        "car dealers",
+        "auto dealer",
+        "vehicle listing",
+        "car listing"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "car-rental": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "car_rental_system",
+          "vikrentcar_car_rental_management_system",
+          "car_rental_management_system"
+        ]
+      },
+      "keywords": [
+        "car rental",
+        "car rentals",
+        "car hire",
+        "vehicle rental",
+        "rent a car"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "carousel": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 27,
+        "nvd_products": [
+          "xen_carousel",
+          "pondol-carousel",
+          "kiwi-logo-carousel"
+        ],
+        "wp_plugin_tag_count": 508
+      },
+      "keywords": [
+        "carousel",
+        "carousels"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "carousel-slider": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "thumbnail_carousel_slider",
+          "video_carousel_slider_with_lightbox",
+          "product_carousel_slider_\\&_grid_ultimate_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "carousel slider",
+        "carousel sliders"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "ccpa": {
+      "archetype": "privacy",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "cookie_notice_\\&_consent_banner_for_gdpr_\\&_ccpa_compliance",
+          "cookie_notice_\\&_compliance_for_gdpr_\\/_ccpa",
+          "gpdr_ccpa_compliance_support"
+        ]
+      },
+      "keywords": [
+        "ccpa",
+        "ccpas"
+      ],
+      "notes": "Niche of the privacy archetype."
+    },
+    "ccpa-compliance": {
+      "archetype": "privacy",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "cookie_notice_\\&_consent_banner_for_gdpr_\\&_ccpa_compliance",
+          "gpdr_ccpa_compliance_support",
+          "ultimate_gdpr_\\&_ccpa_compliance_toolkit"
+        ]
+      },
+      "keywords": [
+        "ccpa compliance",
+        "ccpa compliances"
+      ],
+      "notes": "Niche of the privacy archetype."
+    },
+    "cf7": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "advanced_cf7_db",
+          "cf7_invisible_recaptcha",
+          "images_optimize_and_upload_cf7"
+        ]
+      },
+      "keywords": [
+        "cf7",
+        "cf7s"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "charts": {
+      "archetype": "tables",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "tera-charts",
+          "yith_product_size_charts_for_woocommerce",
+          "wordpress_charts"
+        ]
+      },
+      "keywords": [
+        "charts"
+      ],
+      "notes": "Niche of the tables archetype."
+    },
+    "checkout-fields": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "flexible_checkout_fields",
+          "checkout_fields_manager",
+          "custom_woocommerce_checkout_fields_editor"
+        ]
+      },
+      "keywords": [
+        "checkout fields"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "child": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "wps_child_theme_generator",
+          "child_theme_creator",
+          "tediss-soft_play_area\\,_cafe_\\&_child_care_center"
+        ]
+      },
+      "keywords": [
+        "child",
+        "childs"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "child-theme": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "wps_child_theme_generator",
+          "child_theme_creator",
+          "generate_child_theme"
+        ]
+      },
+      "keywords": [
+        "child theme",
+        "child themes"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "church": {
+      "archetype": "events",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "church_admin",
+          "wpchurch_church_management_system",
+          "hallelujah-church"
+        ]
+      },
+      "keywords": [
+        "church",
+        "churches",
+        "sermon",
+        "church website",
+        "ministry"
+      ],
+      "notes": "Niche of the events archetype."
+    },
+    "classified": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "classified_listing",
+          "classified_listing_store_\\&_membership",
+          "ultimate_classified_listings"
+        ]
+      },
+      "keywords": [
+        "classified",
+        "classifieds"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "classified-listing": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "classified_listing",
+          "classified_listing_store_\\&_membership",
+          "clasify_classified_listing"
+        ]
+      },
+      "keywords": [
+        "classified listing",
+        "classified listings"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "classifieds": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "another_wordpress_classifieds_plugin",
+          "awp_classifieds",
+          "motors_-_car_dealer\\,_classifieds_\\&_listing"
+        ]
+      },
+      "keywords": [
+        "classifieds",
+        "classified ads",
+        "buy and sell"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "client": {
+      "archetype": "crm",
+      "evidence": {
+        "cve_products": 11,
+        "nvd_products": [
+          "client_dash",
+          "infinitewp_client",
+          "openid_connect_generic_client"
+        ]
+      },
+      "keywords": [
+        "client",
+        "clients"
+      ],
+      "notes": "Niche of the crm archetype."
+    },
+    "clock": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "digital_flash_clock",
+          "countdown\\,_coming_soon\\,_maintenance_-_countdown_\\&_clock",
+          "world_clock"
+        ]
+      },
+      "keywords": [
+        "clock",
+        "clocks"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "club": {
+      "archetype": "community",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "chit_club-board_games",
+          "club-management-software",
+          "club-theme"
+        ]
+      },
+      "keywords": [
+        "club",
+        "clubs"
+      ],
+      "notes": "Niche of the community archetype."
+    },
+    "code-snippets": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "code_snippets",
+          "code_snippets_extended",
+          "woody_code_snippets"
+        ]
+      },
+      "keywords": [
+        "code snippets"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "compare": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "yith_woocommerce_compare",
+          "ever_compare",
+          "tm_woocommerce_compare_\\&_wishlist"
+        ]
+      },
+      "keywords": [
+        "compare",
+        "compares"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "conditional": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "conditional_success_redirects",
+          "conditional_marketing_mailer",
+          "conditional_payment_methods_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "conditional",
+        "conditionals"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "connections": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "connections",
+          "connections_business_directory_plugin",
+          "connections_business_directory"
+        ]
+      },
+      "keywords": [
+        "connections"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "consent-banner": {
+      "archetype": "privacy",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "cookie_notice_\\&_consent_banner_for_gdpr_\\&_ccpa_compliance",
+          "beautiful_cookie_consent_banner",
+          "gdpr_ccpa_compliance_\\&_cookie_consent_banner"
+        ]
+      },
+      "keywords": [
+        "consent banner",
+        "consent banners"
+      ],
+      "notes": "Niche of the privacy archetype."
+    },
+    "contact": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 97,
+        "nvd_products": [
+          "contact_bank",
+          "wp-contact-sidebar-widget",
+          "contact_form_7_integrations"
+        ]
+      },
+      "keywords": [
+        "contact",
+        "contacts"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "contact-forms": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "constant_contact_forms",
+          "contact_forms",
+          "wordpress_contact_forms"
+        ]
+      },
+      "keywords": [
+        "contact forms"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "content-shortcode": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "page\\/post_content_shortcode",
+          "custom_content_shortcode",
+          "remote_content_shortcode"
+        ]
+      },
+      "keywords": [
+        "content shortcode",
+        "content shortcodes"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "contest": {
+      "archetype": "newsletter",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "contest_gallery",
+          "wp_voting_contest",
+          "photo-contest"
+        ]
+      },
+      "keywords": [
+        "contest",
+        "contests"
+      ],
+      "notes": "Niche of the newsletter archetype."
+    },
+    "cookie-consent": {
+      "archetype": "privacy",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "responsive_cookie_consent",
+          "cookie_consent",
+          "wf_cookie_consent"
+        ],
+        "wp_plugin_tag_count": 302
+      },
+      "keywords": [
+        "cookie consent",
+        "cookie consents"
+      ],
+      "notes": "Niche of the privacy archetype."
+    },
+    "cookie-notice": {
+      "archetype": "privacy",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "cookie_notice_\\&_consent_banner_for_gdpr_\\&_ccpa_compliance",
+          "cookie_notice_\\&_compliance_for_gdpr_\\/_ccpa",
+          "cookie_notice_bar"
+        ]
+      },
+      "keywords": [
+        "cookie notice",
+        "cookie notices"
+      ],
+      "notes": "Niche of the privacy archetype."
+    },
+    "cost": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "stylish_cost_calculator",
+          "cost_calculator",
+          "cost_of_goods_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "cost",
+        "costs"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "cost-calculator": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "stylish_cost_calculator",
+          "cost_calculator",
+          "cost_calculator_builder"
+        ]
+      },
+      "keywords": [
+        "cost calculator",
+        "cost calculators"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "countdown-timer": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "countdown_timer_for_elementor",
+          "countdown_timer",
+          "countdown_timer_for_wordpress_block_editor"
+        ]
+      },
+      "keywords": [
+        "countdown timer",
+        "countdown timers"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "cpt": {
+      "archetype": "content-types",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "cpt_base",
+          "cpt_bootstrap_carousel",
+          "comments_extra_fields_for_post\\,_pages_and_cpt"
+        ]
+      },
+      "keywords": [
+        "cpt",
+        "cpts"
+      ],
+      "notes": "Niche of the content-types archetype."
+    },
+    "cryptocurrency": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "coinpress-cryptocurrency_magazine_\\&_blog_wordpress_theme",
+          "cryptocurrency_pricing_list_and_ticker",
+          "cryptocurrency_widgets_pack"
+        ],
+        "wp_plugin_tag_count": 348
+      },
+      "keywords": [
+        "cryptocurrency",
+        "cryptocurrencies"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "cryptocurrency-widgets": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "cryptocurrency_widgets_pack",
+          "cryptocurrency_widgets",
+          "cryptocurrency_widgets_for_elementor"
+        ]
+      },
+      "keywords": [
+        "cryptocurrency widgets"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "currency-switcher": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "wordpress_currency_switcher",
+          "woocommerce_currency_switcher",
+          "wbw_currency_switcher_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "currency switcher",
+        "currency switchers"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "customers": {
+      "archetype": "crm",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "import_and_export_users_and_customers",
+          "export_customers_list_csv_for_woocommerce",
+          "woocommerce_customers_manager"
+        ]
+      },
+      "keywords": [
+        "customers"
+      ],
+      "notes": "Niche of the crm archetype."
+    },
+    "customizer": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "customizer_export\\/import",
+          "sloth_logo_customizer",
+          "import_\\/_export_customizer_settings"
+        ]
+      },
+      "keywords": [
+        "customizer",
+        "customizers"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "delivery-date": {
+      "archetype": "shipping",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "order_delivery_date_for_wp_e-commerce",
+          "product_delivery_date_for_woocommerce",
+          "order_delivery_date_pro_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "delivery date",
+        "delivery dates"
+      ],
+      "notes": "Niche of the shipping archetype."
+    },
+    "demo-import": {
+      "archetype": "import-export",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "catch_themes_demo_import",
+          "one_click_demo_import",
+          "rara_one_click_demo_import"
+        ]
+      },
+      "keywords": [
+        "demo import",
+        "demo imports"
+      ],
+      "notes": "Niche of the import-export archetype."
+    },
+    "demo-importer": {
+      "archetype": "import-export",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "access_demo_importer",
+          "hashthemes_demo_importer",
+          "sparkle_demo_importer"
+        ]
+      },
+      "keywords": [
+        "demo importer",
+        "demo importers"
+      ],
+      "notes": "Niche of the import-export archetype."
+    },
+    "desk": {
+      "archetype": "support",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "support_board_-_chat_and_help_desk",
+          "js_help_desk",
+          "ruby_help_desk"
+        ]
+      },
+      "keywords": [
+        "desk",
+        "desks"
+      ],
+      "notes": "Niche of the support archetype."
+    },
+    "display": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "display-widgets",
+          "acf_fronted_display",
+          "wp-display-users"
+        ]
+      },
+      "keywords": [
+        "display",
+        "displays"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "download-monitor": {
+      "archetype": "downloads",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "download_monitor_plugin",
+          "download_monitor",
+          "simple_download_monitor"
+        ]
+      },
+      "keywords": [
+        "download monitor",
+        "download monitors"
+      ],
+      "notes": "Niche of the downloads archetype."
+    },
+    "downloader": {
+      "archetype": "downloads",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "mdc_youtube_downloader",
+          "video_downloader_for_tiktok",
+          "wsm_downloader"
+        ]
+      },
+      "keywords": [
+        "downloader",
+        "downloaders"
+      ],
+      "notes": "Niche of the downloads archetype."
+    },
+    "drag": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "drag_and_drop_multiple_file_upload_-_contact_form_7",
+          "drag_\\&_drop_builder",
+          "drag_\\&_drop_sales_funnel_builder"
+        ]
+      },
+      "keywords": [
+        "drag",
+        "drags"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "dropshipping": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "dropshipping_and_fulfillment_for_aliexpress_and_woocommerce",
+          "woocommerce_dropshipping",
+          "syncee_-_global_dropshipping"
+        ]
+      },
+      "keywords": [
+        "dropshipping",
+        "dropshippings"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "duplicate": {
+      "archetype": "duplicate-clone",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "duplicate_post",
+          "duplicate_page",
+          "duplicate_page_or_post"
+        ]
+      },
+      "keywords": [
+        "duplicate",
+        "duplicates"
+      ],
+      "notes": "Niche of the duplicate-clone archetype."
+    },
+    "duplicate-page": {
+      "archetype": "duplicate-clone",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "duplicate_page",
+          "duplicate_page_or_post",
+          "wp_duplicate_page"
+        ]
+      },
+      "keywords": [
+        "duplicate page",
+        "duplicate pages"
+      ],
+      "notes": "Niche of the duplicate-clone archetype."
+    },
+    "duplicator": {
+      "archetype": "backup-migration",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "duplicator",
+          "multisite_post_duplicator",
+          "post_duplicator"
+        ]
+      },
+      "keywords": [
+        "duplicator",
+        "duplicators"
+      ],
+      "notes": "Niche of the backup-migration archetype."
+    },
+    "dynamic": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "sitebuilder_dynamic_components",
+          "dynamic_widgets",
+          "advanced_dynamic_pricing_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "dynamic",
+        "dynamics"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "dynamic-pricing": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "advanced_dynamic_pricing_for_woocommerce",
+          "woocommerce_dynamic_pricing_and_discounts",
+          "woocommerce_dynamic_pricing_\\&_discounts"
+        ]
+      },
+      "keywords": [
+        "dynamic pricing",
+        "dynamic pricings"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "ecommerce-shopping": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "thecartpress_ecommerce_shopping_cart",
+          "ecwid_ecommerce_shopping_cart",
+          "real_wp_shop_lite_ajax_ecommerce_shopping_cart"
+        ]
+      },
+      "keywords": [
+        "ecommerce shopping",
+        "ecommerce shoppings"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "email-marketing": {
+      "archetype": "newsletter",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "email_marketing_y_newsletters",
+          "godaddy_email_marketing",
+          "newsletter\\,_smtp\\,_email_marketing_and_subscribe"
+        ],
+        "wp_plugin_tag_count": 446
+      },
+      "keywords": [
+        "email marketing",
+        "email marketings"
+      ],
+      "notes": "Niche of the newsletter archetype."
+    },
+    "email-newsletter": {
+      "archetype": "newsletter",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "email-newsletter",
+          "convertkit_-_email_marketing\\,_email_newsletter_and_landing_pages",
+          "wordpress_email_newsletter"
+        ]
+      },
+      "keywords": [
+        "email newsletter",
+        "email newsletters"
+      ],
+      "notes": "Niche of the newsletter archetype."
+    },
+    "emails": {
+      "archetype": "smtp-mail",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "per_product_emails",
+          "customize_wordpress_emails_and_alerts",
+          "woo_custom_emails"
+        ]
+      },
+      "keywords": [
+        "emails"
+      ],
+      "notes": "Niche of the smtp-mail archetype."
+    },
+    "embed": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 18,
+        "nvd_products": [
+          "processing_embed_plugin",
+          "video_embed_\\&_thumbnail_generator",
+          "youtube_embed"
+        ]
+      },
+      "keywords": [
+        "embed",
+        "embeds"
+      ],
+      "notes": "Niche of the video archetype."
+    },
+    "embedder": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "google_doc_embedder",
+          "pdf_embedder",
+          "document_embedder"
+        ]
+      },
+      "keywords": [
+        "embedder",
+        "embedders"
+      ],
+      "notes": "Niche of the video archetype."
+    },
+    "enable-svg": {
+      "archetype": "image-optimization",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "enable_svg",
+          "enable_svg_uploads",
+          "wp_enable_svg"
+        ]
+      },
+      "keywords": [
+        "enable svg",
+        "enable svgs"
+      ],
+      "notes": "Niche of the image-optimization archetype."
+    },
+    "error": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "error_log_viewer",
+          "redirect_404_error_page_to_homepage_or_custom_page_with_logs",
+          "fatal_error_notify"
+        ]
+      },
+      "keywords": [
+        "error",
+        "errors"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "event-calendar": {
+      "archetype": "events",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "all-in-one_event_calendar",
+          "cp_multi_view_event_calendar",
+          "spider_event_calendar"
+        ]
+      },
+      "keywords": [
+        "event calendar",
+        "event calendars"
+      ],
+      "notes": "Niche of the events archetype."
+    },
+    "events-calendar": {
+      "archetype": "events",
+      "evidence": {
+        "cve_products": 13,
+        "nvd_products": [
+          "wp_events_calendar",
+          "the_events_calendar",
+          "modern_events_calendar_lite"
+        ]
+      },
+      "keywords": [
+        "events calendar",
+        "events calendars"
+      ],
+      "notes": "Niche of the events archetype."
+    },
+    "export-users": {
+      "archetype": "import-export",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "export_users_to_csv",
+          "import_and_export_users_and_customers",
+          "export_users_with_meta"
+        ]
+      },
+      "keywords": [
+        "export users"
+      ],
+      "notes": "Niche of the import-export archetype."
+    },
+    "exporter": {
+      "archetype": "import-export",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "ultimate_exporter",
+          "store_exporter_for_woocommerce",
+          "single_post_exporter"
+        ]
+      },
+      "keywords": [
+        "exporter",
+        "exporters"
+      ],
+      "notes": "Niche of the import-export archetype."
+    },
+    "external-links": {
+      "archetype": "seo",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wp_no_external_links",
+          "external_links_in_new_window_\\/_new_tab",
+          "_no_external_links_project"
+        ]
+      },
+      "keywords": [
+        "external links"
+      ],
+      "notes": "Niche of the seo archetype."
+    },
+    "extra-fields": {
+      "archetype": "custom-fields",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "profile_extra_fields",
+          "comments_extra_fields_for_post\\,_pages_and_cpt",
+          "user_extra_fields"
+        ]
+      },
+      "keywords": [
+        "extra fields"
+      ],
+      "notes": "Niche of the custom-fields archetype."
+    },
+    "facebook": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 11,
+        "nvd_products": [
+          "facebook_members",
+          "nextend_facebook_connect",
+          "facebook_like_box"
+        ],
+        "wp_plugin_tag_count": 1545
+      },
+      "keywords": [
+        "facebook",
+        "facebooks"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "favicon": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "all_in_one_favicon",
+          "favicon_by_realfavicongenerator",
+          "genie_wp_favicon"
+        ]
+      },
+      "keywords": [
+        "favicon",
+        "favicons"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "featured": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "featured_comments",
+          "auto_featured_image",
+          "featured_image_from_url"
+        ]
+      },
+      "keywords": [
+        "featured",
+        "featureds"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "featured-image": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "auto_featured_image",
+          "featured_image_from_url",
+          "featured_image_caption"
+        ]
+      },
+      "keywords": [
+        "featured image",
+        "featured images"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "feed": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 29,
+        "nvd_products": [
+          "rss_feed_reader",
+          "wp-twitter-feed",
+          "ultimate_instagram_feed"
+        ]
+      },
+      "keywords": [
+        "feed",
+        "feeds"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "feeds": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "pinterest-feeds",
+          "wp_ebay_product_feeds",
+          "import_xml_and_rss_feeds"
+        ]
+      },
+      "keywords": [
+        "feeds"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "file-list": {
+      "archetype": "file-manager",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "simple-file-list",
+          "simple_file_list",
+          "mmm_simple_file_list"
+        ]
+      },
+      "keywords": [
+        "file list",
+        "file lists"
+      ],
+      "notes": "Niche of the file-manager archetype."
+    },
+    "file-upload": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "wordpress_file_upload",
+          "jquery_file_upload",
+          "drag_and_drop_multiple_file_upload_-_contact_form_7"
+        ]
+      },
+      "keywords": [
+        "file upload",
+        "file uploads"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "file-uploads": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "ninja_forms_file_uploads",
+          "big_file_uploads",
+          "file_uploads_addon_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "file uploads"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "filter": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 16,
+        "nvd_products": [
+          "woocommerce_products_filter",
+          "wellspring_water_filter_systems",
+          "wordpress_meta_data_and_taxonomies_filter"
+        ]
+      },
+      "keywords": [
+        "filter",
+        "filters"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "filterable-portfolio": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "awesome_filterable_portfolio",
+          "gs_filterable_portfolio",
+          "responsive_filterable_portfolio"
+        ]
+      },
+      "keywords": [
+        "filterable portfolio",
+        "filterable portfolios"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "flickr": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "flickr_picture_backup",
+          "flickr_justified_gallery",
+          "slickr_flickr"
+        ]
+      },
+      "keywords": [
+        "flickr",
+        "flickrs"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "flipbook": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "real3d_flipbook",
+          "3d_flipbook",
+          "ipages_flipbook"
+        ]
+      },
+      "keywords": [
+        "flipbook",
+        "flipbooks"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "floating-social": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "floating_social_bar",
+          "floating_social_media_icon",
+          "floating_social_buttons"
+        ]
+      },
+      "keywords": [
+        "floating social",
+        "floating socials"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "folders": {
+      "archetype": "file-manager",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wicked_folders",
+          "media_library_folders",
+          "prevent_files_\\/_folders_access"
+        ]
+      },
+      "keywords": [
+        "folders"
+      ],
+      "notes": "Niche of the file-manager archetype."
+    },
+    "follow": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "share_and_follow",
+          "social_media_follow_buttons_bar",
+          "follow_me_plugin"
+        ]
+      },
+      "keywords": [
+        "follow",
+        "follows"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "frontend-post": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "frontend_post_wordpress_plugin",
+          "display_custom_fields_in_the_frontend_-_post_and_user_profile_fields",
+          "frontend_post_submission_manager"
+        ]
+      },
+      "keywords": [
+        "frontend post",
+        "frontend posts"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "gift-cards": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "yith_woocommerce_gift_cards",
+          "ultimate_gift_cards_for_woocommerce",
+          "gift_up_gift_cards_for_wordpress_and_woocommerce"
+        ]
+      },
+      "keywords": [
+        "gift cards"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "google-fonts": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wp_google_fonts",
+          "optimize_my_google_fonts",
+          "free-google-fonts"
+        ]
+      },
+      "keywords": [
+        "google fonts"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "google-map": {
+      "archetype": "maps",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "ab_google_map_travel",
+          "wp_google_map",
+          "google_map_shortcode"
+        ]
+      },
+      "keywords": [
+        "google map",
+        "google maps"
+      ],
+      "notes": "Niche of the maps archetype."
+    },
+    "google-reviews": {
+      "archetype": "reviews",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "plugin_for_google_reviews",
+          "widgets_for_google_reviews",
+          "widget_for_google_reviews"
+        ]
+      },
+      "keywords": [
+        "google reviews"
+      ],
+      "notes": "Niche of the reviews archetype."
+    },
+    "google-sheet": {
+      "archetype": "automation",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "wpforms_google_sheet_connector",
+          "elementor_forms_google_sheet_connector",
+          "ninja_forms_google_sheet_connector"
+        ]
+      },
+      "keywords": [
+        "google sheet",
+        "google sheets"
+      ],
+      "notes": "Niche of the automation archetype."
+    },
+    "google-sheets": {
+      "archetype": "automation",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "gravity_forms_google_sheets_connector",
+          "cf7_google_sheets_connector",
+          "caldera_forms_google_sheets_connector"
+        ]
+      },
+      "keywords": [
+        "google sheets"
+      ],
+      "notes": "Niche of the automation archetype."
+    },
+    "gravity": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "infusionsoft_gravity_forms",
+          "aviary_image_editor_add-on_for_gravity_forms",
+          "gravity_forms"
+        ]
+      },
+      "keywords": [
+        "gravity",
+        "gravities"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "grid": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 17,
+        "nvd_products": [
+          "category-grid-view-gallery",
+          "image_photo_gallery_final_tiles_grid",
+          "post_grid"
+        ]
+      },
+      "keywords": [
+        "grid",
+        "grids"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "gutenberg-blocks": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "postx_-_gutenberg_blocks_for_post_grid",
+          "contact_form_7_widget_for_elementor_page_builder_\\&_gutenberg_blocks",
+          "gutenberg_blocks_for_wordpress_download_manager"
+        ]
+      },
+      "keywords": [
+        "gutenberg blocks"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "header-footer": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "header_footer_code_manager",
+          "boostify_header_footer_builder_for_elementor",
+          "header_footer_custom_code"
+        ]
+      },
+      "keywords": [
+        "header footer",
+        "header footers"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "header-image": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wp_unique_article_header_image",
+          "cimy_header_image_rotator",
+          "wp_responsive_header_image_slider"
+        ]
+      },
+      "keywords": [
+        "header image",
+        "header images"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "hero": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "hero-maps-pro",
+          "hero_maps_premium",
+          "slider_hero"
+        ]
+      },
+      "keywords": [
+        "hero",
+        "heros"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "hide": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "wps_hide_login",
+          "hide_my_wp",
+          "wp_hide_\\&_security_enhancer"
+        ]
+      },
+      "keywords": [
+        "hide",
+        "hides"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "hotel-booking": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "google-adsense-and-hotel-booking",
+          "online_hotel_booking_system",
+          "wp_hotel_booking"
+        ]
+      },
+      "keywords": [
+        "hotel booking",
+        "hotel bookings"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "hover-effects": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "image_hover_effects",
+          "image_hover_effects_ultimate",
+          "hover_effects"
+        ]
+      },
+      "keywords": [
+        "hover effects"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "html-sitemap": {
+      "archetype": "seo",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wp-html-sitemap",
+          "kwayy_html_sitemap",
+          "wordpress_simple_html_sitemap"
+        ]
+      },
+      "keywords": [
+        "html sitemap",
+        "html sitemaps"
+      ],
+      "notes": "Niche of the seo archetype."
+    },
+    "html5": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "jw_player_for_flash_\\&_html5_video_plugin",
+          "html5_video_player_with_playlist_plugin",
+          "html5_mp3_player_with_playlist_free"
+        ]
+      },
+      "keywords": [
+        "html5",
+        "html5s"
+      ],
+      "notes": "Niche of the video archetype."
+    },
+    "html5-video": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "jw_player_for_flash_\\&_html5_video_plugin",
+          "html5_video_player_with_playlist_plugin",
+          "html5_video_player"
+        ]
+      },
+      "keywords": [
+        "html5 video",
+        "html5 videos"
+      ],
+      "notes": "Niche of the video archetype."
+    },
+    "idx": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "dsidxpress_idx_plugin",
+          "impress_for_idx_broker",
+          "rover_idx"
+        ]
+      },
+      "keywords": [
+        "idx"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "iframe": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "iframe",
+          "advanced_iframe",
+          "simple_iframe"
+        ]
+      },
+      "keywords": [
+        "iframe",
+        "iframes"
+      ],
+      "notes": "Niche of the video archetype."
+    },
+    "image-gallery": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "page_flip_image_gallery_plugin",
+          "image_gallery",
+          "image-gallery-with-slideshow"
+        ]
+      },
+      "keywords": [
+        "image gallery",
+        "image galleries"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "image-hover": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "image_hover_effects",
+          "image_hover_effects_ultimate",
+          "image_hover_effects_css3"
+        ]
+      },
+      "keywords": [
+        "image hover",
+        "image hovers"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "image-map": {
+      "archetype": "maps",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "interactive_svg_image_map_builder",
+          "page_builder_with_image_map_by_azexo",
+          "image_map_pro"
+        ]
+      },
+      "keywords": [
+        "image map",
+        "image maps"
+      ],
+      "notes": "Niche of the maps archetype."
+    },
+    "image-optimizer": {
+      "archetype": "image-optimization",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "ewww_image_optimizer_plugin",
+          "kraken.io_image_optimizer",
+          "resmush.it_image_optimizer"
+        ]
+      },
+      "keywords": [
+        "image optimizer",
+        "image optimizers"
+      ],
+      "notes": "Niche of the image-optimization archetype."
+    },
+    "image-slider": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "image_slider",
+          "team_circle_image_slider_with_lightbox",
+          "image_slider_by_nextcode"
+        ]
+      },
+      "keywords": [
+        "image slider",
+        "image sliders"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "image-slideshow": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "left_right_image_slideshow_gallery",
+          "up_down_image_slideshow_gallery",
+          "wp_image_slideshow"
+        ]
+      },
+      "keywords": [
+        "image slideshow",
+        "image slideshows"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "images": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 18,
+        "nvd_products": [
+          "pixabay_images",
+          "splashing_images",
+          "adaptive_images"
+        ]
+      },
+      "keywords": [
+        "images"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "inserter": {
+      "archetype": "advertising",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "smart_google_code_inserter",
+          "ad_inserter",
+          "youtube_video_inserter"
+        ]
+      },
+      "keywords": [
+        "inserter",
+        "inserters"
+      ],
+      "notes": "Niche of the advertising archetype."
+    },
+    "instagram": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "ultimate_instagram_feed",
+          "mgl-instagram-gallery",
+          "wd_instagram_feed"
+        ],
+        "wp_plugin_tag_count": 393
+      },
+      "keywords": [
+        "instagram",
+        "instagrams"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "interactive": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "interactive_medical_drawing_of_human_body",
+          "vision_interactive",
+          "interactive_geo_maps"
+        ]
+      },
+      "keywords": [
+        "interactive",
+        "interactives"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "landing-page": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "landing_page",
+          "landing_page_builder",
+          "landing_page_cat"
+        ]
+      },
+      "keywords": [
+        "landing page",
+        "landing pages"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "landing-pages": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "landing_pages_plugin",
+          "landing_pages",
+          "wordpress_landing_pages"
+        ]
+      },
+      "keywords": [
+        "landing pages"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "library": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 18,
+        "nvd_products": [
+          "media_library_categories",
+          "tune_library",
+          "media_library_assistant"
+        ]
+      },
+      "keywords": [
+        "library",
+        "libraries"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "lightbox": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 16,
+        "nvd_products": [
+          "lightbox_photo_gallery",
+          "lightbox_plus_colorbox",
+          "wp_video_lightbox"
+        ],
+        "wp_plugin_tag_count": 473
+      },
+      "keywords": [
+        "lightbox"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "like": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 12,
+        "nvd_products": [
+          "facebook_like_box",
+          "wp_like_button",
+          "wti_like_post"
+        ]
+      },
+      "keywords": [
+        "like",
+        "likes"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "like-box": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "facebook_like_box",
+          "popup_like_box",
+          "social_like_box_and_page"
+        ]
+      },
+      "keywords": [
+        "like box",
+        "like boxes"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "like-button": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wp_like_button",
+          "likebtn-like-button",
+          "like_button_rating"
+        ]
+      },
+      "keywords": [
+        "like button",
+        "like buttons"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "limit-login": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wp_limit_login_attempts",
+          "limit_login_attempts_reloaded",
+          "limit_login_attempts"
+        ]
+      },
+      "keywords": [
+        "limit login",
+        "limit logins"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "llm": {
+      "archetype": "ai",
+      "evidence": {
+        "note": "wp.org plugin tag 'llms-txt': 326 plugins"
+      },
+      "keywords": [
+        "llm",
+        "llms",
+        "large language model"
+      ],
+      "notes": "Niche of the ai archetype."
+    },
+    "location": {
+      "archetype": "maps",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "location_manager",
+          "location_weather",
+          "auto_location_for_wp_job_manager_via_google"
+        ]
+      },
+      "keywords": [
+        "location",
+        "locations"
+      ],
+      "notes": "Niche of the maps archetype."
+    },
+    "login-attempts": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "wp_limit_login_attempts",
+          "limit_login_attempts_reloaded",
+          "limit_login_attempts"
+        ]
+      },
+      "keywords": [
+        "login attempts"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "login-page": {
+      "archetype": "auth",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "custom_login_page_styler",
+          "feather_login_page",
+          "a5_custom_login_page"
+        ]
+      },
+      "keywords": [
+        "login page",
+        "login pages"
+      ],
+      "notes": "Niche of the auth archetype."
+    },
+    "logo": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 12,
+        "nvd_products": [
+          "responsive_logo_slideshow",
+          "kiwi-logo-carousel",
+          "logo_slider_and_showcase"
+        ]
+      },
+      "keywords": [
+        "logo",
+        "logos"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "logo-carousel": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "kiwi-logo-carousel",
+          "logo_carousel",
+          "client_logo_carousel"
+        ]
+      },
+      "keywords": [
+        "logo carousel",
+        "logo carousels"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "logo-slider": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "logo_slider_and_showcase",
+          "logo_slider",
+          "gs_logo_slider"
+        ]
+      },
+      "keywords": [
+        "logo slider",
+        "logo sliders"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "malware-scan": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "cerber_security_antispam_\\&_malware_scan",
+          "wp_cerber_security\\,_anti-spam_\\&_malware_scan",
+          "security_\\&_malware_scan"
+        ]
+      },
+      "keywords": [
+        "malware scan",
+        "malware scans"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "market": {
+      "archetype": "marketplace",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "builder_theme_market",
+          "wholesale_market_for_woocommerce",
+          "wholesale_market"
+        ]
+      },
+      "keywords": [
+        "market",
+        "markets"
+      ],
+      "notes": "Niche of the marketplace archetype."
+    },
+    "marketplace": {
+      "archetype": "marketplace",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "emag_marketplace_connector",
+          "multivendor_marketplace_solution_for_woocommerce_-_wc_marketplace",
+          "wc_vendors_marketplace"
+        ]
+      },
+      "keywords": [
+        "marketplace",
+        "marketplaces"
+      ],
+      "notes": "Niche of the marketplace archetype."
+    },
+    "mcp": {
+      "archetype": "api",
+      "evidence": {
+        "note": "wp.org plugin tag 'mcp': 268 plugins"
+      },
+      "keywords": [
+        "mcp",
+        "model context protocol"
+      ],
+      "notes": "Niche of the api archetype."
+    },
+    "media-file": {
+      "archetype": "file-manager",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "media_file_renamer",
+          "n-media_file_uploader",
+          "media_file_manager"
+        ]
+      },
+      "keywords": [
+        "media file",
+        "media files"
+      ],
+      "notes": "Niche of the file-manager archetype."
+    },
+    "media-library": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "media_library_categories",
+          "media_library_assistant",
+          "real_media_library"
+        ]
+      },
+      "keywords": [
+        "media library",
+        "media libraries"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "media-player": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "pay_per_media_player",
+          "wp_silverlight_media_player",
+          "gracemedia_media_player"
+        ]
+      },
+      "keywords": [
+        "media player",
+        "media players"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "media-share": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "simple_social_media_share_buttons",
+          "social_media_share_buttons",
+          "social_media_share_buttons_\\&_social_sharing_icons"
+        ]
+      },
+      "keywords": [
+        "media share",
+        "media shares"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "media-widget": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "social-media-widget",
+          "bic_media_widget",
+          "social_media_widget"
+        ]
+      },
+      "keywords": [
+        "media widget",
+        "media widgets"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "menu-widget": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "dropdown_menu_widget",
+          "jquery_accordion_menu_widget",
+          "advanced_menu_widget"
+        ]
+      },
+      "keywords": [
+        "menu widget",
+        "menu widgets"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "menus": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "simple-retail-menus",
+          "custom-sub-menus",
+          "conditional_menus"
+        ]
+      },
+      "keywords": [
+        "menus"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "message": {
+      "archetype": "community",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "mdc_private_message",
+          "out_of_stock_message_for_woocommerce",
+          "message_ticker"
+        ]
+      },
+      "keywords": [
+        "message",
+        "messages"
+      ],
+      "notes": "Niche of the community archetype."
+    },
+    "messages": {
+      "archetype": "community",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "yith_woocommerce_cart_messages",
+          "light_messages",
+          "better_messages"
+        ]
+      },
+      "keywords": [
+        "messages"
+      ],
+      "notes": "Niche of the community archetype."
+    },
+    "messenger": {
+      "archetype": "live-chat",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "add_social_share_messenger_buttons_whatsapp_and_viber",
+          "all_users_messenger",
+          "live_chat_with_facebook_messenger"
+        ]
+      },
+      "keywords": [
+        "messenger",
+        "messengers"
+      ],
+      "notes": "Niche of the live-chat archetype."
+    },
+    "meta-data": {
+      "archetype": "custom-fields",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wordpress_meta_data_and_taxonomies_filter",
+          "debug_meta_data",
+          "post_meta_data_manager"
+        ]
+      },
+      "keywords": [
+        "meta data",
+        "meta datas"
+      ],
+      "notes": "Niche of the custom-fields archetype."
+    },
+    "migration": {
+      "archetype": "backup-migration",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "permalinks_migration_plugin",
+          "backup_migration",
+          "one-stop_wp_migration"
+        ],
+        "wp_plugin_tag_count": 454
+      },
+      "keywords": [
+        "migration",
+        "migrations"
+      ],
+      "notes": "Niche of the backup-migration archetype."
+    },
+    "mp3": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "html5_mp3_player_with_playlist_free",
+          "mp3-jplayer",
+          "ocim-mp3"
+        ]
+      },
+      "keywords": [
+        "mp3",
+        "mp3s"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "multisite": {
+      "archetype": "multisite",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "multisite_post_duplicator",
+          "multisite_user_sync\\/unsync",
+          "multisite_content_copier\\/updater"
+        ],
+        "wp_plugin_tag_count": 509
+      },
+      "keywords": [
+        "multisite",
+        "multisites"
+      ],
+      "notes": "Niche of the multisite archetype."
+    },
+    "ninja": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 11,
+        "nvd_products": [
+          "conversion_ninja",
+          "ninja_forms",
+          "ninja_forms_file_uploads"
+        ]
+      },
+      "keywords": [
+        "ninja",
+        "ninjas"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "notice": {
+      "archetype": "privacy",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "sitewide_notice",
+          "cookie_notice_\\&_consent_banner_for_gdpr_\\&_ccpa_compliance",
+          "cookie_notice_\\&_compliance_for_gdpr_\\/_ccpa"
+        ]
+      },
+      "keywords": [
+        "notice",
+        "notices"
+      ],
+      "notes": "Niche of the privacy archetype."
+    },
+    "notification-bar": {
+      "archetype": "popup",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "notification_bar",
+          "wpfront_notification_bar",
+          "apex_notification_bar_lite"
+        ]
+      },
+      "keywords": [
+        "notification bar",
+        "notification bars"
+      ],
+      "notes": "Niche of the popup archetype."
+    },
+    "notifier": {
+      "archetype": "push",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "event_notifier",
+          "post_status_notifier_lite",
+          "woocommerce_order_status_change_notifier"
+        ]
+      },
+      "keywords": [
+        "notifier",
+        "notifiers"
+      ],
+      "notes": "Niche of the push archetype."
+    },
+    "online-booking": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "online_booking",
+          "rezgo_online_booking",
+          "hotels_online_booking_engine"
+        ]
+      },
+      "keywords": [
+        "online booking",
+        "online bookings"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "optimize": {
+      "archetype": "image-optimization",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "thrive_optimize",
+          "optimize_my_google_fonts",
+          "images_optimize_and_upload_cf7"
+        ]
+      },
+      "keywords": [
+        "optimize",
+        "optimizes"
+      ],
+      "notes": "Niche of the image-optimization archetype."
+    },
+    "optin": {
+      "archetype": "popup",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "plugmatter_optin_feature_box",
+          "optin_forms",
+          "campaign_monitor_optin_cat"
+        ]
+      },
+      "keywords": [
+        "optin",
+        "optins"
+      ],
+      "notes": "Niche of the popup archetype."
+    },
+    "order-delivery": {
+      "archetype": "shipping",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "order_delivery_date_for_wp_e-commerce",
+          "order_delivery_date_pro_for_woocommerce",
+          "order_delivery_date_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "order delivery",
+        "order deliveries"
+      ],
+      "notes": "Niche of the shipping archetype."
+    },
+    "order-tracking": {
+      "archetype": "shipping",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "yith_woocommerce_order_tracking",
+          "order_tracking_for_woocommerce",
+          "order_tracking"
+        ]
+      },
+      "keywords": [
+        "order tracking",
+        "order trackings"
+      ],
+      "notes": "Niche of the shipping archetype."
+    },
+    "organizer": {
+      "archetype": "events",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "organizer",
+          "font_organizer",
+          "media_file_organizer"
+        ]
+      },
+      "keywords": [
+        "organizer",
+        "organizers"
+      ],
+      "notes": "Niche of the events archetype."
+    },
+    "pay": {
+      "archetype": "payment-gateway",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "pay-with-tweet",
+          "pay_per_media_player",
+          "post_pay_counter"
+        ]
+      },
+      "keywords": [
+        "pay",
+        "pays"
+      ],
+      "notes": "Niche of the payment-gateway archetype."
+    },
+    "payment-gateway": {
+      "archetype": "payment-gateway",
+      "evidence": {
+        "cve_products": 16,
+        "nvd_products": [
+          "woocommerce_sagepay_direct_payment_gateway",
+          "paypal_checkout_payment_gateway",
+          "payu_india_payment_gateway"
+        ],
+        "wp_plugin_tag_count": 1422
+      },
+      "keywords": [
+        "payment gateway",
+        "payment gateways"
+      ],
+      "notes": "Niche of the payment-gateway archetype."
+    },
+    "pdf": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 32,
+        "nvd_products": [
+          "bsk_pdf_manager",
+          "woocommerce_pdf_invoices\\&_packing_slips",
+          "pdf_\\&_print"
+        ],
+        "wp_plugin_tag_count": 494
+      },
+      "keywords": [
+        "pdf",
+        "pdfs"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "pdf-viewer": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "pdf_viewer_block_for_gutenberg",
+          "pdf_viewer",
+          "pdf_viewer_for_elementor"
+        ]
+      },
+      "keywords": [
+        "pdf viewer",
+        "pdf viewers"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "photo-album": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "photo_album_plugin",
+          "wp-photo-album-plus",
+          "wp_photo_album_plus"
+        ]
+      },
+      "keywords": [
+        "photo album",
+        "photo albums"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "photo-gallery": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 10,
+        "nvd_products": [
+          "flash_photo_gallery",
+          "photo_gallery_plugin",
+          "lightbox_photo_gallery"
+        ]
+      },
+      "keywords": [
+        "photo gallery",
+        "photo galleries"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "pinterest": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "pinterest-feeds",
+          "pinterest",
+          "as_-_create_pinterest_pinboard_pages"
+        ]
+      },
+      "keywords": [
+        "pinterest",
+        "pinterests"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "playlist": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "html5_video_player_with_playlist_plugin",
+          "html5_mp3_player_with_playlist_free",
+          "soundy_audio_playlist"
+        ]
+      },
+      "keywords": [
+        "playlist",
+        "playlists"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "podcast": {
+      "archetype": "podcast",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "podlove_podcast_publisher",
+          "podcast_channels",
+          "podcast_importer_secondline"
+        ]
+      },
+      "keywords": [
+        "podcast",
+        "podcasts",
+        "podcasting",
+        "episode",
+        "audio show"
+      ],
+      "notes": "Niche of the podcast archetype."
+    },
+    "polls": {
+      "archetype": "polls-surveys",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "polldaddy_polls_\\&_ratings",
+          "sodahead_polls",
+          "polls_cp"
+        ]
+      },
+      "keywords": [
+        "polls"
+      ],
+      "notes": "Niche of the polls-surveys archetype."
+    },
+    "popular-posts": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wordpress_popular_posts",
+          "top_10_-_popular_posts",
+          "most_popular_posts_widget"
+        ]
+      },
+      "keywords": [
+        "popular posts"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "popups": {
+      "archetype": "popup",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "unlimited_popups",
+          "popups",
+          "wp_popups"
+        ]
+      },
+      "keywords": [
+        "popups"
+      ],
+      "notes": "Niche of the popup archetype."
+    },
+    "portfolio": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 22,
+        "nvd_products": [
+          "portfolio",
+          "gallery_-_photo_albums_-_portfolio",
+          "awesome_filterable_portfolio"
+        ],
+        "wp_plugin_tag_count": 383
+      },
+      "keywords": [
+        "portfolio",
+        "portfolios",
+        "showcase",
+        "creative portfolio"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "post-grid": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "post_grid",
+          "postx_-_gutenberg_blocks_for_post_grid",
+          "visual_portfolio\\,_photo_gallery_\\&_post_grid"
+        ]
+      },
+      "keywords": [
+        "post grid",
+        "post grids"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "posts-widget": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "ultimate_posts_widget",
+          "most_popular_posts_widget",
+          "term_and_category_based_posts_widget"
+        ]
+      },
+      "keywords": [
+        "posts widget",
+        "posts widgets"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "prayer": {
+      "archetype": "events",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wp_prayer",
+          "daily_prayer_time",
+          "prayer"
+        ]
+      },
+      "keywords": [
+        "prayer",
+        "prayers"
+      ],
+      "notes": "Niche of the events archetype."
+    },
+    "price": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "mq-woocommerce-products-price-bulk-edit",
+          "stylish_price_list",
+          "price_table"
+        ]
+      },
+      "keywords": [
+        "price",
+        "prices"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "pricing-table": {
+      "archetype": "tables",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "pricing_table_by_supsystic",
+          "plugmatter_pricing_table",
+          "pricing_table_builder"
+        ]
+      },
+      "keywords": [
+        "pricing table",
+        "pricing tables"
+      ],
+      "notes": "Niche of the tables archetype."
+    },
+    "pricing-tables": {
+      "archetype": "tables",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "ap_pricing_tables_lite",
+          "easy_pricing_tables",
+          "pricing_tables"
+        ]
+      },
+      "keywords": [
+        "pricing tables"
+      ],
+      "notes": "Niche of the tables archetype."
+    },
+    "print": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "wp-print",
+          "print_my_blog",
+          "pdf_\\&_print"
+        ]
+      },
+      "keywords": [
+        "print",
+        "prints"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "privacy": {
+      "archetype": "privacy",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "akismet_privacy_policies",
+          "absolute_privacy",
+          "embed_privacy"
+        ],
+        "wp_plugin_tag_count": 743
+      },
+      "keywords": [
+        "privacy",
+        "privacies"
+      ],
+      "notes": "Niche of the privacy archetype."
+    },
+    "product-catalog": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "ultimate_product_catalog",
+          "ecommerce_product_catalog",
+          "portfolio_gallery\\,_product_catalog_-_grid_kit_portfolio"
+        ]
+      },
+      "keywords": [
+        "product catalog",
+        "product catalogs"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "product-feed": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "woocommerce_product_feed",
+          "product_feed_on_woocommerce",
+          "product_feed_pro_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "product feed",
+        "product feeds"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "product-slider": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "product_slider_for_woocommerce",
+          "product_slider_for_woocommerce_lite",
+          "product_slider_and_carousel_with_category_with_woocommerce"
+        ]
+      },
+      "keywords": [
+        "product slider",
+        "product sliders"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "product-table": {
+      "archetype": "tables",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "woo_product_table",
+          "woocommerce_product_table",
+          "product_table"
+        ]
+      },
+      "keywords": [
+        "product table",
+        "product tables"
+      ],
+      "notes": "Niche of the tables archetype."
+    },
+    "property": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "easy_property_listings",
+          "heaven_11-multiskin_property_theme",
+          "vikbooking_hotel_booking_engine_\\&_property_management_system_plugin"
+        ]
+      },
+      "keywords": [
+        "property",
+        "properties"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "qr-code": {
+      "archetype": "utilities",
+      "evidence": {
+        "note": "wp.org plugin tag 'qr-code': 312 plugins"
+      },
+      "keywords": [
+        "qr code",
+        "qr codes",
+        "qr"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "quiz-maker": {
+      "archetype": "polls-surveys",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "quiz_maker",
+          "easy_quiz_maker",
+          "poll\\,_survey_\\&_quiz_maker"
+        ]
+      },
+      "keywords": [
+        "quiz maker",
+        "quiz makers"
+      ],
+      "notes": "Niche of the polls-surveys archetype."
+    },
+    "quote": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "yith_woocommerce_request_a_quote",
+          "request_a_quote",
+          "inspirational_quote_rotator"
+        ]
+      },
+      "keywords": [
+        "quote",
+        "quotes"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "radio": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "rare_radio",
+          "select_all_categories_and_taxonomies\\,_change_checkbox_to_radio_buttons",
+          "streamcast_radio_player"
+        ]
+      },
+      "keywords": [
+        "radio",
+        "radios"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "read-more": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "read_more_by_adam",
+          "read_more_excerpt_link",
+          "read_more_\\&_accordion"
+        ]
+      },
+      "keywords": [
+        "read more",
+        "read mores"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "real-estate": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "real_estate_7",
+          "simple_real_estate_pack",
+          "essential_real_estate"
+        ],
+        "wp_plugin_tag_count": 343
+      },
+      "keywords": [
+        "real estate",
+        "real estates",
+        "property listing",
+        "realtor",
+        "idx",
+        "property"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "real-time": {
+      "archetype": "analytics",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wassup_real_time_analytics",
+          "visitor_traffic_real_time_statistics",
+          "real-time_find_and_replace"
+        ]
+      },
+      "keywords": [
+        "real time",
+        "real times"
+      ],
+      "notes": "Niche of the analytics archetype."
+    },
+    "recipe": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wp_ultimate_recipe",
+          "recipe_card_blocks_for_gutenberg_\\&_elementor",
+          "blossom_recipe_maker"
+        ]
+      },
+      "keywords": [
+        "recipe",
+        "recipes"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "redirects": {
+      "archetype": "redirect",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "simple_301_redirects-addon-bulk_uploader",
+          "simple_301_redirects",
+          "conditional_success_redirects"
+        ]
+      },
+      "keywords": [
+        "redirects"
+      ],
+      "notes": "Niche of the redirect archetype."
+    },
+    "registration-forms": {
+      "archetype": "form",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "easy_registration_forms",
+          "custom_registration_forms_builder",
+          "user_registration_forms"
+        ]
+      },
+      "keywords": [
+        "registration forms"
+      ],
+      "notes": "Niche of the form archetype."
+    },
+    "related": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "related-sites",
+          "wp_related_posts",
+          "related_posts"
+        ]
+      },
+      "keywords": [
+        "related",
+        "relateds"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "related-posts": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "wp_related_posts",
+          "related_posts",
+          "contextual_related_posts"
+        ]
+      },
+      "keywords": [
+        "related posts"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "rename": {
+      "archetype": "file-manager",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "rename",
+          "media_file_renamer_-_auto_\\&_manual_rename",
+          "phoenix_media_rename"
+        ]
+      },
+      "keywords": [
+        "rename",
+        "renames"
+      ],
+      "notes": "Niche of the file-manager archetype."
+    },
+    "rental": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "car_rental_system",
+          "vikrentcar_car_rental_management_system",
+          "car_rental_management_system"
+        ]
+      },
+      "keywords": [
+        "rental",
+        "rentals"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "reports": {
+      "archetype": "analytics",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "woocommerce_quick_reports",
+          "mainwp_child_reports",
+          "exports_and_reports"
+        ]
+      },
+      "keywords": [
+        "reports"
+      ],
+      "notes": "Niche of the analytics archetype."
+    },
+    "rest": {
+      "archetype": "api",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "acf_to_rest_api",
+          "easily_generate_rest_api",
+          "wordpress_rest_api_authentication"
+        ]
+      },
+      "keywords": [
+        "rest",
+        "rests"
+      ],
+      "notes": "Niche of the api archetype."
+    },
+    "rest-api": {
+      "archetype": "api",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "acf_to_rest_api",
+          "easily_generate_rest_api",
+          "wordpress_rest_api_authentication"
+        ],
+        "wp_plugin_tag_count": 452
+      },
+      "keywords": [
+        "rest api",
+        "rest apis"
+      ],
+      "notes": "Niche of the api archetype."
+    },
+    "restaurant-menu": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "easy_pdf_restaurant_menu_upload",
+          "five_star_restaurant_menu",
+          "restaurant_menu"
+        ]
+      },
+      "keywords": [
+        "restaurant menu",
+        "restaurant menus"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "restaurant-reservations": {
+      "archetype": "booking",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "restaurant_reservations",
+          "five_star_restaurant_reservations",
+          "ketchup_restaurant_reservations"
+        ]
+      },
+      "keywords": [
+        "restaurant reservations"
+      ],
+      "notes": "Niche of the booking archetype."
+    },
+    "restriction": {
+      "archetype": "membership",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "content_restriction",
+          "wp-upload-restriction",
+          "membership_\\&_content_restriction_-_paid_member_subscriptions"
+        ]
+      },
+      "keywords": [
+        "restriction",
+        "restrictions"
+      ],
+      "notes": "Niche of the membership archetype."
+    },
+    "review-slider": {
+      "archetype": "reviews",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "wp_review_slider",
+          "wp_zillow_review_slider",
+          "wp_google_review_slider"
+        ]
+      },
+      "keywords": [
+        "review slider",
+        "review sliders"
+      ],
+      "notes": "Niche of the reviews archetype."
+    },
+    "role": {
+      "archetype": "membership",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "role_scoper",
+          "user_role",
+          "wpfront_user_role_editor"
+        ]
+      },
+      "keywords": [
+        "role",
+        "roles"
+      ],
+      "notes": "Niche of the membership archetype."
+    },
+    "roles": {
+      "archetype": "membership",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "hm_multiple_roles",
+          "automatic_user_roles_switcher",
+          "multiple_roles"
+        ]
+      },
+      "keywords": [
+        "roles"
+      ],
+      "notes": "Niche of the membership archetype."
+    },
+    "rotator": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "testimonial_rotator",
+          "jquery_tagline_rotator",
+          "inspirational_quote_rotator"
+        ]
+      },
+      "keywords": [
+        "rotator",
+        "rotators"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "rss": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 15,
+        "nvd_products": [
+          "rss_feed_reader",
+          "wp-rss-poster",
+          "wp-cross-rss"
+        ],
+        "wp_plugin_tag_count": 840
+      },
+      "keywords": [
+        "rss"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "rss-aggregator": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wp_rss_aggregator",
+          "rss_aggregator_by_feedzy",
+          "rss_aggregator"
+        ]
+      },
+      "keywords": [
+        "rss aggregator",
+        "rss aggregators"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "rss-feed": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "rss_feed_reader",
+          "wpematico_rss_feed_fetcher",
+          "echo_rss_feed_post_generator"
+        ]
+      },
+      "keywords": [
+        "rss feed",
+        "rss feeds"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "rsvp": {
+      "archetype": "events",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "rsvp",
+          "rsvp_and_event_management",
+          "rsvp_events"
+        ]
+      },
+      "keywords": [
+        "rsvp",
+        "rsvps"
+      ],
+      "notes": "Niche of the events archetype."
+    },
+    "sales": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "easy_canadian_sales_taxes",
+          "easy_us_sales_taxes",
+          "countdown_and_countup\\,_woocommerce_sales_timer"
+        ],
+        "wp_plugin_tag_count": 343
+      },
+      "keywords": [
+        "sales"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "scanner": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "malware_scanner",
+          "quttera_web_malware_scanner",
+          "asgard_security_scanner"
+        ]
+      },
+      "keywords": [
+        "scanner",
+        "scanners"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "security": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 35,
+        "nvd_products": [
+          "better-wp-security",
+          "bulletproof-security",
+          "all_in_one_wordpress_security_and_firewall"
+        ],
+        "wp_plugin_tag_count": 2443
+      },
+      "keywords": [
+        "security",
+        "securities"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "sell": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "sell_downloads",
+          "cross-sell_and_upsell",
+          "sell_media"
+        ]
+      },
+      "keywords": [
+        "sell",
+        "sells"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "seo-redirection": {
+      "archetype": "redirect",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "seo_redirection",
+          "seo_redirection_plugin",
+          "seo_redirection-301_redirect_manager"
+        ]
+      },
+      "keywords": [
+        "seo redirection",
+        "seo redirections"
+      ],
+      "notes": "Niche of the redirect archetype."
+    },
+    "share": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 33,
+        "nvd_products": [
+          "share_and_follow",
+          "simple_share_buttons_adder",
+          "share_this_image"
+        ]
+      },
+      "keywords": [
+        "share",
+        "shares"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "share-buttons": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 14,
+        "nvd_products": [
+          "simple_share_buttons_adder",
+          "simple_social_media_share_buttons",
+          "addtoany_share_buttons"
+        ]
+      },
+      "keywords": [
+        "share buttons"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "sharing": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "social_sharing_toolkit_plugin",
+          "file_sharing_and_download_manager_project",
+          "wp_social_sharing"
+        ],
+        "wp_plugin_tag_count": 267
+      },
+      "keywords": [
+        "sharing",
+        "sharings"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "sheet": {
+      "archetype": "automation",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "bulk_edit_and_create_user_profiles_-_wp_sheet_editor",
+          "wpforms_google_sheet_connector",
+          "elementor_forms_google_sheet_connector"
+        ]
+      },
+      "keywords": [
+        "sheet",
+        "sheets"
+      ],
+      "notes": "Niche of the automation archetype."
+    },
+    "sheets": {
+      "archetype": "automation",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "time_sheets",
+          "sign-up_sheets",
+          "gravity_forms_google_sheets_connector"
+        ]
+      },
+      "keywords": [
+        "sheets"
+      ],
+      "notes": "Niche of the automation archetype."
+    },
+    "shopping": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 10,
+        "nvd_products": [
+          "wordpress_simple_paypal_shopping_cart",
+          "thecartpress_ecommerce_shopping_cart",
+          "wordpress_ultra_simple_paypal_shopping_cart"
+        ]
+      },
+      "keywords": [
+        "shopping",
+        "shoppings"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "shopping-cart": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 8,
+        "nvd_products": [
+          "wordpress_simple_paypal_shopping_cart",
+          "thecartpress_ecommerce_shopping_cart",
+          "wordpress_ultra_simple_paypal_shopping_cart"
+        ]
+      },
+      "keywords": [
+        "shopping cart",
+        "shopping carts"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "showcase": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "our_team_showcase",
+          "team_showcase",
+          "logo_slider_and_showcase"
+        ]
+      },
+      "keywords": [
+        "showcase",
+        "showcases"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "side-menu": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "side_menu",
+          "side_menu_lite",
+          "altra_side_menu"
+        ]
+      },
+      "keywords": [
+        "side menu",
+        "side menus"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "single-sign": {
+      "archetype": "auth",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "saml_sp_single_sign_on",
+          "oauth_single_sign_on",
+          "oauth_client_single_sign_on"
+        ]
+      },
+      "keywords": [
+        "single sign",
+        "single signs"
+      ],
+      "notes": "Niche of the auth archetype."
+    },
+    "slide": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "content_slide",
+          "slide_anything",
+          "visual_slide_box_builder"
+        ]
+      },
+      "keywords": [
+        "slide",
+        "slides"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "slideshow": {
+      "archetype": "slider",
+      "evidence": {
+        "cve_products": 21,
+        "nvd_products": [
+          "slideshow_gallery2",
+          "responsive_logo_slideshow",
+          "tibulant_slideshow_gallery"
+        ],
+        "wp_plugin_tag_count": 490
+      },
+      "keywords": [
+        "slideshow",
+        "slideshows"
+      ],
+      "notes": "Niche of the slider archetype."
+    },
+    "slideshow-gallery": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "tibulant_slideshow_gallery",
+          "slideshow_gallery",
+          "left_right_image_slideshow_gallery"
+        ]
+      },
+      "keywords": [
+        "slideshow gallery",
+        "slideshow galleries"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "smooth": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "smooth_slider",
+          "smooth_scroll_page_up\\/down_buttons",
+          "mousewheel_smooth_scroll"
+        ]
+      },
+      "keywords": [
+        "smooth",
+        "smooths"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "smooth-scroll": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "smooth_scroll_page_up\\/down_buttons",
+          "mousewheel_smooth_scroll",
+          "easy_smooth_scroll_links"
+        ]
+      },
+      "keywords": [
+        "smooth scroll",
+        "smooth scrolls"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "social-buttons": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "social_buttons_pack",
+          "crafty_social_buttons",
+          "simple_social_buttons"
+        ]
+      },
+      "keywords": [
+        "social buttons"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "social-icons": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "sliding_social_icons",
+          "easy_social_icons",
+          "accesspress_social_icons"
+        ]
+      },
+      "keywords": [
+        "social icons"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "social-login": {
+      "archetype": "auth",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "wordpress_social_login",
+          "social_login",
+          "yith_woocommerce_social_login"
+        ]
+      },
+      "keywords": [
+        "social login",
+        "social logins"
+      ],
+      "notes": "Niche of the auth archetype."
+    },
+    "social-media": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "2-click-social-media-buttons",
+          "social-media-widget",
+          "social_media_widget"
+        ],
+        "wp_plugin_tag_count": 655
+      },
+      "keywords": [
+        "social media",
+        "social medias"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "social-share": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 11,
+        "nvd_products": [
+          "add_social_share_messenger_buttons_whatsapp_and_viber",
+          "sassy_social_share",
+          "accesspress_social_share"
+        ]
+      },
+      "keywords": [
+        "social share",
+        "social shares"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "social-sharing": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "social_sharing_toolkit_plugin",
+          "wp_social_sharing",
+          "social_sharing_toolkit"
+        ]
+      },
+      "keywords": [
+        "social sharing",
+        "social sharings"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "spreadsheet": {
+      "archetype": "tables",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wordpress_spreadsheet",
+          "wordpress_spreadsheet_plugin",
+          "inline_google_spreadsheet_viewer"
+        ]
+      },
+      "keywords": [
+        "spreadsheet",
+        "spreadsheets"
+      ],
+      "notes": "Niche of the tables archetype."
+    },
+    "ssl": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "one_click_ssl",
+          "ssl_mixed_content_fix",
+          "ssl_zen"
+        ]
+      },
+      "keywords": [
+        "ssl",
+        "ssls"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "staff": {
+      "archetype": "directory-listings",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "simple_schools_staff_directory",
+          "clock_in_portal-_staff_\\&_attendance_management",
+          "staff_directory_plugin"
+        ]
+      },
+      "keywords": [
+        "staff",
+        "staffs"
+      ],
+      "notes": "Niche of the directory-listings archetype."
+    },
+    "staging": {
+      "archetype": "backup-migration",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "content_staging",
+          "backup_and_staging_by_wp_time_capsule",
+          "migration\\,_backup\\,_staging"
+        ]
+      },
+      "keywords": [
+        "staging",
+        "stagings"
+      ],
+      "notes": "Niche of the backup-migration archetype."
+    },
+    "stars-rating": {
+      "archetype": "reviews",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "yet_another_stars_rating",
+          "stars_rating",
+          "5_stars_rating_funnel"
+        ]
+      },
+      "keywords": [
+        "stars rating",
+        "stars ratings"
+      ],
+      "notes": "Niche of the reviews archetype."
+    },
+    "statistics": {
+      "archetype": "analytics",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "wp_statistics",
+          "feed_statistics",
+          "visitor_traffic_real_time_statistics"
+        ],
+        "wp_plugin_tag_count": 643
+      },
+      "keywords": [
+        "statistics"
+      ],
+      "notes": "Niche of the analytics archetype."
+    },
+    "stock": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "stock_in_\\&_out",
+          "stock_manager_for_woocommerce",
+          "out_of_stock_message_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "stock",
+        "stocks"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "stop": {
+      "archetype": "security",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "stop_user_enumeration",
+          "stop_spammers",
+          "stop_bad_bots"
+        ]
+      },
+      "keywords": [
+        "stop",
+        "stops"
+      ],
+      "notes": "Niche of the security archetype."
+    },
+    "store-locator": {
+      "archetype": "maps",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "store_locator",
+          "store_locator_plus",
+          "store_locator_for_wordpress_with_google_maps"
+        ]
+      },
+      "keywords": [
+        "store locator",
+        "store locators"
+      ],
+      "notes": "Niche of the maps archetype."
+    },
+    "streaming": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "videowhisper_live_streaming_integration",
+          "live_streaming_integration_plugin",
+          "s3bubble-amazon-s3-audio-streaming"
+        ]
+      },
+      "keywords": [
+        "streaming",
+        "streamings"
+      ],
+      "notes": "Niche of the video archetype."
+    },
+    "structured": {
+      "archetype": "seo",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "structured_content",
+          "markup_\\(json-ld\\)_structured_in_schema.org",
+          "schema_\\&_structured_data_for_wp_\\&_amp"
+        ]
+      },
+      "keywords": [
+        "structured",
+        "structureds"
+      ],
+      "notes": "Niche of the seo archetype."
+    },
+    "structured-data": {
+      "archetype": "seo",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "schema_\\&_structured_data_for_wp_\\&_amp",
+          "schema_app_structured_data",
+          "wp_seo_structured_data_schema"
+        ],
+        "wp_plugin_tag_count": 296
+      },
+      "keywords": [
+        "structured data",
+        "structured datas"
+      ],
+      "notes": "Niche of the seo archetype."
+    },
+    "student-result": {
+      "archetype": "lms",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "simple_student_result",
+          "e_unlocked_-_student_result",
+          "student_result_or_employee_database"
+        ]
+      },
+      "keywords": [
+        "student result",
+        "student results"
+      ],
+      "notes": "Niche of the lms archetype."
+    },
+    "style": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "style_it",
+          "visual_css_style_editor",
+          "builder_style_manager"
+        ]
+      },
+      "keywords": [
+        "style",
+        "styles"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "svg-support": {
+      "archetype": "image-optimization",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "svg_support",
+          "easy_svg_support",
+          "webp_\\&_svg_support"
+        ]
+      },
+      "keywords": [
+        "svg support",
+        "svg supports"
+      ],
+      "notes": "Niche of the image-optimization archetype."
+    },
+    "tab": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "tab",
+          "easy_side_tab",
+          "everest_tab_lite"
+        ]
+      },
+      "keywords": [
+        "tab",
+        "tabs"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "tag-cloud": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "cool_tag_cloud",
+          "better_tag_cloud",
+          "3d_tag_cloud"
+        ]
+      },
+      "keywords": [
+        "tag cloud",
+        "tag clouds"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "taxonomies": {
+      "archetype": "content-types",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wordpress_meta_data_and_taxonomies_filter",
+          "radio_buttons_for_taxonomies",
+          "meta_data_and_taxonomies_filter"
+        ]
+      },
+      "keywords": [
+        "taxonomies"
+      ],
+      "notes": "Niche of the content-types archetype."
+    },
+    "team": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 15,
+        "nvd_products": [
+          "our_team_showcase",
+          "swim_team",
+          "easy_team_manager"
+        ]
+      },
+      "keywords": [
+        "team",
+        "teams"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "team-showcase": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "our_team_showcase",
+          "team_showcase",
+          "amo_team_showcase"
+        ]
+      },
+      "keywords": [
+        "team showcase",
+        "team showcases"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "telegram": {
+      "archetype": "live-chat",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "notification_for_telegram",
+          "wp_2fa_with_telegram",
+          "order_notification_for_telegram"
+        ]
+      },
+      "keywords": [
+        "telegram",
+        "telegrams"
+      ],
+      "notes": "Niche of the live-chat archetype."
+    },
+    "testimonial-slider": {
+      "archetype": "testimonials",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "testimonial_slider",
+          "gs_testimonial_slider",
+          "testimonial_slider_shortcode"
+        ]
+      },
+      "keywords": [
+        "testimonial slider",
+        "testimonial sliders"
+      ],
+      "notes": "Niche of the testimonials archetype."
+    },
+    "theme-generator": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "wps_child_theme_generator",
+          "child_theme_generator",
+          "wp_child_theme_generator"
+        ]
+      },
+      "keywords": [
+        "theme generator",
+        "theme generators"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "thumbnail": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "video_embed_\\&_thumbnail_generator",
+          "thumbnail_carousel_slider",
+          "thumbnail_slider_with_lightbox"
+        ]
+      },
+      "keywords": [
+        "thumbnail",
+        "thumbnails"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "ticker": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "cryptocurrency_pricing_list_and_ticker",
+          "simple_posts_ticker",
+          "jquery_news_ticker"
+        ]
+      },
+      "keywords": [
+        "ticker",
+        "tickers"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "timeline": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 9,
+        "nvd_products": [
+          "content_timeline",
+          "timeline_calendar",
+          "everest_timeline_lite"
+        ]
+      },
+      "keywords": [
+        "timeline",
+        "timelines"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "timer": {
+      "archetype": "utilities",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "countdown_and_countup\\,_woocommerce_sales_timer",
+          "countdown_timer_for_elementor",
+          "countdown_timer"
+        ]
+      },
+      "keywords": [
+        "timer",
+        "timers"
+      ],
+      "notes": "Niche of the utilities archetype."
+    },
+    "tinymce": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "custom_tinymce_shortcode_button",
+          "tinymce_custom_styles",
+          "ultimate_tinymce"
+        ],
+        "wp_plugin_tag_count": 320
+      },
+      "keywords": [
+        "tinymce",
+        "tinymces"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "track": {
+      "archetype": "analytics",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "wpcargo_track_\\&_trace",
+          "track_\\&_trace",
+          "track_the_click"
+        ]
+      },
+      "keywords": [
+        "track",
+        "tracks"
+      ],
+      "notes": "Niche of the analytics archetype."
+    },
+    "translation": {
+      "archetype": "translation",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "translation_exchange",
+          "transposh_wordpress_translation",
+          "deepl_pro_api_translation"
+        ],
+        "wp_plugin_tag_count": 517
+      },
+      "keywords": [
+        "translation",
+        "translations"
+      ],
+      "notes": "Niche of the translation archetype."
+    },
+    "tweet": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 6,
+        "nvd_products": [
+          "pay-with-tweet",
+          "tweet-blender",
+          "tweet_wheel"
+        ]
+      },
+      "keywords": [
+        "tweet",
+        "tweets"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "twitter": {
+      "archetype": "social-feed",
+      "evidence": {
+        "cve_products": 19,
+        "nvd_products": [
+          "wp-twitter-feed",
+          "my_twitter",
+          "verweise-wordpress-twitter"
+        ]
+      },
+      "keywords": [
+        "twitter",
+        "twitters"
+      ],
+      "notes": "Niche of the social-feed archetype."
+    },
+    "under-construction": {
+      "archetype": "maintenance",
+      "evidence": {
+        "cve_products": 5,
+        "nvd_products": [
+          "coming_soon_page\\,_under_construction_\\&_maintenance_mode",
+          "catch_under_construction",
+          "coming_soon\\,_under_construction_\\&_maintenance_mode_by_dazzler"
+        ]
+      },
+      "keywords": [
+        "under construction",
+        "under constructions"
+      ],
+      "notes": "Niche of the maintenance archetype."
+    },
+    "upload": {
+      "archetype": "file-manager",
+      "evidence": {
+        "cve_products": 27,
+        "nvd_products": [
+          "upload_file_plugin",
+          "relocate-upload",
+          "simple_dropbox_upload_form"
+        ],
+        "wp_plugin_tag_count": 410
+      },
+      "keywords": [
+        "upload",
+        "uploads"
+      ],
+      "notes": "Niche of the file-manager archetype."
+    },
+    "urls": {
+      "archetype": "redirect",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "mapping_multiple_urls_redirect_same_page",
+          "export_all_urls",
+          "auto-hyperlink_urls"
+        ]
+      },
+      "keywords": [
+        "urls"
+      ],
+      "notes": "Niche of the redirect archetype."
+    },
+    "user-activity": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "user_activity",
+          "user_activity_log",
+          "user_activity_tracking_and_log"
+        ]
+      },
+      "keywords": [
+        "user activity",
+        "user activities"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "user-meta": {
+      "archetype": "custom-fields",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "user_meta_shortcodes",
+          "user_meta_user_profile_builder_and_user_management",
+          "display_post_meta\\,_term_meta\\,_comment_meta\\,_and_user_meta"
+        ]
+      },
+      "keywords": [
+        "user meta",
+        "user metas"
+      ],
+      "notes": "Niche of the custom-fields archetype."
+    },
+    "user-role": {
+      "archetype": "membership",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "user_role",
+          "wpfront_user_role_editor",
+          "add_user_role"
+        ]
+      },
+      "keywords": [
+        "user role",
+        "user roles"
+      ],
+      "notes": "Niche of the membership archetype."
+    },
+    "video-embed": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "video_embed_\\&_thumbnail_generator",
+          "video-embed-box",
+          "wonder_video_embed"
+        ]
+      },
+      "keywords": [
+        "video embed",
+        "video embeds"
+      ],
+      "notes": "Niche of the video archetype."
+    },
+    "video-gallery": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 15,
+        "nvd_products": [
+          "vodpod_video_gallery",
+          "video_gallery_plugin",
+          "video_gallery"
+        ]
+      },
+      "keywords": [
+        "video gallery",
+        "video galleries"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "viewer": {
+      "archetype": "gallery-media",
+      "evidence": {
+        "cve_products": 11,
+        "nvd_products": [
+          "error_log_viewer",
+          "steam_group_viewer",
+          "marmoset_viewer"
+        ]
+      },
+      "keywords": [
+        "viewer",
+        "viewers"
+      ],
+      "notes": "Niche of the gallery-media archetype."
+    },
+    "watermark": {
+      "archetype": "image-optimization",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "watermark",
+          "ns_watermark_for_woocommerce",
+          "image_watermark_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "watermark",
+        "watermarks"
+      ],
+      "notes": "Niche of the image-optimization archetype."
+    },
+    "web-push": {
+      "archetype": "push",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "onesignal-free-web-push-notifications",
+          "web_push_notifications",
+          "passbeemedia_web_push_notification"
+        ]
+      },
+      "keywords": [
+        "web push"
+      ],
+      "notes": "Niche of the push archetype."
+    },
+    "website-builder": {
+      "archetype": "page-builder",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "website_builder",
+          "visual_composer_website_builder",
+          "website_builder_by_seedprod"
+        ]
+      },
+      "keywords": [
+        "website builder",
+        "website builders"
+      ],
+      "notes": "Niche of the page-builder archetype."
+    },
+    "white-label": {
+      "archetype": "dev-tools",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "white-label-cms",
+          "white_label_cms",
+          "white_label"
+        ]
+      },
+      "keywords": [
+        "white label",
+        "white labels"
+      ],
+      "notes": "Niche of the dev-tools archetype."
+    },
+    "wishlist": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 7,
+        "nvd_products": [
+          "yith_woocommerce_wishlist",
+          "ti_woocommerce_wishlist",
+          "wpc_smart_wishlist_for_woocommerce"
+        ]
+      },
+      "keywords": [
+        "wishlist",
+        "wishlists"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "woocommerce-checkout": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "woocommerce_checkout_manager",
+          "woocommerce_checkout_field_manager",
+          "custom_woocommerce_checkout_fields_editor"
+        ]
+      },
+      "keywords": [
+        "woocommerce checkout",
+        "woocommerce checkouts"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "woocommerce-wishlist": {
+      "archetype": "ecommerce",
+      "evidence": {
+        "cve_products": 3,
+        "nvd_products": [
+          "yith_woocommerce_wishlist",
+          "ti_woocommerce_wishlist",
+          "woocommerce_wishlist"
+        ]
+      },
+      "keywords": [
+        "woocommerce wishlist",
+        "woocommerce wishlists"
+      ],
+      "notes": "Niche of the ecommerce archetype."
+    },
+    "youtube-video": {
+      "archetype": "video",
+      "evidence": {
+        "cve_products": 4,
+        "nvd_products": [
+          "embed_youtube_video",
+          "youtube_video_inserter",
+          "youtube_video_gallery"
+        ]
+      },
+      "keywords": [
+        "youtube video",
+        "youtube videos"
+      ],
+      "notes": "Niche of the video archetype."
+    }
+  }
+}

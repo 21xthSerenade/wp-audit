@@ -1,0 +1,4 @@
+Golden Clean — changelog
+=========================
+
+1.0.0 — First version. Clean counterpart of Golden Target.

@@ -10,6 +10,11 @@ Program ranges are read from wpaudit/hackerone.py PROGRAMS when
 importable (single source of truth); the built-in table below is the
 fallback when that module cannot be imported.
 
+Scope gate (same rule as hackerone.py / h1ready.py): estimates are
+only for WordPress-plugin programs in the local lab (Automattic).
+Any other program — Airbnb, PayPal, Shopify, GitLab, or anything
+unknown — raises ProgramOutOfScopeError before any range is read.
+
 Heuristic (documented, rough on purpose): the severity picks a band
 inside the program range, and the CVSS score picks a position inside
 that band.
@@ -31,7 +36,11 @@ __all__ = ["estimate", "program_range", "cmd_bounty",
            "build_bounty_parser", "PROGRAM_RANGES"]
 
 # Fallback program ranges (snapshot 2026-12-04, shortlist-starter.md).
-# Used only when wpaudit/hackerone.py cannot be imported.
+# Used only when wpaudit/hackerone.py cannot be imported. The
+# non-WordPress-plugin entries below (airbnb, paypal, shopify,
+# gitlab) are reference data only — the WP-plugin-only scope gate in
+# _check_program_gate() fires before any range is read, so they are
+# never served as estimates.
 PROGRAM_RANGES = {
     "automattic": (100, 1000),
     "airbnb": (250, 25000),
@@ -39,6 +48,37 @@ PROGRAM_RANGES = {
     "shopify": (500, 200000),
     "gitlab": (100, 35000),
 }
+
+# WP-plugin-only scope gate (same rule as wpaudit/hackerone.py
+# WP_PLUGIN_PROGRAMS and h1ready.py): bounty estimates cover
+# WordPress plugins that run in the local lab only (Automattic).
+# Any other program is auto-rejected, never silently estimated.
+WP_PLUGIN_PROGRAMS = ("automattic",)
+
+
+def _check_program_gate(program):
+    """Raise ProgramOutOfScopeError unless the program is allowed.
+
+    The gate fires before any bounty range is read — including the
+    fallback PROGRAM_RANGES table, whose non-WordPress-plugin
+    entries are reference data only. When wpaudit/hackerone.py is
+    importable its check_program_scope() is the authority; when it
+    is not, the same allowlist is enforced locally with a plain
+    ValueError carrying the same message.
+    """
+    key = str(program or "").strip().lower()
+    try:
+        from . import hackerone as _h1_mod
+    except ImportError:
+        _h1_mod = None
+    if _h1_mod is not None:
+        _h1_mod.check_program_scope(key)
+        return
+    if key not in WP_PLUGIN_PROGRAMS:
+        raise ValueError(
+            "HackerOne mode in wp-audit covers WordPress plugins that "
+            "run in the local lab only (e.g. Automattic). %r is out of "
+            "scope for this tool." % program)
 
 # severity -> (band_low, band_high) as fractions of the program range.
 _SEVERITY_BANDS = {
@@ -70,8 +110,11 @@ def program_range(program):
 
     Reads wpaudit/hackerone.py PROGRAMS first (single source of
     truth); falls back to the built-in snapshot table. Raises
-    KeyError for an unknown program.
+    KeyError for an unknown program, and ProgramOutOfScopeError
+    (a ValueError) for a non-WordPress-plugin program — the
+    WP-plugin-only scope gate fires before any range is read.
     """
+    _check_program_gate(program)
     key = str(program or "").strip().lower()
     try:
         from . import hackerone as _h1_mod
@@ -116,8 +159,9 @@ def estimate(severity, cvss=None, program="automattic"):
 
     The returned range is a sub-range of the program range: low is
     the band position, high is the band top. Amounts are rounded to
-    whole dollars. Raises KeyError (unknown program) or ValueError
-    (unknown severity).
+    whole dollars. Raises KeyError (unknown program), ValueError
+    (unknown severity), or ProgramOutOfScopeError (a ValueError —
+    non-WordPress-plugin program, rejected by the scope gate).
     """
     key = str(severity or "").strip().lower().replace(" ", "-")
     if key not in _SEVERITY_BANDS:

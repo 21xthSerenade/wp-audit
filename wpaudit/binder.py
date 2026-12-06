@@ -3,7 +3,7 @@
 The problem this closes (BUILD-REPORT §8): the mutation engine
 (mutations.py, 132,125 tactics) produces tactic dicts that carry
 only a payload value — no endpoint, no parameter, no role — while
-the probe library (probes.py, 4,163 probes) runs against real
+the probe library (probes.py, 4,393 probes) runs against real
 endpoints but never uses the mass tactics. This module binds the
 two together:
 
@@ -41,7 +41,7 @@ finding):
 Budgets: the binder never exceeds the tactics budget it is given
 (the CLI passes the remainder after the library probes). The
 tactics budget itself (DEFAULT_TACTICS_BUDGET / TACTICS_BUDGET_MAX
-= 99999) is owned by mutations.py / settings.py and is NOT changed
+= 132125) is owned by mutations.py / settings.py and is NOT changed
 here. --max-time is honoured between phases and inside the screen
 run (via run_mass_probes' max_time).
 
@@ -71,6 +71,11 @@ from .mutations import (
     generate_tactics,
     param_name_variants,
 )
+
+try:
+    from .oob import OOBListener
+except Exception:  # pragma: no cover - oob.py not importable
+    OOBListener = None
 
 BINDER_CHECKPOINT_FILE = "binder-checkpoint.json"
 BINDER_JSON_FILE = "binder.json"
@@ -106,8 +111,8 @@ SINK_TO_CLASSES = {
     # file_get_contents from a variable -> LFI or SSRF.
     "sink-file-get": ["lfi", "ssrf"],
     # move_uploaded_file / wp_handle_upload -> file upload.
-    # (Bound, but NOT executable yet: the probe runner has no
-    # multipart support — see the executable flag on the binding.)
+    # Executable: build_probe attaches a multipart body (fields +
+    # file part) and massprobe/probes.py send it with --data-binary.
     "sink-upload": ["file-upload"],
     # wp_redirect / Location header from user input -> open redirect.
     "sink-redirect": ["open-redirect"],
@@ -125,6 +130,14 @@ SINK_TO_CLASSES = {
     "sink-file-put": ["lfi"],
     # Image metadata read (pair with an echo on the same path) -> XSS.
     "sink-exif": ["xss"],
+    # unserialize() / maybe_unserialize() on user input -> object
+    # injection. Template-only class (see TEMPLATE_ONLY_CLASSES):
+    # the mutation engine has no unserialize class, so these probes
+    # come from a small static template list instead.
+    "sink-unserialize": ["unserialize"],
+    # fputcsv() writing user-sourced fields raw -> CSV formula
+    # injection. Template-only class (see TEMPLATE_ONLY_CLASSES).
+    "sink-csv": ["csv-injection"],
     # update_option / update_user_meta reachable by a low role ->
     # object-id tampering / privilege escalation.
     "sink-update-option": ["idor", "auth-bypass"],
@@ -139,11 +152,11 @@ SINK_TO_CLASSES = {
 
 # Sink kinds the tactic library has NO class for (yet). Listed in
 # binder.json as uncovered — never probed with a wrong class.
-UNCOVERED_SINK_KINDS = {
-    "sink-unserialize": "no unserialize/object-injection tactic class "
-                        "in the library yet",
-    "sink-csv": "no CSV-formula-injection tactic class in the library yet",
-}
+# Currently empty: sink-unserialize and sink-csv are covered by the
+# template-only classes in TEMPLATE_ONLY_CLASSES below, and every
+# other known sink kind maps in SINK_TO_CLASSES. Keep the table: a
+# future sink kind with no class belongs here, not in a silent skip.
+UNCOVERED_SINK_KINDS = {}
 
 # Static finding kind (gate findings, not sinks) -> tactic classes.
 # These bind to the finding's entry point.
@@ -154,11 +167,204 @@ FINDING_KIND_TO_CLASSES = {
 }
 
 # Tactic classes whose probes cannot be executed by the current
-# probe runner (single curl, urlencoded only) and why.
-NON_EXECUTABLE_CLASSES = {
-    "file-upload": "file upload needs multipart support in the probe "
-                   "runner (not implemented yet)",
+# probe runner (single curl, urlencoded only) and why. Currently
+# empty: file upload gained multipart support (build_probe attaches
+# a multipart body, massprobe/probes.py send it with --data-binary),
+# so no class is deferred for transport reasons any more. Keep the
+# table — a future class the runner cannot execute belongs here.
+NON_EXECUTABLE_CLASSES = {}
+
+# ---------------------------------------------------------------------------
+# Template-only classes (gap 2): bug classes with NO mutation-engine
+# class in mutations.py BASE_TACTICS. Their probes come from a small
+# static template list here instead of generate_stream — deliberately
+# kept out of the mutation engine so the tactic counts (132,125
+# total, asserted by tests/test_spec10.py) do not change. Each
+# template carries a {value} slot filled with the class base value.
+# ---------------------------------------------------------------------------
+
+TEMPLATE_ONLY_CLASSES = {
+    # CWE-502: PHP object injection via unserialize() on user input.
+    # Proof shape: a serialized object whose string property carries
+    # the canary — if the property is ever echoed (error message,
+    # debug output, second-order display), the marker fires.
+    "unserialize": [
+        'O:8:"stdClass":1:{s:4:"test";s:19:"{value}";}',
+        'O:7:"WP_AUDIT":1:{s:1:"x";s:19:"{value}";}',
+        'a:1:{s:4:"test";s:19:"{value}";}',
+        'O:8:"stdClass":0:{}',
+        'C:11:"ArrayObject":19:{x:i:0;a:1:{s:4:"test";s:19:"{value}";}}',
+    ],
+    # CWE-1236 / CSV formula injection: a field value starting with
+    # =, +, - or @ that an export writes raw into a CSV row. Proof
+    # shape: a formula whose string part carries the canary — if the
+    # exported CSV contains it verbatim, the export is injectable.
+    "csv-injection": [
+        '={value}',
+        '+{value}',
+        '-{value}',
+        '@{value}',
+        '=2+5+{value}',
+        '={value}|calc',
+    ],
 }
+
+# Default injected value per template-only class (same role as
+# mutations.DEFAULT_BASE_VALUE; canary-bearing so marker_for_tactic
+# finds the verbatim marker in the payload).
+TEMPLATE_ONLY_BASE_VALUE = {
+    "unserialize": "WP-AUDIT-CANARY-UNS",
+    "csv-injection": "WP-AUDIT-CANARY-CSV",
+}
+
+# Canary carried inside uploaded dummy file content (not the file
+# name): if a handler echoes the uploaded file back (inline SVG,
+# preview, error message), the marker fires. For script uploads
+# (.php) the proof needs a second request to the stored file URL,
+# which the single-probe binder screen does not do — those probes
+# rely on status/ triage signals instead.
+UPLOAD_CANARY = "WP-AUDIT-CANARY-UPLOAD"
+
+
+def template_only_tactics(bug_class, limit=None):
+    """Yield tactic dicts for a template-only class, in list order.
+
+    Pure generator (no lab, no network). Tactic shape matches the
+    mutation engine's: {id, bug_class, base_template, payload,
+    mutations, score}. Raises ValueError for an unknown class.
+    """
+    templates = TEMPLATE_ONLY_CLASSES.get(bug_class)
+    if templates is None:
+        raise ValueError("unknown template-only class %r (known: %s)"
+                         % (bug_class,
+                            ", ".join(sorted(TEMPLATE_ONLY_CLASSES))))
+    value = TEMPLATE_ONLY_BASE_VALUE.get(bug_class, "test")
+    yielded = 0
+    for index, template in enumerate(templates):
+        yield {
+            "id": "%s-tpl-%02d" % (bug_class, index),
+            "bug_class": bug_class,
+            "base_template": template,
+            "payload": template.replace("{value}", value),
+            "mutations": [],
+            "score": 0.50,
+        }
+        yielded += 1
+        if limit is not None and yielded >= limit:
+            return
+
+
+def upload_mime_for(filename):
+    """MIME type for an upload filename, by extension. Pure."""
+    name = str(filename or "").lower()
+    if name.endswith(".svg"):
+        return "image/svg+xml"
+    if name.endswith((".php", ".phtml", ".php5")):
+        return "application/x-php"
+    if name.endswith((".jpg", ".jpeg")):
+        return "image/jpeg"
+    if name.endswith(".png"):
+        return "image/png"
+    if name.endswith(".gif"):
+        return "image/gif"
+    if name.endswith(".txt"):
+        return "text/plain"
+    if name.endswith(".html"):
+        return "text/html"
+    return "application/octet-stream"
+
+
+def upload_file_content(filename, tactic=None):
+    """Dummy file content for an upload probe. Pure function.
+
+    SVG payloads travel verbatim (the tactic payload IS svg markup,
+    or an svg wrapper is built around the canary). Script payloads
+    get a harmless echo of the canary — no real code runs in the lab
+    from this content; the file only proves the upload path accepts
+    the extension. Anything else gets plain canary text.
+    """
+    name = str(filename or "").lower()
+    payload = str((tactic or {}).get("payload", "") or "")
+    if name.endswith(".svg"):
+        if "<svg" in payload.lower():
+            return payload
+        return ('<svg xmlns="http://www.w3.org/2000/svg" '
+                'onload="alert(\'%s\')"></svg>' % UPLOAD_CANARY)
+    if name.endswith((".php", ".phtml", ".php5")):
+        return "<?php echo '%s'; ?>" % UPLOAD_CANARY
+    return "%s\n" % UPLOAD_CANARY
+
+
+def build_upload_multipart(binding, tactic):
+    """Multipart spec for a file-upload binding + tactic. Pure.
+
+    Returns {"fields": {...}, "files": {param: (filename, content,
+    mime)}}. Text fields are the target's fixed params (e.g. the
+    AJAX action); the file part is the binding param, named with the
+    tactic payload as filename. No boundary here — the transport
+    generates one (reproducible runs can pass one through).
+    """
+    binding = binding or {}
+    tactic = tactic or {}
+    filename = str(tactic.get("payload", "") or "upload-test.txt")
+    param = binding.get("param") or "file"
+    return {
+        "fields": dict(binding.get("fixed_params") or {}),
+        "files": {param: (filename,
+                          upload_file_content(filename, tactic),
+                          upload_mime_for(filename))},
+    }
+
+
+def rewrite_ssrf_payload_for_oob(payload, callback_url):
+    """Rewrite an SSRF tactic payload to point at the OOB listener.
+
+    Pure function. A bare URL payload ("http://127.0.0.1/...") is
+    replaced whole by the callback URL. A param-fragment payload
+    ("q=http://127.0.0.1/x") has each URL-looking value replaced.
+    A payload with no URL in it is returned unchanged (nothing to
+    point at the listener — the probe still runs, just without an
+    OOB callback).
+    """
+    payload = str(payload or "")
+    callback_url = str(callback_url or "")
+    if not callback_url:
+        return payload
+    if re.match(r"^https?://\S+$", payload):
+        return callback_url
+    try:
+        pairs = urllib.parse.parse_qsl(payload, keep_blank_values=True)
+    except Exception:
+        pairs = []
+    if not pairs:
+        return payload
+    rewritten = []
+    changed = False
+    for key, value in pairs:
+        if re.match(r"^https?://\S+$", value):
+            rewritten.append((key, callback_url))
+            changed = True
+        else:
+            rewritten.append((key, value))
+    if not changed:
+        return payload
+    return urllib.parse.urlencode(rewritten)
+
+
+def register_oob_canary(listener, slug, binding_id):
+    """Register one OOB canary for one SSRF binding. Pure-ish helper.
+
+    Returns (canary, callback_url): the canary is unique per binding
+    so a listener hit can be attributed back to it; the callback URL
+    is what the probe payload is rewritten to. The listener object
+    only needs a callback_url(path) method (OOBListener, or a stub
+    in tests).
+    """
+    import secrets
+    token = secrets.token_hex(4).upper()
+    canary = "CANARY-OOB-%s" % token
+    callback_url = listener.callback_url(canary)
+    return canary, callback_url
 
 # Benign value used by the negative (baseline) control and by
 # bindings whose sink carries no parameter name.
@@ -222,12 +428,16 @@ def _clean_rest_route(name):
     return "/wp-json/" + text.strip("/")
 
 
-def target_for_entry(entry):
+def target_for_entry(entry, shortcode_fixtures=None):
     """Map ONE static entry point to a callable target, or None.
 
     Returns (target_dict, None) when the entry point is callable
     over HTTP, or (None, reason) when it is not (shortcode, menu,
     cron, activation, init hook — recorded, not probed).
+    ``shortcode_fixtures`` maps a shortcode name to its seeded
+    fixture record (factory.ensure_shortcode_fixtures); a shortcode
+    WITH a fixture maps to a GET of the seeded post instead of
+    being skipped.
     """
     kind = (entry or {}).get("type", "")
     name = (entry or {}).get("name", "")
@@ -246,6 +456,27 @@ def target_for_entry(entry):
         method, path = "GET", _clean_rest_route(name)
         fixed = {}
     elif kind == "shortcode":
+        # With a seeded fixture (factory.ensure_shortcode_fixtures),
+        # the shortcode IS callable: GET the seeded post and the
+        # shortcode renders. Without one it stays uncallable.
+        fixture = (shortcode_fixtures or {}).get(name)
+        if isinstance(fixture, dict) and fixture.get("id") is not None:
+            return {
+                "id": "%s:%s" % (kind, name),
+                "kind": kind,
+                "name": name,
+                "role": role,
+                "method": "GET",
+                "path": "/?p=%s" % fixture["id"],
+                "fixed_params": {},
+                "file": (entry or {}).get("file", ""),
+                "line": (entry or {}).get("line"),
+                "callback": (entry or {}).get("callback"),
+                "gates": gates,
+                "guarded": False,
+                "capability": (entry or {}).get("capability"),
+                "shortcode_fixture": fixture["id"],
+            }, None
         return None, ("shortcode %r needs a seeded post containing "
                       "[%s ...] — not directly callable over HTTP"
                       % (name, name))
@@ -296,22 +527,65 @@ def extract_params_from_snippet(snippet):
     return seen
 
 
-def build_target_map(static_data):
+def _callback_short_name(callback):
+    """Short function name of a callback ("Cls::method" -> "method",
+    "ns\\func" -> "func", "obj->method" -> "method")."""
+    short = re.split(r"[:>\\\\]+", str(callback or ""))[-1].strip()
+    return short
+
+
+def _heuristic_match(sink, target):
+    """Why a sink in another file may still belong to this target.
+
+    Returns a reason string, or None when there is no evidence.
+    The checks are deliberately narrow — a shared word is not
+    enough; the sink must name the target's own callback or its
+    route/action name:
+    (a) the sink's recorded function/callback equals the target's
+        callback (short name);
+    (b) the sink snippet mentions the target's callback short name;
+    (c) the sink snippet mentions the target's route/action name
+        (e.g. the AJAX action the handler reads).
+    A match only ever ADDS a sink to a target's list; it never
+    removes the same-file binding, and a sink with no match at all
+    stays unbound for manual review.
+    """
+    sink = sink or {}
+    target = target or {}
+    callback = _callback_short_name(target.get("callback"))
+    sink_func = _callback_short_name(
+        sink.get("function") or sink.get("callback") or "")
+    if callback and sink_func and sink_func == callback:
+        return "sink function matches target callback %r" % callback
+    snippet = str(sink.get("snippet", "") or "")
+    if callback and len(callback) >= 4 and callback in snippet:
+        return "sink snippet mentions target callback %r" % callback
+    name = str(target.get("name") or "")
+    if name and len(name) >= 4 and name in snippet:
+        return "sink snippet mentions target action/route %r" % name
+    return None
+
+
+def build_target_map(static_data, shortcode_fixtures=None):
     """Build the target map from static analysis data.
 
     static_data is the dict static.py analyze() returns
     (entry_points + sinks + findings). Returns {"targets": [...],
-    "skipped_entries": [...], "unbound_sinks": [...]}. A sink is
-    unbound when no entry point lives in the same file (the sink
-    may still be reachable, but the binder cannot prove which
-    endpoint reaches it — it is listed for manual review, not
-    silently attached to a random endpoint).
+    "skipped_entries": [...], "unbound_sinks": [...],
+    "heuristic_sinks": [...]}. A sink is unbound when no entry
+    point lives in the same file AND no heuristic match names its
+    target (the sink may still be reachable, but the binder cannot
+    prove which endpoint reaches it — it is listed for manual
+    review, not silently attached to a random endpoint).
+    ``shortcode_fixtures`` maps shortcode names to seeded fixture
+    records; shortcode entries with a fixture become GET targets
+    on the seeded post (see target_for_entry).
     """
     static_data = static_data or {}
     targets = []
     skipped_entries = []
     for entry in static_data.get("entry_points") or []:
-        target, reason = target_for_entry(entry)
+        target, reason = target_for_entry(entry, shortcode_fixtures)
         if target is None:
             skipped_entries.append({
                 "type": (entry or {}).get("type"),
@@ -330,18 +604,46 @@ def build_target_map(static_data):
     for target in targets:
         target["sinks"] = sinks_by_file.get(target["file"], [])
     target_files = {t["file"] for t in targets}
+    # Second pass: sinks in files with no entry point get a
+    # heuristic match (callback / action name) before they are
+    # declared unbound. A sink matched here is attached to the
+    # target with a match_reason, so the report shows WHY it was
+    # bound instead of silently inheriting the same-file rule.
+    heuristic_sinks = []
     unbound_sinks = []
     for sink in static_data.get("sinks") or []:
-        if sink.get("file", "") not in target_files:
+        if sink.get("file", "") in target_files:
+            continue
+        matched = []
+        for target in targets:
+            reason = _heuristic_match(sink, target)
+            if reason:
+                matched.append((target, reason))
+        if not matched:
             unbound_sinks.append({
                 "kind": sink.get("kind"),
                 "pattern": sink.get("pattern"),
                 "file": sink.get("file", ""),
                 "line": sink.get("line"),
-                "reason": "no entry point in the same file",
+                "reason": ("no entry point in the same file and no "
+                           "callback/action-name match"),
+            })
+            continue
+        for target, reason in matched:
+            attached = dict(sink)
+            attached["match_reason"] = reason
+            target.setdefault("sinks", []).append(attached)
+            heuristic_sinks.append({
+                "kind": sink.get("kind"),
+                "pattern": sink.get("pattern"),
+                "file": sink.get("file", ""),
+                "line": sink.get("line"),
+                "target_id": target["id"],
+                "reason": reason,
             })
     return {"targets": targets, "skipped_entries": skipped_entries,
-            "unbound_sinks": unbound_sinks}
+            "unbound_sinks": unbound_sinks,
+            "heuristic_sinks": heuristic_sinks}
 
 
 # ---------------------------------------------------------------------------
@@ -395,18 +697,23 @@ def _binding_score(bug_class, sink_severity, plugin_type, history,
     return round(max(0.05, min(1.0, score)), 3)
 
 
-def build_bindings(static_data, plugin_type="general", history=None):
+def build_bindings(static_data, plugin_type="general", history=None,
+                   shortcode_fixtures=None):
     """Build (target, param, bug_class) bindings from static data.
 
     Returns {"bindings": [...], "targets": [...],
     "skipped_entries": [...], "unbound_sinks": [...],
+    "heuristic_sinks": [...],
     "deferred": [...], "uncovered": [...]}. Bindings are deduped
     by (target_id, param, bug_class) and sorted by score desc.
     A binding is executable unless its class is in
-    NON_EXECUTABLE_CLASSES (file upload needs multipart) — those
-    are reported as deferred, not probed.
+    NON_EXECUTABLE_CLASSES (currently empty — file upload gained
+    multipart support) — those are reported as deferred, not probed.
+    ``shortcode_fixtures`` maps shortcode names to seeded fixture
+    records; shortcode entries with a fixture become GET targets
+    on the seeded post instead of being skipped.
     """
-    mapped = build_target_map(static_data)
+    mapped = build_target_map(static_data, shortcode_fixtures)
     targets = mapped["targets"]
     targets_by_file_line = {}
     for target in targets:
@@ -515,6 +822,7 @@ def build_bindings(static_data, plugin_type="general", history=None):
     return {"bindings": ordered, "targets": targets,
             "skipped_entries": mapped["skipped_entries"],
             "unbound_sinks": mapped["unbound_sinks"],
+            "heuristic_sinks": mapped.get("heuristic_sinks") or [],
             "deferred": deferred, "uncovered": uncovered}
 
 
@@ -630,6 +938,16 @@ def build_probe(binding, tactic):
     expected = binding.get("expected")
     if bug_class == "open-redirect":
         expected = 200
+    # File upload: the payload is a FILENAME, so it cannot travel
+    # urlencoded — it rides as a multipart file part (fields = the
+    # target's fixed params, file = the binding param). The marker
+    # is the canary inside the dummy file content: it fires only
+    # when the handler echoes the uploaded file back.
+    marker = marker_for_tactic(tactic)
+    multipart = None
+    if bug_class == "file-upload":
+        multipart = build_upload_multipart(binding, tactic)
+        marker = UPLOAD_CANARY
     probe = {
         "id": "binder-%s-%s" % (binding.get("id", "?"),
                                 tactic.get("id", "?")),
@@ -642,13 +960,15 @@ def build_probe(binding, tactic):
         "params": params,
         "expected": expected,
         "cvss_vector": None,
-        "vulnerable_marker": marker_for_tactic(tactic),
+        "vulnerable_marker": marker,
         "control": ("binder screen probe — screening hit only, "
                     "control-pair confirmation required before any "
                     "finding"),
         "binder_binding": binding.get("id"),
         "binder_phase": "screen",
     }
+    if multipart is not None:
+        probe["multipart"] = multipart
     return probe
 
 
@@ -674,13 +994,22 @@ def build_control_pair(binding, tactic):
         negative = {"role": "unauthenticated", "expected_status": 403}
     else:
         params = dict(binding.get("fixed_params") or {})
-        params[binding.get("param") or DEFAULT_PARAM] = BENIGN_VALUE
+        param = binding.get("param") or DEFAULT_PARAM
+        # File upload: the "benign value" is a harmless filename —
+        # _run_control rebuilds the multipart body with a benign
+        # text file under this name (see probes._run_control).
+        if binding.get("bug_class") == "file-upload":
+            params[param] = "benign.txt"
+        else:
+            params[param] = BENIGN_VALUE
         negative = {
             "role": binding.get("role", "unauthenticated"),
             "expected_status": 200,
             "params": params,
         }
         marker = marker_for_tactic(tactic)
+        if binding.get("bug_class") == "file-upload":
+            marker = UPLOAD_CANARY
         if marker:
             negative["expected_marker_absent"] = marker
     return positive, negative
@@ -703,7 +1032,17 @@ def family_stream(bug_class, base_template, plugin_type="general",
     after ``limit`` siblings. Generation order inside a family is
     base first, then single-operator variants, then pairs, then
     triples — the same priority the screen phase uses.
+    Template-only classes (no mutation-engine class) yield their
+    static templates instead — a family there is just its template
+    list, so expansion re-screens nothing new (the screen run
+    already covered them; the done-ids check skips the repeats).
     """
+    if bug_class in TEMPLATE_ONLY_CLASSES:
+        for tactic in template_only_tactics(bug_class, limit=limit):
+            if tactic.get("base_template") != base_template:
+                continue
+            yield tactic
+        return
     yielded = 0
     for tactic in generate_tactics(bug_class, plugin_type=plugin_type,
                                    history=history):
@@ -720,7 +1059,8 @@ def family_stream(bug_class, base_template, plugin_type="general",
 # ---------------------------------------------------------------------------
 
 def estimate_binder_counts(static_data, plugin_type="general",
-                           budget=None, sample_per_binding=None):
+                           budget=None, sample_per_binding=None,
+                           shortcode_fixtures=None):
     """Dry-run binder counts, computed PURELY from static data —
     no execution, no network.
 
@@ -733,7 +1073,8 @@ def estimate_binder_counts(static_data, plugin_type="general",
         budget = DEFAULT_TACTICS_BUDGET
     if sample_per_binding is None:
         sample_per_binding = SAMPLE_PER_BINDING
-    built = build_bindings(static_data, plugin_type)
+    built = build_bindings(static_data, plugin_type,
+                           shortcode_fixtures=shortcode_fixtures)
     executable = [b for b in built["bindings"] if b["executable"]]
     screen_probes = min(len(executable) * sample_per_binding, budget)
     return {
@@ -743,6 +1084,7 @@ def estimate_binder_counts(static_data, plugin_type="general",
         "deferred_bindings": len(built["deferred"]),
         "screen_probes": screen_probes,
         "unbound_sinks": len(built["unbound_sinks"]),
+        "heuristic_sinks": len(built.get("heuristic_sinks") or []),
         "skipped_entries": len(built["skipped_entries"]),
         "uncovered_sinks": len(built["uncovered"]),
     }
@@ -848,15 +1190,25 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
                sample_per_binding=SAMPLE_PER_BINDING,
                expand_per_hit=EXPAND_PER_HIT,
                progress=None, session_store=None, credentials=None,
-               checkpoint_every=100, timeout=10, workers=10):
+               checkpoint_every=100, timeout=10, workers=10,
+               shortcode_fixtures=None, oob=None, enable_oob=True):
     """Run the binder: screen -> confirm -> expand.
 
     ``budget`` is the tactics budget remaining after the library
     probes (None = DEFAULT_TACTICS_BUDGET). ``max_time`` is seconds
-    (or a "30m" string) left for the whole binder run. Returns a
-    summary dict (also written to binder.json in audit_dir):
+    (or a "30m" string) left for the whole binder run.
+    ``shortcode_fixtures`` maps shortcode names to seeded fixture
+    records (factory.ensure_shortcode_fixtures); shortcode entries
+    with a fixture become GET targets on the seeded post.
+    ``oob`` is an optional OOBListener-like object (callback_url +
+    check_hits) to use for blind-SSRF probes; when None and
+    ``enable_oob`` is True, a lab-local OOBListener is started
+    only when at least one SSRF binding exists, and stopped before
+    this function returns. Pass enable_oob=False to skip the
+    listener entirely. Returns a summary dict (also written to
+    binder.json in audit_dir):
     {status, bindings, targets, screen, confirmed, expanded,
-    budget_used, budget, results}. ``results`` holds the FULL probe
+    budget_used, budget, oob, results}. ``results`` holds the FULL probe
     results only for interesting + confirmed probes (the short
     list) — the full screen dump is deliberately not stored, to
     bound disk; per-binding counts are in the summary.
@@ -870,7 +1222,8 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
         max_time = parse_max_time(max_time)
     cookies = dict(cookies or {})
     context = context or {}
-    built = build_bindings(static_data, plugin_type, history)
+    built = build_bindings(static_data, plugin_type, history,
+                           shortcode_fixtures=shortcode_fixtures)
     bindings = [b for b in built["bindings"] if b["executable"]]
     bindings_by_id = {b["id"]: b for b in built["bindings"]}
     summary = {
@@ -884,11 +1237,14 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
         "executable_bindings": len(bindings),
         "deferred_bindings": len(built["deferred"]),
         "unbound_sinks": len(built["unbound_sinks"]),
+        "heuristic_sinks": len(built.get("heuristic_sinks") or []),
         "skipped_entries": len(built["skipped_entries"]),
         "uncovered_sinks": len(built["uncovered"]),
         "screen": {"total": 0, "completed": 0, "interesting": 0},
         "confirmed": [],
         "expanded": {"total": 0, "completed": 0, "interesting": 0},
+        "oob": {"enabled": False, "listener_url": None,
+                "canaries": {}},
         "results": [],
         "reason": "",
     }
@@ -919,6 +1275,45 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
     if remaining is not None and remaining <= 0:
         return _finish("skipped", "time-box already exceeded")
 
+    # ---- OOB listener (blind SSRF) ---------------------------------
+    # Started ONLY when at least one SSRF binding exists. One canary
+    # per SSRF binding: the screen stream rewrites that binding's
+    # SSRF payloads to the listener callback URL, and after the run
+    # the listener is checked for hits (see the end of this
+    # function). A listener that fails to start never kills the run
+    # — SSRF probes then run with their plain localhost payloads.
+    listener = oob
+    listener_started_here = False
+    oob_canaries = {}  # binding id -> (canary, callback_url)
+    ssrf_bindings = [b for b in bindings if b["bug_class"] == "ssrf"]
+    if ssrf_bindings and enable_oob:
+        try:
+            if listener is None and OOBListener is not None:
+                listener = OOBListener()
+                listener.start()
+                listener_started_here = True
+            if listener is not None:
+                summary["oob"]["enabled"] = True
+                summary["oob"]["listener_url"] = getattr(
+                    listener, "url", None)
+                for binding in ssrf_bindings:
+                    canary, callback_url = register_oob_canary(
+                        listener, slug, binding["id"])
+                    oob_canaries[binding["id"]] = (canary, callback_url)
+                    summary["oob"]["canaries"][canary] = {
+                        "binding": binding["id"],
+                        "target": binding["target_id"],
+                        "fired": False,
+                        "hit_count": 0,
+                    }
+        except Exception as exc:  # listener unavailable — run on
+            listener = None
+            oob_canaries = {}
+            summary["oob"] = {"enabled": False, "listener_url": None,
+                              "canaries": {},
+                              "error": "OOB listener failed to start: "
+                                       "%s" % exc}
+
     # ---- Phase 1: screen -------------------------------------------
     # Registry probe_id -> (binding, tactic), filled as the lazy
     # stream yields probes; used to resolve triage hits back to
@@ -929,13 +1324,30 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
 
     def _screen_stream():
         for binding in bindings:
-            try:
-                stream = generate_stream(
-                    [binding["bug_class"]], budget=sample_per_binding,
-                    plugin_type=plugin_type, history=history)
-            except ValueError:
-                continue
+            bug_class = binding["bug_class"]
+            if bug_class in TEMPLATE_ONLY_CLASSES:
+                # Static templates, not the mutation engine (the
+                # engine has no class for these sinks).
+                stream = template_only_tactics(
+                    bug_class, limit=sample_per_binding)
+            else:
+                try:
+                    stream = generate_stream(
+                        [bug_class], budget=sample_per_binding,
+                        plugin_type=plugin_type, history=history)
+                except ValueError:
+                    continue
             for tactic in stream:
+                # Blind SSRF: point this binding's payloads at the
+                # OOB listener callback carrying the binding's
+                # canary, so a hit on the listener proves the lab
+                # server made the outbound request.
+                if bug_class == "ssrf" and \
+                        binding["id"] in oob_canaries:
+                    _canary, callback_url = oob_canaries[binding["id"]]
+                    tactic = dict(tactic)
+                    tactic["payload"] = rewrite_ssrf_payload_for_oob(
+                        tactic.get("payload", ""), callback_url)
                 probe = build_probe(binding, tactic)
                 if probe["id"] in done_ids:
                     continue
@@ -1178,6 +1590,41 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
         # One expansion round only in v1 (MAX_EXPAND_ROUNDS); the
         # confirmed list does not grow a second round's groups.
         break
+
+    # ---- OOB results -------------------------------------------------
+    # After all phases: ask the listener which canaries fired. A
+    # fired canary is blind-SSRF proof — the lab server called back
+    # — so the matching screen/confirm results get the note, and
+    # the summary records it per canary. The listener is stopped
+    # here (it was only ever a lab-local decoy).
+    if listener is not None and oob_canaries:
+        for binding_id, (canary, _url) in oob_canaries.items():
+            try:
+                hits = listener.check_hits(canary)
+            except Exception:
+                hits = []
+            entry = summary["oob"]["canaries"].get(canary)
+            if entry is None:
+                continue
+            entry["fired"] = bool(hits)
+            entry["hit_count"] = len(hits)
+            if hits:
+                entry["hits"] = hits
+                for result in report_results:
+                    if result.get("binder_binding") == binding_id:
+                        note = ("OOB listener: canary %s fired "
+                                "(%d hit%s) — the lab server made an "
+                                "outbound request to the callback URL"
+                                % (canary, len(hits),
+                                   "s" if len(hits) != 1 else ""))
+                        result["oob_canary"] = canary
+                        result["note"] = ((result.get("note") or "")
+                                          + "; " + note)
+    if listener_started_here and listener is not None:
+        try:
+            listener.stop()
+        except Exception:
+            pass
 
     summary["results"] = report_results
     if screen.get("timebox_exceeded"):

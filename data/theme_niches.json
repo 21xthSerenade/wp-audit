@@ -1,0 +1,676 @@
+{
+  "_notes": "Theme niches: keyword-driven labels under a broad theme archetype. Evidence is real: WordPress.org theme-directory tags and theme search counts, and/or NVD CVE-corpus theme products.",
+  "niches": {
+    "agency": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'agency': 958 results"
+      },
+      "keywords": [
+        "agency",
+        "digital agency"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "app-landing": {
+      "archetype": "theme-landing",
+      "evidence": {
+        "note": "wp.org theme search 'app' returns app landing themes"
+      },
+      "keywords": [
+        "app landing",
+        "app website"
+      ],
+      "notes": "Niche of the theme-landing archetype."
+    },
+    "automotive": {
+      "archetype": "theme-directory",
+      "evidence": {
+        "note": "wp.org theme search 'automotive': 76 results"
+      },
+      "keywords": [
+        "automotive",
+        "car dealer",
+        "vehicle listings"
+      ],
+      "notes": "Niche of the theme-directory archetype."
+    },
+    "bakery": {
+      "archetype": "theme-food",
+      "evidence": {
+        "note": "wp.org theme search 'bakery' returns bakery themes"
+      },
+      "keywords": [
+        "bakery",
+        "bakery shop"
+      ],
+      "notes": "Niche of the theme-food archetype."
+    },
+    "buddypress": {
+      "archetype": "theme-community",
+      "evidence": {
+        "note": "wp.org theme tag 'buddypress': 151 themes"
+      },
+      "keywords": [
+        "buddypress"
+      ],
+      "notes": "Niche of the theme-community archetype."
+    },
+    "cafe": {
+      "archetype": "theme-food",
+      "evidence": {
+        "note": "wp.org theme search 'cafe' returns cafe themes"
+      },
+      "keywords": [
+        "cafe",
+        "coffee",
+        "coffee shop"
+      ],
+      "notes": "Niche of the theme-food archetype."
+    },
+    "charity": {
+      "archetype": "theme-nonprofit",
+      "evidence": {
+        "note": "wp.org theme search 'charity': 188 results"
+      },
+      "keywords": [
+        "charity",
+        "nonprofit",
+        "non-profit"
+      ],
+      "notes": "Niche of the theme-nonprofit archetype."
+    },
+    "church": {
+      "archetype": "theme-nonprofit",
+      "evidence": {
+        "note": "wp.org theme search 'church': 86 results"
+      },
+      "keywords": [
+        "church",
+        "sermon",
+        "ministry"
+      ],
+      "notes": "Niche of the theme-nonprofit archetype."
+    },
+    "classifieds": {
+      "archetype": "theme-directory",
+      "evidence": {
+        "note": "wp.org theme search 'classifieds' returns classifieds themes"
+      },
+      "keywords": [
+        "classifieds",
+        "classified",
+        "buy and sell"
+      ],
+      "notes": "Niche of the theme-directory archetype."
+    },
+    "coming-soon": {
+      "archetype": "theme-landing",
+      "evidence": {
+        "note": "wp.org theme tag 'coming soon' (maintenance subjects)"
+      },
+      "keywords": [
+        "coming soon",
+        "under construction"
+      ],
+      "notes": "Niche of the theme-landing archetype."
+    },
+    "concert": {
+      "archetype": "theme-events",
+      "evidence": {
+        "note": "wp.org theme search 'concert' returns concert themes"
+      },
+      "keywords": [
+        "concert",
+        "festival"
+      ],
+      "notes": "Niche of the theme-events archetype."
+    },
+    "conference": {
+      "archetype": "theme-events",
+      "evidence": {
+        "note": "wp.org theme search 'conference': 55 results"
+      },
+      "keywords": [
+        "conference",
+        "summit"
+      ],
+      "notes": "Niche of the theme-events archetype."
+    },
+    "construction": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'construction': 543 results"
+      },
+      "keywords": [
+        "construction",
+        "contractor"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "consulting": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'consulting' returns consulting themes"
+      },
+      "keywords": [
+        "consulting",
+        "consultant"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "corporate": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "NVD theme product rhodos-creative_corporate_wordpress_theme"
+      },
+      "keywords": [
+        "corporate",
+        "company"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "creative-portfolio": {
+      "archetype": "theme-portfolio",
+      "evidence": {
+        "note": "NVD theme product rhodos-creative_corporate_wordpress_theme"
+      },
+      "keywords": [
+        "creative portfolio",
+        "designer portfolio"
+      ],
+      "notes": "Niche of the theme-portfolio archetype."
+    },
+    "dating": {
+      "archetype": "theme-community",
+      "evidence": {
+        "note": "wp.org theme search 'dating': 41 results"
+      },
+      "keywords": [
+        "dating",
+        "singles"
+      ],
+      "notes": "Niche of the theme-community archetype."
+    },
+    "digital-store": {
+      "archetype": "theme-ecommerce",
+      "evidence": {
+        "note": "wp.org theme tag 'e-commerce': 4643 themes"
+      },
+      "keywords": [
+        "digital store",
+        "digital products"
+      ],
+      "notes": "Niche of the theme-ecommerce archetype."
+    },
+    "fashion": {
+      "archetype": "theme-news",
+      "evidence": {
+        "note": "wp.org theme search 'fashion': 1104 results"
+      },
+      "keywords": [
+        "fashion",
+        "fashion blog",
+        "fashion magazine"
+      ],
+      "notes": "Niche of the theme-news archetype."
+    },
+    "fashion-store": {
+      "archetype": "theme-ecommerce",
+      "evidence": {
+        "note": "wp.org theme 'Pin Fashion': fashion stores and clothing brands"
+      },
+      "keywords": [
+        "fashion store",
+        "clothing",
+        "fashion shop"
+      ],
+      "notes": "Niche of the theme-ecommerce archetype."
+    },
+    "finance": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'finance' returns finance themes"
+      },
+      "keywords": [
+        "finance",
+        "financial",
+        "accounting"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "forum": {
+      "archetype": "theme-community",
+      "evidence": {
+        "note": "wp.org theme search 'forum': 241 results"
+      },
+      "keywords": [
+        "forum",
+        "discussion board"
+      ],
+      "notes": "Niche of the theme-community archetype."
+    },
+    "foundation": {
+      "archetype": "theme-nonprofit",
+      "evidence": {
+        "note": "wp.org theme search 'foundation' returns foundation themes"
+      },
+      "keywords": [
+        "foundation",
+        "ngo"
+      ],
+      "notes": "Niche of the theme-nonprofit archetype."
+    },
+    "gaming": {
+      "archetype": "theme-entertainment",
+      "evidence": {
+        "note": "wp.org theme tag 'entertainment': 1811 themes"
+      },
+      "keywords": [
+        "gaming",
+        "esports"
+      ],
+      "notes": "Niche of the theme-entertainment archetype."
+    },
+    "gym": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'gym': 307 results"
+      },
+      "keywords": [
+        "gym",
+        "fitness",
+        "trainer"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "holiday": {
+      "archetype": "theme-blog",
+      "evidence": {
+        "note": "wp.org theme tag 'holiday': 184 themes"
+      },
+      "keywords": [
+        "holiday",
+        "seasonal",
+        "christmas"
+      ],
+      "notes": "Niche of the theme-blog archetype."
+    },
+    "hotel": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'hotel': 282 results"
+      },
+      "keywords": [
+        "hotel",
+        "hostel",
+        "motel"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "jobs": {
+      "archetype": "theme-directory",
+      "evidence": {
+        "note": "wp.org theme 'Job Forum': job boards and employment websites"
+      },
+      "keywords": [
+        "job board",
+        "jobs",
+        "employment"
+      ],
+      "notes": "Niche of the theme-directory archetype."
+    },
+    "language-school": {
+      "archetype": "theme-education",
+      "evidence": {
+        "note": "wp.org theme search 'language' returns language-school themes"
+      },
+      "keywords": [
+        "language school",
+        "language learning"
+      ],
+      "notes": "Niche of the theme-education archetype."
+    },
+    "lawyer": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'lawyer': 118 results"
+      },
+      "keywords": [
+        "lawyer",
+        "attorney",
+        "law firm"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "magazine": {
+      "archetype": "theme-news",
+      "evidence": {
+        "note": "wp.org theme search 'magazine': 1274 results"
+      },
+      "keywords": [
+        "magazine",
+        "editorial"
+      ],
+      "notes": "Niche of the theme-news archetype."
+    },
+    "medical": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'medical': 531 results"
+      },
+      "keywords": [
+        "medical",
+        "clinic",
+        "dentist",
+        "healthcare"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "membership": {
+      "archetype": "theme-community",
+      "evidence": {
+        "note": "Astra theme description: membership sites"
+      },
+      "keywords": [
+        "membership",
+        "members area"
+      ],
+      "notes": "Niche of the theme-community archetype."
+    },
+    "music": {
+      "archetype": "theme-entertainment",
+      "evidence": {
+        "note": "wp.org theme search 'music': 230 results"
+      },
+      "keywords": [
+        "music",
+        "band",
+        "musician"
+      ],
+      "notes": "Niche of the theme-entertainment archetype."
+    },
+    "newspaper": {
+      "archetype": "theme-news",
+      "evidence": {
+        "note": "wp.org theme tag 'news': 3135 themes"
+      },
+      "keywords": [
+        "newspaper",
+        "news portal"
+      ],
+      "notes": "Niche of the theme-news archetype."
+    },
+    "online-courses": {
+      "archetype": "theme-education",
+      "evidence": {
+        "note": "Kadence theme description: course websites"
+      },
+      "keywords": [
+        "online courses",
+        "course website",
+        "lms"
+      ],
+      "notes": "Niche of the theme-education archetype."
+    },
+    "personal-blog": {
+      "archetype": "theme-blog",
+      "evidence": {
+        "note": "wp.org theme tag 'blog': 10943 themes"
+      },
+      "keywords": [
+        "personal blog",
+        "blogging"
+      ],
+      "notes": "Niche of the theme-blog archetype."
+    },
+    "photoblogging": {
+      "archetype": "theme-photography",
+      "evidence": {
+        "note": "wp.org theme tag 'photoblogging': 97 themes"
+      },
+      "keywords": [
+        "photoblogging",
+        "photo blog"
+      ],
+      "notes": "Niche of the theme-photography archetype."
+    },
+    "photography-portfolio": {
+      "archetype": "theme-portfolio",
+      "evidence": {
+        "note": "wp.org theme tag 'photography': 1970 themes"
+      },
+      "keywords": [
+        "photography portfolio",
+        "photo portfolio"
+      ],
+      "notes": "Niche of the theme-portfolio archetype."
+    },
+    "podcast": {
+      "archetype": "theme-entertainment",
+      "evidence": {
+        "note": "wp.org theme search 'podcast': 58 results"
+      },
+      "keywords": [
+        "podcast",
+        "podcasting"
+      ],
+      "notes": "Niche of the theme-entertainment archetype."
+    },
+    "political": {
+      "archetype": "theme-news",
+      "evidence": {
+        "note": "wp.org theme search 'politics' returns political themes"
+      },
+      "keywords": [
+        "political",
+        "politics"
+      ],
+      "notes": "Niche of the theme-news archetype."
+    },
+    "radio": {
+      "archetype": "theme-entertainment",
+      "evidence": {
+        "note": "Podcast theme description: radio hosts"
+      },
+      "keywords": [
+        "radio",
+        "radio station"
+      ],
+      "notes": "Niche of the theme-entertainment archetype."
+    },
+    "real-estate": {
+      "archetype": "theme-directory",
+      "evidence": {
+        "note": "wp.org theme search 'real estate': 215 results"
+      },
+      "keywords": [
+        "real estate",
+        "property",
+        "realtor"
+      ],
+      "notes": "Niche of the theme-directory archetype."
+    },
+    "recipe": {
+      "archetype": "theme-food",
+      "evidence": {
+        "note": "wp.org theme search 'recipe': 179 results"
+      },
+      "keywords": [
+        "recipe",
+        "recipes",
+        "cooking"
+      ],
+      "notes": "Niche of the theme-food archetype."
+    },
+    "restaurant": {
+      "archetype": "theme-food",
+      "evidence": {
+        "note": "wp.org theme search 'restaurant': 566 results"
+      },
+      "keywords": [
+        "restaurant",
+        "restaurant menu"
+      ],
+      "notes": "Niche of the theme-food archetype."
+    },
+    "resume": {
+      "archetype": "theme-personal",
+      "evidence": {
+        "note": "wp.org theme search 'resume': 78 results"
+      },
+      "keywords": [
+        "resume",
+        "cv"
+      ],
+      "notes": "Niche of the theme-personal archetype."
+    },
+    "school": {
+      "archetype": "theme-education",
+      "evidence": {
+        "note": "wp.org theme search 'school': 386 results"
+      },
+      "keywords": [
+        "school",
+        "kindergarten"
+      ],
+      "notes": "Niche of the theme-education archetype."
+    },
+    "spa": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'spa' returns spa/salon themes"
+      },
+      "keywords": [
+        "spa",
+        "salon",
+        "beauty salon"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "sports": {
+      "archetype": "theme-news",
+      "evidence": {
+        "note": "wp.org theme search 'sports': 373 results"
+      },
+      "keywords": [
+        "sports",
+        "sports club",
+        "football"
+      ],
+      "notes": "Niche of the theme-news archetype."
+    },
+    "startup": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "NVD theme product yolox-startup_magazine_&_blog_wordpress_theme"
+      },
+      "keywords": [
+        "startup",
+        "saas"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "tech-blog": {
+      "archetype": "theme-blog",
+      "evidence": {
+        "note": "wp.org theme search 'technology' returns tech themes"
+      },
+      "keywords": [
+        "tech blog",
+        "technology blog"
+      ],
+      "notes": "Niche of the theme-blog archetype."
+    },
+    "travel-agency": {
+      "archetype": "theme-business",
+      "evidence": {
+        "note": "wp.org theme search 'travel': 1304 results"
+      },
+      "keywords": [
+        "travel agency",
+        "travel booking",
+        "tour operator"
+      ],
+      "notes": "Niche of the theme-business archetype."
+    },
+    "travel-blog": {
+      "archetype": "theme-blog",
+      "evidence": {
+        "note": "wp.org theme search 'travel': 1304 results"
+      },
+      "keywords": [
+        "travel blog",
+        "travel"
+      ],
+      "notes": "Niche of the theme-blog archetype."
+    },
+    "travel-photography": {
+      "archetype": "theme-photography",
+      "evidence": {
+        "note": "wp.org theme search 'travel': 1304 results"
+      },
+      "keywords": [
+        "travel photography",
+        "travel photos"
+      ],
+      "notes": "Niche of the theme-photography archetype."
+    },
+    "university": {
+      "archetype": "theme-education",
+      "evidence": {
+        "note": "wp.org theme search 'university' returns university themes"
+      },
+      "keywords": [
+        "university",
+        "college"
+      ],
+      "notes": "Niche of the theme-education archetype."
+    },
+    "video": {
+      "archetype": "theme-entertainment",
+      "evidence": {
+        "note": "wp.org theme search 'video': 479 results"
+      },
+      "keywords": [
+        "video",
+        "video wall",
+        "youtuber"
+      ],
+      "notes": "Niche of the theme-entertainment archetype."
+    },
+    "wedding": {
+      "archetype": "theme-landing",
+      "evidence": {
+        "note": "wp.org theme search 'wedding': 429 results"
+      },
+      "keywords": [
+        "wedding",
+        "bride"
+      ],
+      "notes": "Niche of the theme-landing archetype."
+    },
+    "wedding-photography": {
+      "archetype": "theme-photography",
+      "evidence": {
+        "note": "wp.org theme search 'wedding': 429 results"
+      },
+      "keywords": [
+        "wedding photography",
+        "wedding photographer"
+      ],
+      "notes": "Niche of the theme-photography archetype."
+    },
+    "wedding-portfolio": {
+      "archetype": "theme-portfolio",
+      "evidence": {
+        "note": "wp.org theme search 'wedding': 429 results"
+      },
+      "keywords": [
+        "wedding portfolio",
+        "wedding photographer"
+      ],
+      "notes": "Niche of the theme-portfolio archetype."
+    }
+  }
+}
