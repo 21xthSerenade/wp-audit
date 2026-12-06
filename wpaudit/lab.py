@@ -12,6 +12,7 @@ Pattern used following previous manual audits:
 - fixtures use unique WP-AUDIT-CANARY-* markers so they are easy to trace
 """
 
+import html
 import http.cookiejar
 import json
 import os
@@ -433,13 +434,20 @@ def _multipart_body(fields, file_field, filename, file_bytes):
 def _clean_text_excerpt(body, limit=300):
     """Readable excerpt of a WordPress admin answer for failure logs.
 
-    Strips HTML tags, collapses whitespace and truncates, so the real
-    reason ("Destination folder already exists.", "Are you sure
-    you want to do this?", a PHP warning, ...) shows up in the log
-    instead of a bare HTTP status.
+    Drops <style> and <script> blocks FIRST, then strips tags,
+    decodes entities and truncates, so the real reason shows up in
+    the log instead of a bare HTTP status. The <style> drop matters:
+    a WordPress error page starts with a big CSS block, so the old
+    version returned only CSS -- the 2026-12-07 AMP upload failed
+    with HTTP 500 and the log showed nothing but
+    "html { background: #f1f1f1; } ..." while the real error sat
+    further down the page.
     """
-    text = re.sub(r"<[^>]+>", " ", str(body or ""))
-    text = re.sub(r"&(nbsp|amp|lt|gt|quot);", " ", text)
+    text = str(body or "")
+    text = re.sub(r"<(style|script)[^>]*>.*?</\1>", " ", text,
+                  flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
     text = " ".join(text.split())
     if len(text) > limit:
         text = text[:limit].rstrip() + " ..."

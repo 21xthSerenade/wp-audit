@@ -210,6 +210,31 @@ class _StubWPUploadErrorHandler(_StubWPHandler):
             self.end_headers()
 
 
+WP_ERROR_PAGE = """<html><head><title>WordPress &rsaquo; Error</title>
+<style>html { background: #f1f1f1; } body { background: #fff; border: 1px solid #ccd0d4; color: #444; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif; margin: 2em auto; padding: 1em 2em; max-width: 700px; }</style>
+<script>var x = 1;</script></head>
+<body><div id="error-page"><p>There has been a critical error on this website.</p><p>Learn more about troubleshooting WordPress.</p></div></body></html>"""
+
+
+class _StubWPUpload500Handler(_StubWPHandler):
+    """Upload POST answers 500 with the WordPress critical-error page
+    (2026-12-07 phone lab: AMP upload). The page starts with a big
+    CSS block -- the excerpt must skip it and show the real error."""
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        length = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(length)
+        if (parsed.path == "/wp-admin/update.php"
+                and query.get("action") == ["upload-plugin"]
+                and query.get("_wpnonce") == [UPLOAD_NONCE]):
+            self._send_html(500, WP_ERROR_PAGE)
+        else:
+            self.send_response(403)
+            self.end_headers()
+
+
 class LabInstallTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -300,6 +325,40 @@ class LabInstallTest(unittest.TestCase):
                 zip_path = self._make_zip(tmp)
                 self.assertTrue(
                     lab_mod.install_plugin(lab_url, jar, zip_path))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_excerpt_skips_style_and_script_blocks(self):
+        """A WordPress error page starts with a big CSS block: the
+        excerpt must show the error message, not the CSS, and decode
+        entities (&rsaquo; -> ›)."""
+        excerpt = lab_mod._clean_text_excerpt(WP_ERROR_PAGE)
+        self.assertIn("There has been a critical error", excerpt)
+        self.assertIn("WordPress \u203a Error", excerpt)
+        self.assertNotIn("background:", excerpt)
+        self.assertNotIn("var x = 1", excerpt)
+        self.assertEqual(lab_mod._clean_text_excerpt(""), "(empty response)")
+
+    def test_upload_500_prints_the_real_error(self):
+        """The AMP case: upload POST answers 500 with the WP
+        critical-error page. The log must show the error message,
+        not the page's CSS."""
+        server, lab_url = self._run_with_handler(
+            _StubWPUpload500Handler)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                jar = os.path.join(tmp, "cookies-admin.txt")
+                zip_path = self._make_zip(tmp)
+                captured = io.StringIO()
+                with contextlib.redirect_stdout(captured):
+                    result = lab_mod.install_plugin(
+                        lab_url, jar, zip_path)
+                self.assertFalse(result)
+                out = captured.getvalue()
+                self.assertIn("upload response:", out)
+                self.assertIn("There has been a critical error", out)
+                self.assertNotIn("background:", out)
         finally:
             server.shutdown()
             server.server_close()
