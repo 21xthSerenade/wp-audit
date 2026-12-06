@@ -1,17 +1,17 @@
-# Contributing ke wp-audit
+# Contributing to wp-audit
 
-Repo ini PUBLIC. Kontribusi paling berharga adalah **pengetahuan audit
-baru sebagai file data** — tidak perlu bisa menulis kode Python untuk
-menambah vektor, probe, atau profil plugin.
+This repo is PUBLIC. The most valuable contribution is **new audit
+knowledge as data files** — you don't need to know how to write Python code
+to add a vector, probe, or plugin profile.
 
-## Cara menambah pengetahuan tanpa kode
+## How to add knowledge without code
 
-Semua pengetahuan audit tinggal di `data/` sebagai JSON. Ikuti format
-yang sudah ada (lihat file-nya, tiap objek punya field yang sama).
+All audit knowledge lives in `data/` as JSON. Follow the existing
+format (look at the files; each object has the same fields).
 
-### 1. Vektor serangan baru — `data/attack_matrix.json`
+### 1. New attack vector — `data/attack_matrix.json`
 
-Satu vektor = satu objek JSON:
+One vector = one JSON object:
 
 ```json
 {
@@ -29,21 +29,21 @@ Satu vektor = satu objek JSON:
 }
 ```
 
-Aturan:
-- `id` unik, huruf kecil + strip (kebab-case).
-- `roles_in_scope` hanya dari: `unauthenticated`, `subscriber`,
-  `customer`. Bila vektor butuh Contributor+, set `mvdp_only: true`
-  dan jelaskan di `notes` — tool akan melabelinya OUT-OF-SCOPE, bukan
-  menjadikannya finding submittable.
-- `never_submit: true` bila kelas ini selalu ditolak Patchstack
-  (mis. open redirect murni).
-- Vektor yang baru didesain tapi belum diimplementasikan: tambah
-  `"status": "planned"` — jangan pura-pura sudah jadi.
-- Field `"_notes"` bebas dipakai untuk komentar.
+Rules:
+- `id` unique, lowercase + hyphens (kebab-case).
+- `roles_in_scope` only from: `unauthenticated`, `subscriber`,
+  `customer`. If a vector needs Contributor+, set `mvdp_only: true`
+  and explain in `notes` — the tool will label it OUT-OF-SCOPE, not
+  turn it into a submittable finding.
+- `never_submit: true` if this class is always rejected by Patchstack
+  (e.g. pure open redirect).
+- Vectors newly designed but not yet implemented: add
+  `"status": "planned"` — don't pretend they're done.
+- The `"_notes"` field is free to use for comments.
 
-### 2. Probe dinamis baru — `data/probe_library.json`
+### 2. New dynamic probe — `data/probe_library.json`
 
-Satu probe = satu curl. Jangan menulis script multi-payload.
+One probe = one curl. Don't write multi-payload scripts.
 
 ```json
 {
@@ -72,18 +72,18 @@ Satu probe = satu curl. Jangan menulis script multi-payload.
 }
 ```
 
-Fitur lanjutan (opsional, engine sudah mendukung):
-- `depends_on`: ["probe-id-lain"] — chaining DSL: probe ini jalan
-  setelah probe yang dirujuk, dan bisa memakai variabel yang
-  diekstrak probe sebelumnya (`extract` + `{variabel}` di
+Advanced features (optional, the engine already supports them):
+- `depends_on`: ["probe-id-lain"] — chaining DSL: this probe runs
+  after the referenced probe, and can use variables extracted by
+  the previous probe (`extract` + `{variabel}` in
   `url_template` / `data`).
-- `extract`: "nama_variabel" — ambil nilai dari respons (mis. nonce)
-  untuk langkah berikutnya.
-- `positive_control` + `negative_control`: dua kontrol terstruktur —
-  finding TIDAK jadi CONFIRMED bila salah satu kontrol gagal.
-- `data`: body POST (mendukung placeholder `{variabel}` dari chaining).
+- `extract`: "nama_variabel" — take a value from the response (e.g. a nonce)
+  for the next step.
+- `positive_control` + `negative_control`: two structured controls —
+  a finding does NOT become CONFIRMED if either control fails.
+- `data`: POST body (supports `{variabel}` placeholders from chaining).
 
-### 3. Profil tipe plugin baru — `data/plugin_profiles.json`
+### 3. New plugin-type profile — `data/plugin_profiles.json`
 
 ```json
 {
@@ -94,36 +94,36 @@ Fitur lanjutan (opsional, engine sudah mendukung):
 }
 ```
 
-### 4. Pola statis baru — `data/patterns.json`
+### 4. New static pattern — `data/patterns.json`
 
-Satu pola = `id`, `kind` (`sink` / `entry-point` / `guard`),
-`regex` (Python re, hati-hati dengan catastrophic backtracking),
-dan catatan guard yang dicari.
+One pattern = `id`, `kind` (`sink` / `entry-point` / `guard`),
+`regex` (Python re, beware of catastrophic backtracking),
+and a note on the guard being looked for.
 
-### 5. Rule semgrep baru — `data/semgrep-wp.yml`
+### 5. New semgrep rule — `data/semgrep-wp.yml`
 
-Ikuti format rule yang sudah ada (id `wp-<nama>`, `patterns`,
-`message`, `severity`, `metadata` dengan `category` + `cwe`).
-Uji dengan: `semgrep --config data/semgrep-wp.yml --json <dir-plugin>`.
+Follow the existing rule format (id `wp-<nama>`, `patterns`,
+`message`, `severity`, `metadata` with `category` + `cwe`).
+Test with: `semgrep --config data/semgrep-wp.yml --json <dir-plugin>`.
 
-## Cara menambah kode
+## How to add code
 
-- Python **3.8+ stdlib saja** — tanpa dependensi eksternal.
-- Komentar Bahasa Indonesia di bagian yang menjelaskan taktik
-  (supaya pembaca belajar dari kode); log verbose memakai simple
+- Python **3.8+ stdlib only** — no external dependencies.
+- Bahasa Indonesia comments in sections that explain tactics
+  (so readers learn from the code); the verbose log uses simple
   English.
-- Satu modul = satu tanggung jawab (lihat `ARCHITECTURE.md` untuk
-  kontrak antar modul: file JSON antar tahap, skema finding).
-- Jangan ubah perilaku modul lain; tambah fungsi baru, jangan
-  menulis ulang fungsi yang sudah ada tanpa alasan.
-- Stage 3 (tool eksternal) hanya boleh menghasilkan **leads**, tidak
-  pernah findings — aturan ini tidak boleh dilonggarkan.
-- Dynamic probe hanya boleh jalan ke **localhost** — safety lock di
-  `probes.py` / `lab.py` / `stage3.py` tidak boleh dilewati diam-diam.
-- Jangan commit secret apa pun (token, password asli, kunci).
-  Password dummy lab hanya di `config.py` dan jelas ditandai LAB-ONLY.
+- One module = one responsibility (see `ARCHITECTURE.md` for
+  the inter-module contract: inter-stage JSON files, finding schema).
+- Don't change other modules' behavior; add new functions, don't
+  rewrite existing functions without a reason.
+- Stage 3 (external tools) may only produce **leads**, never
+  findings — this rule must not be relaxed.
+- Dynamic probes may only run against **localhost** — the safety lock in
+  `probes.py` / `lab.py` / `stage3.py` must not be quietly bypassed.
+- Don't commit any secrets (tokens, real passwords, keys).
+  Lab dummy passwords only in `config.py` and clearly marked LAB-ONLY.
 
-## Cara menguji perubahan
+## How to test changes
 
 ```sh
 # Semua modul harus compile
@@ -142,12 +142,12 @@ python3 -m py_compile wpaudit/*.py
 ./wp-audit queue run hello-dolly,akismet --static-only --force
 ```
 
-Bila mengubah CLI, perbarui `--help` dan README. Bila mengubah skema
-finding / JSON antar tahap, perbarui `ARCHITECTURE.md`.
+If you change the CLI, update `--help` and the README. If you change
+the finding schema / inter-stage JSON, update `ARCHITECTURE.md`.
 
-## Melaporkan bug / minta fitur
+## Reporting bugs / requesting features
 
-Buka issue di GitHub dengan: perintah yang dijalankan, output
-lengkap (termasuk `progress.log` bila ada), versi tool
-(`wp-audit --version`), dan lingkungan (proot Ubuntu / Termux / VM).
-Jangan sertakan token, password, atau data lab pribadi.
+Open a GitHub issue with: the command you ran, the full output
+(including `progress.log` if any), the tool version
+(`wp-audit --version`), and the environment (proot Ubuntu / Termux / VM).
+Don't include tokens, passwords, or personal lab data.

@@ -1,18 +1,18 @@
-# wp-audit — Arsitektur (kontrak antar modul)
+# wp-audit — Architecture (inter-module contract)
 
-Tool audit WordPress plugin/tema yang deterministik, tanpa AI.
-Bahasa: **Python 3.8+ stdlib saja** (tanpa dependensi eksternal — jalan di
-proot Ubuntu Python 3.14 maupun VM Python 3.12). Komentar kode simple
-English (log verbose) + Bahasa Indonesia di bagian yang menjelaskan
-taktik, supaya Arief bisa belajar dari kode. `lab/lab-up.sh` dan
-`scripts/install-tools.sh` ditulis Bash.
+A deterministic WordPress plugin/theme audit tool, without AI.
+Language: **Python 3.8+ stdlib only** (no external dependencies — runs on
+proot Ubuntu Python 3.14 as well as VM Python 3.12). Code comments in simple
+English (verbose log) + Bahasa Indonesia in sections that explain
+tactics, so Arief can learn from the code. `lab/lab-up.sh` and
+`scripts/install-tools.sh` are written in Bash.
 
-> **Catatan:** dokumen ini diperbarui 2026-12-06 agar cocok dengan
-> implementasi yang sebenarnya (bukan rencana awal). Bila ada yang
-> berbeda antara dokumen ini dan kode, **kode yang benar** — perbarui
-> dokumen ini saat mengubah tanda tangan fungsi.
+> **Note:** this document was updated 2026-12-06 to match the
+> actual implementation (not the original plan). If anything
+> differs between this document and the code, **the code is correct**
+> — update this document when changing a function signature.
 
-## Perintah CLI
+## CLI Commands
 
 ```
 wp-audit                          # menu interaktif (default; gaya Cantarella)
@@ -42,36 +42,36 @@ wp-audit notify test | telegram test | stage3 | selftest | config
 wp-audit --version | --help
 ```
 
-Opsi umum: `--out DIR` (default `audits/<slug>-<version>/` di cwd),
-`--lab-url URL` (default `http://127.0.0.1:8080`, HARUS localhost —
-selain itu ditolak kecuali `--allow-remote-lab` + konfirmasi YA),
+Common options: `--out DIR` (default `audits/<slug>-<version>/` in cwd),
+`--lab-url URL` (default `http://127.0.0.1:8080`, MUST be localhost —
+anything else is rejected unless `--allow-remote-lab` + YES confirmation),
 `--severity medium+` (per-run override), `--lang en|id`, `--quiet`,
-`--keep-zip`, `--no-color`, `--wpscan-token TOKEN` atau env `WPSCAN_TOKEN`.
+`--keep-zip`, `--no-color`, `--wpscan-token TOKEN` or env `WPSCAN_TOKEN`.
 
-## Empat tahap audit (urutan eksekusi inti)
+## Four audit stages (core execution order)
 
 1. **Stage 1 — Static:** fetch (wordpress.org + Patchstack + CVE) →
-   download zip (retry + resume Range + validasi) → static audit →
+   download zip (retry + resume Range + validation) → static audit →
    hotspot map → variant hunter → profiler + attack-vector matrix →
-   hipotesis → probe plan (+ CVE-to-probe, guard-DB filter).
+   hypothesis → probe plan (+ CVE-to-probe, guard-DB filter).
 2. **Stage 2 — Dynamic:** lab login → ensure users/fixtures → install
-   plugin → run probe plan (satu curl per probe, chaining DSL,
+   plugin → run probe plan (one curl per probe, chaining DSL,
    control-pair, differential probing) → mass-probe (streaming,
-   paralel 10, checkpoint tiap N) → probe recorder.
-3. **Stage 3 — External tools:** wpscan (auto-skip bila tanpa token),
-   nuclei WP templates, semgrep, ffuf, sqlmap (bila dicurigai) —
-   output = **leads only**, bukan findings; tiap lead harus
-   dikonfirmasi probe Stage 2 sebelum jadi finding.
-4. **Stage 4 — Retest:** hanya bila ada finding — jalankan ulang probe
-   finding untuk konfirmasi reproduksibilitas, lalu verdict akhir +
-   draf Patchstack + notifikasi Telegram.
+   parallel 10, checkpoint every N) → probe recorder.
+3. **Stage 3 — External tools:** wpscan (auto-skip if no token),
+   nuclei WP templates, semgrep, ffuf, sqlmap (if suspected) —
+   output = **leads only**, not findings; each lead must
+   be confirmed by a Stage 2 probe before becoming a finding.
+4. **Stage 4 — Retest:** only if there is a finding — re-run the
+   finding's probes to confirm reproducibility, then final verdict +
+   Patchstack draft + Telegram notification.
 
-Tiap tahap mencatat waktu + hitungan; laporan akhir berisi ringkasan
-per-stage + versi tool. Checkpoint ditulis setelah tiap tahap
-(`checkpoint.json`); `wp-audit resume <slug>` melanjutkan dari
-checkpoint terakhir.
+Each stage records time + counts; the final report contains a
+per-stage summary + tool versions. A checkpoint is written after each
+stage (`checkpoint.json`); `wp-audit resume <slug>` continues from the
+last checkpoint.
 
-## Alur & file antar-tahap (di dalam direktori audit)
+## Inter-stage flow & files (inside the audit directory)
 
 ```
 audits/<slug>-<version>/
@@ -97,7 +97,7 @@ audits/results-<slug>/            # dibuat HANYA bila >=1 finding ada,
     patchstack-draft.md           #   ini = 0 finding (clean).
 ```
 
-## Skema temuan (dipakai statis + dinamis + vonis)
+## Finding schema (used by static + dynamic + verdict)
 
 ```python
 {
@@ -124,70 +124,70 @@ audits/results-<slug>/            # dibuat HANYA bila >=1 finding ada,
 }
 ```
 
-Keputusan verdict: `SUBMIT-CANDIDATE` | `PARK` (static-only / di bawah
-gate) | `DISCLOSE-TO-VENDOR` (lab-CONFIRMED tapi di luar scope Patchstack)
+Verdict decisions: `SUBMIT-CANDIDATE` | `PARK` (static-only / below
+the gate) | `DISCLOSE-TO-VENDOR` (lab-CONFIRMED but outside Patchstack scope)
 | `SKIP`.
 
-## Pemilik file (satu pemilik per file — jangan tulis file orang lain)
+## File owners (one owner per file — do not write someone else's file)
 
 | Area | File |
 |---|---|
 | CLI / entry | `wp-audit` (entry), `wpaudit/cli.py`, `wpaudit/config.py`, `wpaudit/utils.py` |
 | Fetch / freshness | `wpaudit/fetch.py` (`query_popular`, `fetch_plugin`, `fetch_theme`, `fetch_patchstack`, `fetch_cve_history`, `freshness_gate`) |
-| Static / diff / varian | `wpaudit/static.py`, `wpaudit/diff.py`, `wpaudit/variants.py`, `data/patterns.json` |
-| Matrix / profiler / enum | `data/attack_matrix.json` (74 vektor, 17 kategori), `data/plugin_profiles.json`, `wpaudit/profiler.py`, `wpaudit/matrix.py`, `wpaudit/enum.py`, `wpaudit/second_order.py`, `wpaudit/collaborator.py`, `data/canaries.json`, `data/probe_chains.json`, `data/probe-dsl.md` |
-| Dynamic / lab | `lab/lab-up.sh`, `wpaudit/lab.py`, `wpaudit/probes.py`, `wpaudit/sessions.py`, `wpaudit/replay.py`, `wpaudit/chains.py`, `data/probe_library.json` (39 probe, semua punya `vector_id`) |
-| Stage 3 | `wpaudit/stage3.py`, `wpaudit/wordlists.py`, `wpaudit/deps.py`, `data/semgrep-wp.yml`, `data/tools.json` (36 tool) |
+| Static / diff / variants | `wpaudit/static.py`, `wpaudit/diff.py`, `wpaudit/variants.py`, `data/patterns.json` |
+| Matrix / profiler / enum | `data/attack_matrix.json` (74 vectors, 17 categories), `data/plugin_profiles.json`, `wpaudit/profiler.py`, `wpaudit/matrix.py`, `wpaudit/enum.py`, `wpaudit/second_order.py`, `wpaudit/collaborator.py`, `data/canaries.json`, `data/probe_chains.json`, `data/probe-dsl.md` |
+| Dynamic / lab | `lab/lab-up.sh`, `wpaudit/lab.py`, `wpaudit/probes.py`, `wpaudit/sessions.py`, `wpaudit/replay.py`, `wpaudit/chains.py`, `data/probe_library.json` (39 probes, all have `vector_id`) |
+| Stage 3 | `wpaudit/stage3.py`, `wpaudit/wordlists.py`, `wpaudit/deps.py`, `data/semgrep-wp.yml`, `data/tools.json` (36 tools) |
 | Verdict / report | `wpaudit/cvss.py`, `wpaudit/cvss_builder.py`, `wpaudit/verdict.py`, `wpaudit/report.py`, `wpaudit/html_report.py`, `data/strict_gate.json` |
-| Generasi masif | `wpaudit/mutations.py`, `wpaudit/massprobe.py`, `wpaudit/exploits.py`, `wpaudit/timebox.py`, `wpaudit/resources.py`, `wpaudit/results_db.py`, `wpaudit/canaries.py`, `wpaudit/oob.py`, `wpaudit/narrative.py` |
+| Massive generation | `wpaudit/mutations.py`, `wpaudit/massprobe.py`, `wpaudit/exploits.py`, `wpaudit/timebox.py`, `wpaudit/resources.py`, `wpaudit/results_db.py`, `wpaudit/canaries.py`, `wpaudit/oob.py`, `wpaudit/narrative.py` |
 | Hunt / queue / resume | `wpaudit/hunt.py`, `wpaudit/queue.py`, `wpaudit/checkpoint.py`, `wpaudit/watchlist.py`, `wpaudit/watch.py`, `wpaudit/updatedb.py` |
-| Notifikasi | `wpaudit/telegram.py` (utama), `wpaudit/notify.py` (termux fallback) |
+| Notifications | `wpaudit/telegram.py` (primary), `wpaudit/notify.py` (termux fallback) |
 | Config / lab ops | `wpaudit/toolconfig.py`, `wpaudit/doctor.py`, `wpaudit/selftest.py`, `wpaudit/snapshot.py`, `wpaudit/wpcore.py`, `wpaudit/maintenance.py`, `wpaudit/init_wizard.py` |
 | Settings / i18n | `wpaudit/settings.py`, `wpaudit/i18n.py` |
 | Ledger / stats / portfolio | `wpaudit/ledger.py`, `wpaudit/stats.py`, `wpaudit/portfolio.py`, `wpaudit/disclosure.py`, `wpaudit/hackerone.py` |
 | Spec #9 | `wpaudit/bisect.py`, `wpaudit/cve_probe.py`, `wpaudit/autopilot.py`, `wpaudit/digest.py`, `wpaudit/events.py`, `wpaudit/guarddb.py`, `wpaudit/depgraph.py` (stub v1.1) |
 | Spec #11 | `wpaudit/hotspots.py`, `wpaudit/audit_diff.py`, `wpaudit/vault.py`, `wpaudit/timeline.py`, `wpaudit/h1ready.py`, `wpaudit/bounty.py`, `wpaudit/destructive.py`, `wpaudit/changelog_mine.py`, `wpaudit/dna.py`, `wpaudit/audit_sessions.py`, `wpaudit/todo.py`/`sync.py`/`skillgap.py`/`pdf_export.py` (stub v1.1) |
 | Spec #12 (CLI) | `wpaudit/ui.py`, `wpaudit/menu.py`, `wpaudit/banner.py`, `wpaudit/doctor_cli.py` |
-| Skills | `wpaudit/skills.py`, `data/skills/` (35 skill sebagai JSON) |
+| Skills | `wpaudit/skills.py`, `data/skills/` (35 skills as JSON) |
 | Data | `data/attack_matrix.json`, `data/probe_library.json`, `data/patterns.json`, `data/plugin_profiles.json`, `data/scope_rules.json`, `data/strict_gate.json`, `data/tools.json`, `data/canaries.json`, `data/probe_chains.json`, `data/semgrep-wp.yml` |
-| Skrip | `lab/lab-up.sh`, `scripts/install-tools.sh`, `scripts/install.sh`, `scripts/completions/wp-audit.bash|zsh` |
+| Scripts | `lab/lab-up.sh`, `scripts/install-tools.sh`, `scripts/install.sh`, `scripts/completions/wp-audit.bash|zsh` |
 
-## Aturan bersama
+## Shared rules
 
-- **Tanpa AI / tanpa API key wajib.** Semua pengetahuan = file data lokal + kode.
-- **Lab-only untuk dinamis.** `probes.py`, `lab.py`, `stage3.py`
-  menolak host apa pun selain `127.0.0.1`, `localhost`, `::1`
-  (kecuali `--allow-remote-lab` + konfirmasi YA, dan itu memaksa
-  throttling). Jangan pernah sentuh situs live.
-- **Probe = satu curl per panggilan**, dieksekusi via `subprocess`
-  (daftar argumen, BUKAN file script berisi banyak payload). Lihat
+- **No AI / no mandatory API key.** All knowledge = local data files + code.
+- **Lab-only for dynamic work.** `probes.py`, `lab.py`, `stage3.py`
+  reject any host other than `127.0.0.1`, `localhost`, `::1`
+  (except `--allow-remote-lab` + YES confirmation, and that forces
+  throttling). Never touch live sites.
+- **Probe = one curl per call**, executed via `subprocess`
+  (argument list, NOT a script file containing many payloads). See
   `utils.run_curl()`.
-- **Peran probe: Unauthenticated / Subscriber / Customer saja.**
-  Jalur Contributor+ tidak pernah jadi finding submittable otomatis
-  (dilabel OUT-OF-SCOPE kecuali mVDP terkonfirmasi). Lihat
+- **Probe roles: Unauthenticated / Subscriber / Customer only.**
+  Contributor+ paths never become automatically submittable findings
+  (labeled OUT-OF-SCOPE unless an mVDP is confirmed). See
   `wpaudit/scope.py` + `data/scope_rules.json`.
-- **Scanner leads bukan findings.** Output Stage 3 harus dikonfirmasi
-  probe Stage 2 sebelum jadi finding.
-- **Data file: JSON** (stdlib `json` saja). Boleh pakai field
-  `"_notes"` untuk komentar.
-- **Komentar simple English** untuk log/penjelasan; Bahasa Indonesia
-  di bagian yang menjelaskan taktik, supaya Arief bisa belajar dari kode.
-- **Tanpa secret di repo.** Password dummy lab hanya di `config.py`
-  dengan komentar jelas LAB-ONLY, dan tidak pernah dipakai ke host
-  non-lokal. Token Telegram/WPScan hanya di config 0600 / env.
-- Setiap modul harus bisa diimpor tanpa efek samping (guard
+- **Scanner leads are not findings.** Stage 3 output must be confirmed
+  by a Stage 2 probe before becoming a finding.
+- **Data files: JSON** (stdlib `json` only). The `"_notes"` field may
+  be used for comments.
+- **Simple English comments** for logs/explanations; Bahasa Indonesia
+  in sections that explain tactics, so Arief can learn from the code.
+- **No secrets in the repo.** Lab dummy passwords only in `config.py`
+  with a clear LAB-ONLY comment, and never used against a non-local
+  host. Telegram/WPScan tokens only in 0600 config / env.
+- Every module must be importable without side effects (guard
   `if __name__ == "__main__"`).
-- **Semua handler `cmd_*` menerima argparse Namespace** (bukan daftar
-  argv) — kecuali modul yang menyediakan parser-nya sendiri
-  (`build_*_parser()`), yang tetap menerima Namespace dari parser itu.
-  Handler di `cli.py` yang mem-parse argumen sendiri lalu memanggil
-  `cmd_*` harus memakai nama atribut yang sama dengan yang dibaca
-  modul itu via `getattr(args, ...)`.
-- **Jangan pernah mengandalkan `/tmp`.** VM restart menghapus `/tmp`
-  (pernah terjadi 2026-12-06 ~03:12 WIB); helper dicadangkan di
-  `~/workspace/` dan checkpoint membuat audit resumable.
+- **All `cmd_*` handlers receive an argparse Namespace** (not an argv
+  list) — except modules that provide their own parser
+  (`build_*_parser()`), which still receive a Namespace from that parser.
+  Handlers in `cli.py` that parse arguments themselves and then call
+  `cmd_*` must use the same attribute names that the module reads
+  via `getattr(args, ...)`.
+- **Never rely on `/tmp`.** A VM restart wipes `/tmp`
+  (happened 2026-12-06 ~03:12 WIB); helpers are backed up in
+  `~/workspace/` and checkpoints make audits resumable.
 
-## Fungsi kunci yang harus ada (tanda tangan — yang benar di kode)
+## Key functions that must exist (signatures — as in the code)
 
 ```python
 # utils.py
@@ -274,30 +274,30 @@ def load_no_rate_limit(config=None) -> bool
 def load_autodelete_seconds(config=None) -> int  # default 60; 0 = jangan hapus
 ```
 
-## Pengujian — larangan VM (aturan keras, spec #10)
+## Testing — VM ban (hard rule, spec #10)
 
-**JANGAN PERNAH** menjalankan audit, probe, exploit, atau external
-audit tool di VM. Verifikasi VM hanya: `bash -n`,
-`python3 -m py_compile`, unit test fungsi murni dengan dummy data,
-inspeksi output `--help` / `--version` / `--dry-run` (plan only),
-parsing config. End-to-end testing terjadi di HP Arief, oleh Arief.
-Pengujian pipeline VM yang tercatat di BUILD-REPORT.md sebelum
-larangan ini terjadi sebelum larangan — dan sudah dihentikan.
+**NEVER** run an audit, probe, exploit, or external
+audit tool on the VM. VM verification only: `bash -n`,
+`python3 -m py_compile`, unit tests of pure functions with dummy data,
+inspecting `--help` / `--version` / `--dry-run` output (plan only),
+config parsing. End-to-end testing happens on Arief's phone, by Arief.
+The VM pipeline testing recorded in BUILD-REPORT.md before
+this ban happened before the ban — and has been stopped.
 
-## Referensi yang wajib dibaca tiap pemilik (sebelum menulis kode)
+## Required reading for every owner (before writing code)
 
-- Semua: `~/workspace/custom-skills/patchstack-bug-bounty/SKILL.md`
+- Everyone: `~/workspace/custom-skills/patchstack-bug-bounty/SKILL.md`
 - fetch/cli: `references/strict-mode.md`, `references/patchstack-scope-2026.md`
 - static: `references/audit-checklists.md`, `references/lessons-learned.md`
 - matrix: `~/workspace/custom-skills/attack-vector-thinking/SKILL.md`
-  (543 baris) + bagian "Matriks attack vector" di SKILL.md patchstack
+  (543 lines) + the "attack-vector matrix" section in the patchstack SKILL.md
 - dynamic/lab: `references/lessons-learned.md`, `~/workspace/patchstack/*/lab/poc-manual-*.md`
-  (contoh pola login cookie + single curl)
+  (example cookie-login + single curl pattern)
 - verdict/report: `references/strict-mode.md`, `references/report-templates.md`,
   `~/workspace/patchstack/ledger.md`,
   `~/workspace/patchstack/google-site-kit/audit-report-1.193.0.md`,
   `~/workspace/patchstack/redirection/audit-report-5.10.1.md`,
   `~/workspace/patchstack/duplicate-post/audit-report-4.7.md`
 - CLI (spec #12): `/tmp/cantarella-framework/packages/cli/src/menu.ts`,
-  `ui.ts`, `uicache.ts`, `banner.ts`, `doctor.ts` (repo publik
-  21xthSerenade/cantarella-framework — pola menu interaktif).
+  `ui.ts`, `uicache.ts`, `banner.ts`, `doctor.ts` (public repo
+  21xthSerenade/cantarella-framework — interactive menu pattern).

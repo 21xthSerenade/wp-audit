@@ -1,128 +1,130 @@
-# scripts/ — script pendukung wp-audit
+# scripts/ — wp-audit support scripts
 
 ## install-tools.sh
 
-Menginstal tool pendukung WP bounty hunting gaya Kali-Linux. Bash saja,
-idempotent: tool yang sudah ada dilewati dan dicetak `<tool> ... OK!`.
-Bila satu tool gagal, dicatat lalu lanjut ke tool berikutnya.
+Installs the supporting tools for Kali-Linux-style WP bounty hunting.
+Bash only, idempotent: tools that already exist are skipped and printed
+as `<tool> ... OK!`. If one tool fails, it is logged and the script
+moves on to the next tool.
 
-### Cara pakai
+### Usage
 
 ```bash
-./scripts/install-tools.sh                 # instal semua yang belum ada
-./scripts/install-tools.sh --check         # hanya laporkan status (tanpa instal)
-./scripts/install-tools.sh --dry-run       # tampilkan rencana (tanpa instal)
+./scripts/install-tools.sh                 # install everything not yet present
+./scripts/install-tools.sh --check         # report status only (no install)
+./scripts/install-tools.sh --dry-run       # show the plan (no install)
 ./scripts/install-tools.sh --dry-run --tools ffuf,nmap
 ./scripts/install-tools.sh --help
 ```
 
 ### Termux vs VM (Debian/Ubuntu/Kali)
 
-| Environment | Cara instal |
+| Environment | Install method |
 |---|---|
-| Termux (Android) | `pkg install` bila tersedia; `gem install wpscan` (ruby); `go install` bila go ada; binary dari GitHub releases; `git clone` (nikto, dirsearch, whatweb, seclists); `pip install` bila perlu |
-| Debian / Ubuntu / Kali | `apt-get install` (sekali `apt-get update`); fallback `gem`/`go`/`pip`/binary release/`git clone` seperti di atas |
-| Lainnya | Hanya metode generik: `go` / `pip` / `git clone` / binary release |
+| Termux (Android) | `pkg install` where available; `gem install wpscan` (ruby); `go install` where go exists; binaries from GitHub releases; `git clone` (nikto, dirsearch, whatweb, seclists); `pip install` where needed |
+| Debian / Ubuntu / Kali | `apt-get install` (a single `apt-get update`); fallback to `gem`/`go`/`pip`/binary release/`git clone` as above |
+| Others | Generic methods only: `go` / `pip` / `git clone` / binary release |
 
-Script mendeteksi environment dari `uname -o` (= Android) / `$PREFIX`
-(mengandung `com.termux`) / `/etc/os-release`. Binary hasil unduh masuk
-ke `$PREFIX/bin` (Termux) atau `/usr/local/bin` (sistem biasa, butuh
-root/sudo bila tidak bisa ditulis). Repo hasil `git clone` masuk ke
+The script detects the environment from `uname -o` (= Android) / `$PREFIX`
+(containing `com.termux`) / `/etc/os-release`. Downloaded binaries go to
+`$PREFIX/bin` (Termux) or `/usr/local/bin` (regular systems, needs
+root/sudo if not writable). Repos from `git clone` go to
 `~/.local/share/wp-audit-tools/`.
 
-### Daftar tool (36)
+### Tool list (36)
 
-| Tool | Fungsi | Relevansi WP |
+| Tool | Function | WP relevance |
 |---|---|---|
-| curl | HTTP client — tulang punggung probe dinamis | Kritis |
-| jq | Parsing JSON di shell | Sedang |
-| python3 | Runtime wp-audit & tool Python | Kritis |
-| go | Compiler Go — prasyarat semua tool `go install` | Kritis |
-| git | Clone repo tool & versioning | Sedang |
-| unzip | Ekstrak .zip (plugin, binary release) | Sedang |
-| ffuf | Fuzzing web cepat (direktori/file/parameter/vhost) | Tinggi |
-| gobuster | Brute-force direktori/DNS/vhost (Go) | Tinggi |
-| dirsearch | Brute-force direktori/file | Tinggi |
-| arjun | Enumerasi parameter HTTP (GET/POST/JSON/header) | Tinggi |
-| hakrawler | Crawl link/endpoint dari HTML/JS | Sedang |
-| katana | Crawler web cepat (URL, endpoint JS, form) | Sedang–Tinggi |
-| httpx | Probe HTTP massal (status, title, teknologi) | Sedang |
-| gau | URL historis (Wayback/Common Crawl/OTX) — HackerOne-only | HackerOne-only |
-| waybackurls | URL historis (Wayback Machine) — HackerOne-only | HackerOne-only |
-| wpscan | Scanner kerentanan WordPress + CVE DB | Tinggi |
-| nuclei | Scanner template YAML (CVE & misconfig) | Tinggi |
-| nikto | Scanner konfigurasi web server | Sedang |
-| nmap | Pemetaan port & service lab | Rendah–Sedang |
-| whatweb | Fingerprinting teknologi web | Sedang |
-| wafw00f | Deteksi WAF | Rendah |
-| cmsmap | Scanner CMS (WP/Joomla/Drupal/Moodle) | Sedang |
-| sqlmap | Deteksi & eksploitasi SQLi otomatis | Tinggi |
-| commix | Deteksi & eksploitasi command injection | Sedang |
-| xsstrike | Deteksi XSS (reflektif/stored/DOM) | Tinggi |
-| dalfox | Scanner XSS modern (Go) | Tinggi |
-| trufflehog | Pindai secret hardcoded di kode & riwayat git | Tinggi |
-| gitleaks | Deteksi secret di repo git & file kode | Tinggi |
-| hashcat | Crack hash password (CPU-only) — LAB-ONLY | Rendah–Sedang |
-| john | Crack hash password (John the Ripper) — LAB-ONLY | Rendah–Sedang |
-| hydra | Brute-force login (wp-login.php lab) — LAB-ONLY | Rendah–Sedang |
-| semgrep | Static analysis berbasis pola (ruleset wp-audit) | Tinggi |
-| phpstan | Static analysis PHP (.phar, butuh php) | Sedang |
-| psalm | Static analysis PHP, inferensi tipe (.phar, butuh php) | Sedang |
-| seclists | Wordlist standar untuk fuzzing | Tinggi |
-| wp-cli | Kelola WordPress dari CLI (user lab, instal plugin) | Tinggi |
+| curl | HTTP client — the backbone of dynamic probes | Critical |
+| jq | JSON parsing in the shell | Medium |
+| python3 | wp-audit runtime & Python tooling | Critical |
+| go | Go compiler — prerequisite for all `go install` tools | Critical |
+| git | Cloning tool repos & versioning | Medium |
+| unzip | Extracting .zip files (plugins, binary releases) | Medium |
+| ffuf | Fast web fuzzing (directories/files/parameters/vhosts) | High |
+| gobuster | Directory/DNS/vhost brute-forcing (Go) | High |
+| dirsearch | Directory/file brute-forcing | High |
+| arjun | HTTP parameter enumeration (GET/POST/JSON/header) | High |
+| hakrawler | Crawling links/endpoints from HTML/JS | Medium |
+| katana | Fast web crawler (URLs, JS endpoints, forms) | Medium–High |
+| httpx | Mass HTTP probing (status, title, technology) | Medium |
+| gau | Historical URLs (Wayback/Common Crawl/OTX) — HackerOne-only | HackerOne-only |
+| waybackurls | Historical URLs (Wayback Machine) — HackerOne-only | HackerOne-only |
+| wpscan | WordPress vulnerability scanner + CVE DB | High |
+| nuclei | YAML template scanner (CVE & misconfig) | High |
+| nikto | Web server configuration scanner | Medium |
+| nmap | Lab port & service mapping | Low–Medium |
+| whatweb | Web technology fingerprinting | Medium |
+| wafw00f | WAF detection | Low |
+| cmsmap | CMS scanner (WP/Joomla/Drupal/Moodle) | Medium |
+| sqlmap | Automated SQLi detection & exploitation | High |
+| commix | Command injection detection & exploitation | Medium |
+| xsstrike | XSS detection (reflected/stored/DOM) | High |
+| dalfox | Modern XSS scanner (Go) | High |
+| trufflehog | Scanning hardcoded secrets in code & git history | High |
+| gitleaks | Secret detection in git repos & code files | High |
+| hashcat | Password hash cracking (CPU-only) — LAB-ONLY | Low–Medium |
+| john | Password hash cracking (John the Ripper) — LAB-ONLY | Low–Medium |
+| hydra | Login brute-forcing (lab wp-login.php) — LAB-ONLY | Low–Medium |
+| semgrep | Pattern-based static analysis (wp-audit ruleset) | High |
+| phpstan | PHP static analysis (.phar, needs php) | Medium |
+| psalm | PHP static analysis, type inference (.phar, needs php) | Medium |
+| seclists | Standard wordlists for fuzzing | High |
+| wp-cli | Managing WordPress from the CLI (lab users, plugin install) | High |
 
-Detail tiap tool (tujuan, perintah versi, metode instal per environment):
-`data/tools.json`. Inventaris itu dibaca `wpaudit/tools.py` untuk mencatat
-versi tool di laporan audit. Bila menambah tool, update `data/tools.json`
-DAN daftar di `install-tools.sh`.
+Details per tool (purpose, version command, install method per
+environment): `data/tools.json`. That inventory is read by
+`wpaudit/tools.py` to record tool versions in audit reports. When adding
+a tool, update `data/tools.json` AND the list in `install-tools.sh`.
 
-### Catatan LAB-ONLY
+### LAB-ONLY note
 
-Semua tool di sini **hanya untuk lab WordPress lokal milik sendiri**
-(`127.0.0.1` / `localhost`, data dummy). Jangan arahkan ke situs live,
-jangan pakai kredensial asli, dan jangan instal tool yang menelepon ke
-server dengan kredensial asli. Script ini tidak menginstal tool semacam itu.
+All tools here are **for your own local WordPress lab only**
+(`127.0.0.1` / `localhost`, dummy data). Do not point them at live sites,
+do not use real credentials, and do not install tools that phone home to
+a server with real credentials. This script does not install tools of
+that kind.
 
-Khusus **hashcat / john / hydra (LAB-ONLY)**: hanya untuk hash password
-user dummy lab sendiri (`wp_users.user_pass`) dan brute-force
-`wp-login.php` lab lokal. Tanpa GPU di HP/VM, hashcat jalan CPU-only
-(lambat) — pakai wordlist kecil.
+Specifically **hashcat / john / hydra (LAB-ONLY)**: only for the password
+hashes of your own dummy lab users (`wp_users.user_pass`) and
+brute-forcing the local lab `wp-login.php`. Without a GPU on a phone/VM,
+hashcat runs CPU-only (slow) — use a small wordlist.
 
-**gau & waybackurls (HackerOne-mode only)**: keduanya menelepon API
-publik (Wayback Machine / Common Crawl / OTX) dan butuh target internet
-live — TIDAK dipakai untuk audit lab Patchstack. Script tetap
-menginstalnya supaya tersedia untuk mode HackerOne; Stage 3 wp-audit
-tidak memanggil keduanya di lab.
+**gau & waybackurls (HackerOne-mode only)**: both call public APIs
+(Wayback Machine / Common Crawl / OTX) and need a live internet target —
+NOT used for Patchstack lab audits. The script still installs them so
+they are available for HackerOne mode; wp-audit Stage 3 does not call
+either of them in the lab.
 
-### Belum terverifikasi
+### Not yet verified
 
-Instalasi nyata **belum dites di Termux/Kali** — baru `--check` dan
-`--dry-run` di VM Ubuntu. Metode yang masih perkiraan (lihat field
-`notes` di `data/tools.json`): paket `nuclei` / `dirsearch` / `wafw00f` /
-`gobuster` di Termux (fallback: binary release / `git clone` / `pip`),
-`whatweb` di Termux (fallback: `git clone` + ruby), `seclists` via
-`apt` di Debian (fallback: `git clone`), `hakrawler` / `gau` /
-`waybackurls` yang hanya tersedia via `go install` (go wajib),
-`cmsmap` via `git clone` + `pip install .` (tidak ada di PyPI/apt),
-`xsstrike --version`, `semgrep` via pip di Termux (wheel manylinux
-bisa gagal di Bionic — pakai proot Ubuntu bila gagal), dan
-`phpstan`/`psalm` via `.phar` rilis terbaru (butuh php runtime;
-`php-cli` di Debian, `php` di Termux). Arief perlu menjalankan
-`./scripts/install-tools.sh --dry-run` dulu di HP, lalu instal nyata
-dan melaporkan yang gagal.
+Real installation has **not been tested on Termux/Kali** yet — only
+`--check` and `--dry-run` on an Ubuntu VM. Methods still estimated (see
+the `notes` field in `data/tools.json`): the `nuclei` / `dirsearch` /
+`wafw00f` / `gobuster` packages on Termux (fallback: binary release /
+`git clone` / `pip`), `whatweb` on Termux (fallback: `git clone` +
+ruby), `seclists` via `apt` on Debian (fallback: `git clone`),
+`hakrawler` / `gau` / `waybackurls`, which are only available via
+`go install` (go required), `cmsmap` via `git clone` + `pip install .`
+(not on PyPI/apt), `xsstrike --version`, `semgrep` via pip on Termux
+(manylinux wheels can fail on Bionic — use proot Ubuntu if it fails),
+and `phpstan`/`psalm` via the latest release `.phar` (needs a php
+runtime; `php-cli` on Debian, `php` on Termux). Arief needs to run
+`./scripts/install-tools.sh --dry-run` on the phone first, then do a
+real install and report what fails.
 
-### Dilewati per environment
+### Skipped per environment
 
-Tidak ada tool dari daftar yang dilewati total — semuanya punya jalur
-instal di luar repo Kali (apt/pkg, `go install`, pip, binary release
-GitHub, atau `git clone`); script ini **tidak pernah** menambahkan repo
-Kali ke Ubuntu. Yang tidak diinstal script ini:
+No tool on the list is skipped entirely — all of them have an install
+path outside the Kali repo (apt/pkg, `go install`, pip, GitHub binary
+release, or `git clone`); this script **never** adds the Kali repo to
+Ubuntu. What this script does not install:
 
-- **exploitdb** — dibutuhkan cmsmap untuk lookup CVE lengkap. Paket
-  apt `exploitdb` praktisnya hanya ada di Kali; di Ubuntu/Termux
-  cmsmap tetap jalan tanpa exploitdb, hanya tanpa lookup CVE.
-  (Bila perlu: `git clone https://github.com/offensive-security/exploitdb`
-  lalu atur `edbtype = GIT` di `cmsmap.conf`.)
-- **Tool Kali-only tanpa jalur lain** — tidak ada di daftar ini; bila
-  suatu saat ada, script mencatatnya FAILED dengan alasan jelas di
-  ringkasan akhir, bukan diam-diam dilewati.
+- **exploitdb** — needed by cmsmap for full CVE lookup. The apt
+  `exploitdb` package is practically only available on Kali; on
+  Ubuntu/Termux cmsmap still runs without exploitdb, just without CVE
+  lookup. (If needed: `git clone https://github.com/offensive-security/exploitdb`
+  then set `edbtype = GIT` in `cmsmap.conf`.)
+- **Kali-only tools with no other path** — none on this list; if one
+  ever appears, the script records it as FAILED with a clear reason in
+  the final summary, rather than silently skipping it.

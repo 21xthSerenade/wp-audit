@@ -1,43 +1,43 @@
 # Probe DSL — chaining, control pair, differential
 
-Dokumentasi format probe lanjutan wp-audit (spec update #6, 2026-12-06).
-Semua field di bawah ini **opsional** — probe lama tanpa field baru jalan
-persis seperti sebelumnya. Bahasa: Bahasa Indonesia. Scope: Patchstack
-WordPress, peran dinamis Unauthenticated / Subscriber / Customer saja,
-lab-only, satu curl per probe.
+Documentation for the advanced wp-audit probe format (spec update #6, 2026-12-06).
+All fields below are **optional** — old probes without the new fields run
+exactly as before. Language: English. Scope: Patchstack WordPress,
+dynamic roles Unauthenticated / Subscriber / Customer only, lab-only,
+one curl per probe.
 
-## 1. Chaining DSL — probe berantai
+## 1. Chaining DSL — chained probes
 
-Satu probe boleh memakai hasil probe lain. Tiga field:
+One probe may use the results of another probe. Three fields:
 
-| Field | Arti |
+| Field | Meaning |
 |---|---|
-| `depends_on` | id probe lain (string) atau list id. Probe ini baru jalan setelah dependensinya selesai. |
-| `variables` | dict `nama_var → {"from_probe": id, "extract": regex, "from": "body" \| "headers"}`. Nilai diekstrak dari hasil probe sumber. |
-| `sets` | list nama variabel yang dihasilkan probe ini (dokumentasi — nilai sebenarnya diekstrak via `variables` di probe berikutnya). |
+| `depends_on` | id of another probe (string) or a list of ids. This probe only runs after its dependencies finish. |
+| `variables` | dict `var_name → {"from_probe": id, "extract": regex, "from": "body" \| "headers"}`. Values are extracted from the source probe's result. |
+| `sets` | list of variable names produced by this probe (documentation — the actual values are extracted via `variables` in the next probe). |
 
-Placeholder `{nama_var}` bisa dipakai di `url_template`, `data`, dan
-`headers` probe berikutnya — diganti dengan nilai hasil ekstraksi.
+The `{var_name}` placeholder can be used in the next probe's `url_template`,
+`data`, and `headers` — it is replaced with the extracted value.
 
-### Aturan regex
+### Regex rules
 
-- `extract` adalah regex Python (`re`) dengan **tepat satu grup tangkap**,
-  mis. `nonce=([a-z0-9]+)`. Grup pertama (`group(1)`) yang diambil.
-- Regex tanpa grup tangkap, regex tidak valid, atau regex yang tidak cocok
-  di body/header sumber = **gagal**. Probe yang variabelnya gagal
-  diekstrak **dilewati** (verdict `skipped` + note jelas), **BUKAN ditebak**.
-- `from: "body"` memakai body penuh respons probe sumber; `from: "headers"`
-  memakai header respons (probe sumber otomatis dijalankan dengan
-  perekaman header).
+- `extract` is a Python (`re`) regex with **exactly one capture group**,
+  e.g. `nonce=([a-z0-9]+)`. The first group (`group(1)`) is taken.
+- A regex with no capture group, an invalid regex, or a regex that does not
+  match in the source body/header = **failure**. A probe whose variable
+  fails to extract is **skipped** (verdict `skipped` + a clear note), **NOT guessed**.
+- `from: "body"` uses the full response body of the source probe; `from: "headers"`
+  uses the response headers (the source probe is automatically run with
+  header recording).
 
-### Urutan
+### Ordering
 
-`run_plan` mengurutkan plan mengikuti `depends_on` (topological stabil —
-urutan asli dipertahankan sebisa mungkin). Bila ada **siklus**
-(A depends_on B, B depends_on A) atau dependensi merujuk probe yang tidak
-ada di plan, probe itu dilewati (verdict `skipped` + note).
+`run_plan` orders the plan following `depends_on` (stable topological —
+the original order is preserved as much as possible). If there is a **cycle**
+(A depends_on B, B depends_on A) or a dependency refers to a probe that
+does not exist in the plan, that probe is skipped (verdict `skipped` + note).
 
-### Contoh lengkap — nonce harvest lalu pakai nonce
+### Full example — harvest a nonce, then use it
 
 ```json
 [
@@ -73,39 +73,38 @@ ada di plan, probe itu dilewati (verdict `skipped` + note).
 ]
 ```
 
-Contoh siap pakai lainnya: `data/probe_chains.json` (2 chain: nonce-harvest
-→ pakai nonce; create object → modify → verify tanpa login).
+Other ready-to-use examples: `data/probe_chains.json` (2 chains: nonce-harvest
+→ use the nonce; create object → modify → verify without logging in).
 
 ## 2. Control pair — positive + negative
 
-Probe boleh mendeklarasikan kedua kontrol ini:
+A probe may declare both of these controls:
 
 ```json
 "positive_control": {"role": "admin", "expected_status": 200},
 "negative_control": {"role": "unauthenticated", "expected_status": 403}
 ```
 
-Artinya:
+Meaning:
 
-- **Positive control** — role yang *seharusnya bisa* (biasanya `admin`)
-  menjalankan request yang sama dan *harus* mendapat status yang
-  diharapkan (biasanya 200). Bila admin saja gagal, endpoint/fixture-nya
-  yang rusak, bukan buktinya.
-- **Negative control** — role yang *seharusnya tidak bisa* (biasanya
-  `unauthenticated`) menjalankan request yang sama dan *harus* diblokir
-  (biasanya 401/403).
+- **Positive control** — the role that *should be able to* (usually `admin`)
+  runs the same request and *must* get the expected status (usually 200).
+  If even admin fails, the endpoint/fixture is broken, not the proof.
+- **Negative control** — the role that *should not be able to* (usually
+  `unauthenticated`) runs the same request and *must* be blocked
+  (usually 401/403).
 
-### Aturan verdict (WAJIB)
+### Verdict rules (MANDATORY)
 
-- Bila probe mendeklarasikan **keduanya**, `run_probe`/`run_plan`
-  **HARUS** menjalankan kedua kontrol itu (satu curl tiap kontrol, memakai
-  jar role masing-masing dari argumen `cookies`) **SETELAH** probe utama.
-- Verdict `CONFIRMED` **hanya dipertahankan** bila positive control
-  **LULUS** (status sesuai expected) **DAN** negative control **LULUS**
-  (diblokir sesuai expected).
-- Bila salah satu kontrol gagal → verdict turun jadi `inconclusive` +
+- If a probe declares **both**, `run_probe`/`run_plan`
+  **MUST** run both controls (one curl per control, using each role's jar
+  from the `cookies` argument) **AFTER** the main probe.
+- Verdict `CONFIRMED` is **only kept** if the positive control
+  **PASSES** (status matches expected) **AND** the negative control **PASSES**
+  (blocked as expected).
+- If either control fails → verdict drops to `inconclusive` +
   note `control pair gagal — jangan klaim finding`.
-- Hasil kontrol disimpan di `result["controls"]`:
+- Control results are stored in `result["controls"]`:
 
 ```json
 "controls": {
@@ -118,31 +117,33 @@ Artinya:
 }
 ```
 
-- Bila probe **TIDAK** mendeklarasikan kontrol, perilaku lama tetap
-  (`CONFIRMED` dari status + marker saja) — tapi `note` mencatat
-  `tanpa control pair`, supaya pembaca tahu bukti itu belum dikontrol.
-- Bila cookie jar untuk role kontrol tidak tersedia di `cookies`,
-  kontrol itu dicatat `passed: false` + note `cookie jar tidak tersedia`
-  (bukan diam-diam dilewati) — dan `CONFIRMED` tetap turun jadi
+- If a probe does **NOT** declare controls, the old behavior stays
+  (`CONFIRMED` from status + marker only) — but the `note` records
+  `tanpa control pair`, so the reader knows the proof has not been
+  controlled yet.
+- If the cookie jar for a control role is not available in `cookies`,
+  that control is recorded as `passed: false` + note `cookie jar tidak tersedia`
+  (not silently skipped) — and `CONFIRMED` still drops to
   `inconclusive`.
 
-Perhatian: kontrol menjalankan **request yang sama** seperti probe utama
-(metode, URL, data, header sama, hanya cookie-nya beda). Untuk probe POST
-yang menimbulkan efek (membuat/mengubah data), kontrol ikut menimbulkan
-efek yang sama — pakai data dummy lab dan bersihkan fixture setelahnya.
+Note: a control runs **the same request** as the main probe
+(same method, URL, data, headers, only the cookie differs). For POST
+probes that have an effect (creating/modifying data), the controls also
+produce the same effect — use dummy lab data and clean up the fixture
+afterwards.
 
-## 3. Differential probing — bandingkan dua role
+## 3. Differential probing — comparing two roles
 
-Probe boleh mendeklarasikan:
+A probe may declare:
 
 ```json
 "differential_roles": ["unauthenticated", "subscriber"]
 ```
 
-`run_plan` menjalankan probe itu via `run_differential(lab_url, probe,
-cookies, context)` — request yang sama dijalankan sebagai kedua role,
-lalu status + body dibandingkan. Hasilnya tetap **satu entri** di
-`results` (dynamic.json) dengan verdict yang sama + field `differential`:
+`run_plan` runs that probe via `run_differential(lab_url, probe,
+cookies, context)` — the same request is run as both roles, then status
++ body are compared. The result is still **one entry** in `results`
+(dynamic.json) with the same verdict + a `differential` field:
 
 ```json
 "differential": {
@@ -156,46 +157,45 @@ lalu status + body dibandingkan. Hasilnya tetap **satu entri** di
 }
 ```
 
-Peran "rendah" vs "tinggi" ditentukan peringkat hak akses:
+The "low" vs "high" role is determined by privilege rank:
 `unauthenticated (0) < subscriber/customer (1) < contributor (2) <
 author (3) < editor (4) < admin (5)`.
 
-### Aturan verdict differential
+### Differential verdict rules
 
-Peran penyerang = `role` probe itu sendiri (bila ada di pasangan, kalau
-tidak: peran yang peringkatnya lebih tinggi). Peran pembanding = peran
-satunya lagi.
+The attacker role = the probe's own `role` (if it is in the pair; if not:
+the role with the higher rank). The comparison role = the other one.
 
-| Kondisi | Verdict |
+| Condition | Verdict |
 |---|---|
-| marker terlihat oleh peran penyerang, **tidak** oleh peran pembanding | `CONFIRMED` + `leaked_markers: [marker]` (disclosure ke peran rendah terbukti, dan bukan publik) |
-| marker terlihat oleh peran penyerang **dan** peran pembanding yang peringkatnya **lebih tinggi** (mis. admin) | `CONFIRMED` + `leaked_markers: [marker]` (konten istimewa bocor ke peran rendah) |
-| marker terlihat oleh kedua role dan peran pembanding peringkatnya **lebih rendah** (mis. unauthenticated juga melihatnya) | `inconclusive` (konten kemungkinan memang publik) |
-| marker tidak terlihat oleh peran penyerang | `closed` |
-| probe **tanpa** `vulnerable_marker` | `inconclusive` + note (perbedaan body saja bukan bukti kebocoran) |
-| cookie jar salah satu role tidak tersedia | `inconclusive` + note |
+| marker visible to the attacker role, **not** to the comparison role | `CONFIRMED` + `leaked_markers: [marker]` (disclosure to the low role proven, and not public) |
+| marker visible to the attacker role **and** to a comparison role with a **higher** rank (e.g. admin) | `CONFIRMED` + `leaked_markers: [marker]` (privileged content leaked to the low role) |
+| marker visible to both roles and the comparison role's rank is **lower** (e.g. unauthenticated also sees it) | `inconclusive` (the content is probably public) |
+| marker not visible to the attacker role | `closed` |
+| probe **without** a `vulnerable_marker` | `inconclusive` + note (a body difference alone is not proof of a leak) |
+| cookie jar for either role unavailable | `inconclusive` + note |
 
-## 4. Daftar field baru (ringkas)
+## 4. New fields (summary)
 
-| Field | Tempat | Contoh |
+| Field | Location | Example |
 |---|---|---|
-| `depends_on` | probe | `"harvest-nonce"` atau `["a", "b"]` |
+| `depends_on` | probe | `"harvest-nonce"` or `["a", "b"]` |
 | `variables` | probe | `{"nonce": {"from_probe": "a", "extract": "nonce=([a-z0-9]+)", "from": "body"}}` |
 | `sets` | probe | `["nonce"]` |
 | `positive_control` | probe | `{"role": "admin", "expected_status": 200}` |
 | `negative_control` | probe | `{"role": "unauthenticated", "expected_status": 403}` |
 | `differential_roles` | probe | `["unauthenticated", "subscriber"]` |
-| `controls` | hasil probe | lihat §2 |
-| `differential` | hasil probe | lihat §3 |
-| `variables_used` | hasil probe | `{"nonce": "abc123"}` |
+| `controls` | probe result | see §2 |
+| `differential` | probe result | see §3 |
+| `variables_used` | probe result | `{"nonce": "abc123"}` |
 
-## 5. Aturan emas
+## 5. Golden rules
 
-1. **Tanpa kedua kontrol lulus → bukan finding.** `CONFIRMED` tanpa
-   control pair yang lulus harus turun jadi `inconclusive`.
-2. **Variabel gagal diekstrak → skip, bukan tebak.** Jangan isi nilai
-   karangan supaya probe "jalan".
-3. **Satu curl per panggilan.** Kontrol dan differential masing-masing
-   satu curl; jangan pernah membungkus banyak request dalam satu script.
-4. **Lab-only, dummy data.** Semua URL harus localhost; semua akun dan
-   konten dummy.
+1. **Without both controls passing → not a finding.** `CONFIRMED` without
+   a passing control pair must drop to `inconclusive`.
+2. **Variable fails to extract → skip, don't guess.** Never invent a value
+   just so the probe "runs".
+3. **One curl per call.** Controls and differential each use one curl;
+   never wrap multiple requests in one script.
+4. **Lab-only, dummy data.** All URLs must be localhost; all accounts and
+   content dummy.
