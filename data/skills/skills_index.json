@@ -1,0 +1,250 @@
+{
+  "count": 35,
+  "skills": [
+    {
+      "id": "attack-vector-thinking",
+      "name": "Attack Vector Thinking",
+      "category": "methodology",
+      "file": "data/skills/attack-vector-thinking.json",
+      "summary": "Use this skill when auditing an authorized bug bounty target or a local lab and the work needs a focused attack-vector thinking pattern instead of random probing."
+    },
+    {
+      "id": "attacker-ttps-mitre",
+      "name": "MITRE ATT&CK and Attacker TTPs",
+      "category": "threat-intel",
+      "file": "data/skills/attacker-ttps-mitre.json",
+      "summary": "Use this skill whenever the user asks to understand attacker tactics, techniques, and procedures, map a finding to MITRE ATT&CK, find detection gaps, or prioritize defenses."
+    },
+    {
+      "id": "blue-team-detection",
+      "name": "Blue Team Detection",
+      "category": "blue-team",
+      "file": "data/skills/blue-team-detection.json",
+      "summary": "Use this skill whenever the user asks to build, test, or improve detection in a SIEM or log pipeline."
+    },
+    {
+      "id": "blue-team-hardening",
+      "name": "Blue Team System Hardening",
+      "category": "blue-team",
+      "file": "data/skills/blue-team-hardening.json",
+      "summary": "Use this skill whenever the user asks to harden a system, audit a configuration against a benchmark, reduce the attack surface of a server, or check whether a machine follows security best practice."
+    },
+    {
+      "id": "blue-team-incident-response",
+      "name": "Blue Team Incident Response",
+      "category": "blue-team",
+      "file": "data/skills/blue-team-incident-response.json",
+      "summary": "Use this skill whenever the user asks to respond to a security incident on their own systems, to build an incident response plan, or to run a tabletop exercise."
+    },
+    {
+      "id": "blue-team-malware-analysis",
+      "name": "Blue Team Malware Analysis",
+      "category": "blue-team",
+      "file": "data/skills/blue-team-malware-analysis.json",
+      "summary": "Use this skill whenever the user asks to analyze a suspicious file, investigate a possible malware infection, extract indicators of compromise, or understand what a sample does."
+    },
+    {
+      "id": "blue-team-threat-hunting",
+      "name": "Blue Team Threat Hunting",
+      "category": "blue-team",
+      "file": "data/skills/blue-team-threat-hunting.json",
+      "summary": "Use this skill whenever the user asks to hunt for threats in their own environment, to build a hunting program, or to turn a hunt finding into a detection."
+    },
+    {
+      "id": "bug-bounty-hunt-api",
+      "name": "Bug Bounty API Security Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-api.json",
+      "summary": "Use this skill whenever the user asks to hunt vulnerabilities in an API — REST, GraphQL, or any JSON API — on a bug bounty target."
+    },
+    {
+      "id": "bug-bounty-hunt-auth",
+      "name": "Bug Bounty Authentication & Session Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-auth.json",
+      "summary": "Use this skill whenever the user asks to hunt authentication or session vulnerabilities for bug bounty, or to test a specific class such as auth bypass, OAuth flaws, JWT issues, password reset abuse, session fixation, or 2FA bypass."
+    },
+    {
+      "id": "bug-bounty-hunt-business-logic",
+      "name": "Bug Bounty Business Logic Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-business-logic.json",
+      "summary": "Use this skill whenever the user asks to hunt business logic flaws, race conditions, or payment and state manipulation in a web application or a WordPress plugin."
+    },
+    {
+      "id": "bug-bounty-hunt-client-side",
+      "name": "Bug Bounty Client-Side Vulnerability Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-client-side.json",
+      "summary": "Use this skill whenever the user asks to hunt client-side vulnerabilities for bug bounty, or to test a specific class such as DOM XSS, postMessage flaws, prototype pollution, open redirect, clickjacking, or CSP bypass."
+    },
+    {
+      "id": "bug-bounty-hunt-file-upload",
+      "name": "Bug Bounty File Upload Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-file-upload.json",
+      "summary": "Use this skill whenever the user asks to hunt file upload vulnerabilities for bug bounty, or to test an upload endpoint for extension bypass, content-type bypass, or upload-to-RCE chains."
+    },
+    {
+      "id": "bug-bounty-hunt-fuzzing",
+      "name": "Bug Bounty Fuzzing",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-fuzzing.json",
+      "summary": "Use this skill whenever the user asks to fuzz a bug bounty target, discover hidden content or parameters, or run nuclei or ffuf against an in-scope asset."
+    },
+    {
+      "id": "bug-bounty-hunt-idor",
+      "name": "Bug Bounty IDOR Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-idor.json",
+      "summary": "Use this skill whenever the user asks to hunt IDOR, broken object level authorization, or broken access control in an API or web application."
+    },
+    {
+      "id": "bug-bounty-hunt-mobile",
+      "name": "Bug Bounty Mobile App Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-mobile.json",
+      "summary": "Use this skill whenever the user asks to hunt vulnerabilities in a mobile application for bug bounty, or to test a specific mobile class such as insecure storage, deep link handling, exported components, or API interception."
+    },
+    {
+      "id": "bug-bounty-hunt-secrets",
+      "name": "Bug Bounty Secrets Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-secrets.json",
+      "summary": "Use this skill whenever the user asks to hunt exposed secrets and sensitive data in public sources, or to check whether a leaked key, token, or credential is real."
+    },
+    {
+      "id": "bug-bounty-hunt-sqli",
+      "name": "Bug Bounty SQL Injection Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-sqli.json",
+      "summary": "Use this skill whenever the user asks to hunt SQL injection, or to test a specific injection class such as error based, union based, blind boolean, time based, second order, or NoSQL injection."
+    },
+    {
+      "id": "bug-bounty-hunt-ssrf",
+      "name": "Bug Bounty SSRF Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-ssrf.json",
+      "summary": "Use this skill whenever the user asks to hunt server side request forgery, or to test any feature where the server fetches a URL on the user's behalf."
+    },
+    {
+      "id": "bug-bounty-hunt-subdomain-takeover",
+      "name": "Bug Bounty Subdomain Takeover Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-subdomain-takeover.json",
+      "summary": "Use this skill whenever the user asks to hunt subdomain takeovers, dangling DNS records, or expired services for bug bounty."
+    },
+    {
+      "id": "bug-bounty-hunt-web",
+      "name": "Bug Bounty Web Vulnerability Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-web.json",
+      "summary": "Use this skill whenever the user asks to hunt web vulnerabilities for bug bounty, or to test a specific class such as XSS, SQLi, SSRF, SSTI, XXE, LFI, or CSRF."
+    },
+    {
+      "id": "bug-bounty-hunt-xss",
+      "name": "Bug Bounty XSS Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-xss.json",
+      "summary": "Use this skill whenever the user asks to hunt cross site scripting, or to test a specific XSS class such as reflected, stored, DOM, mutation, or CSP bypass."
+    },
+    {
+      "id": "bug-bounty-hunt-xxe-ssti",
+      "name": "Bug Bounty XXE and SSTI Hunting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-hunt-xxe-ssti.json",
+      "summary": "Use this skill whenever the user asks to hunt XML external entity injection or server side template injection for bug bounty."
+    },
+    {
+      "id": "bug-bounty-recon",
+      "name": "Bug Bounty Recon",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-recon.json",
+      "summary": "Use this skill whenever the user asks to do reconnaissance for a bug bounty target, map an attack surface, enumerate subdomains, mine JavaScript, or find entry points before testing."
+    },
+    {
+      "id": "bug-bounty-reporting",
+      "name": "Bug Bounty Reporting",
+      "category": "bug-bounty",
+      "file": "data/skills/bug-bounty-reporting.json",
+      "summary": "Use this skill whenever the user asks to write, review, or submit a bug bounty report, answer a triage question, or handle a duplicate, a rejection, or a disclosure."
+    },
+    {
+      "id": "bugcrowd-bug-bounty",
+      "name": "Bugcrowd Bug Bounty",
+      "category": "bug-bounty",
+      "file": "data/skills/bugcrowd-bug-bounty.json",
+      "summary": "Use this skill whenever the user asks to hunt, test or report on Bugcrowd, or to classify a finding with the Vulnerability Rating Taxonomy, or to understand crowd sourced triage."
+    },
+    {
+      "id": "exploit-development-lab",
+      "name": "Exploit Development Lab",
+      "category": "red-team",
+      "file": "data/skills/exploit-development-lab.json",
+      "summary": "Use this skill whenever the user asks to learn or practise exploit development in a controlled lab."
+    },
+    {
+      "id": "hackerone-bug-bounty",
+      "name": "HackerOne Bug Bounty",
+      "category": "bug-bounty",
+      "file": "data/skills/hackerone-bug-bounty.json",
+      "summary": "Use this skill whenever the user asks to hunt, test or report on HackerOne, or to pick a HackerOne program, protect a HackerOne reputation, or answer a triage question."
+    },
+    {
+      "id": "intigriti-bug-bounty",
+      "name": "Intigriti Bug Bounty",
+      "category": "bug-bounty",
+      "file": "data/skills/intigriti-bug-bounty.json",
+      "summary": "Use this skill whenever the user asks to hunt, test or report on Intigriti, or to pick an Intigriti program, understand its tiers, or work with its triage standards."
+    },
+    {
+      "id": "it-security-cloud",
+      "name": "IT Security Cloud Security",
+      "category": "it-security",
+      "file": "data/skills/it-security-cloud.json",
+      "summary": "Use this skill whenever the user asks to review cloud security, audit a cloud account for misconfigurations, or assess a cloud service for bug bounty."
+    },
+    {
+      "id": "it-security-cryptography",
+      "name": "IT Security Cryptography Fundamentals",
+      "category": "it-security",
+      "file": "data/skills/it-security-cryptography.json",
+      "summary": "Use this skill whenever the user asks about cryptography, TLS, hashing, encryption, key management, or certificate handling."
+    },
+    {
+      "id": "patchstack-bug-bounty",
+      "name": "Patchstack WordPress Bug Bounty Hunt",
+      "category": "bug-bounty",
+      "file": "data/skills/patchstack-bug-bounty.json",
+      "summary": "Use this skill whenever the user asks to hunt, audit, prove, report or disclose a WordPress vulnerability for Patchstack, or to build a target shortlist, run a lab proof of concept, or decide what to do with a finding."
+    },
+    {
+      "id": "red-team-active-directory",
+      "name": "Red Team Active Directory",
+      "category": "red-team",
+      "file": "data/skills/red-team-active-directory.json",
+      "summary": "Use this skill whenever the user asks to test, attack, or defend an Active Directory environment in an authorized engagement, or to build and practise in their own AD lab."
+    },
+    {
+      "id": "red-team-methodology",
+      "name": "Red Team Methodology",
+      "category": "red-team",
+      "file": "data/skills/red-team-methodology.json",
+      "summary": "Use this skill whenever the user asks to plan, run, or report an authorized red team engagement, or to test an organization's detection and response against a simulated adversary."
+    },
+    {
+      "id": "red-team-phishing-simulation",
+      "name": "Red Team Phishing Simulation",
+      "category": "red-team",
+      "file": "data/skills/red-team-phishing-simulation.json",
+      "summary": "Use this skill whenever the user asks to run a consent based phishing simulation for security awareness training, or to plan, measure, and debrief one."
+    },
+    {
+      "id": "threat-intel-osint",
+      "name": "OSINT and Defensive Threat Intelligence",
+      "category": "threat-intel",
+      "file": "data/skills/threat-intel-osint.json",
+      "summary": "Use this skill whenever the user asks to gather open source intelligence, monitor threats against their own assets, check whether their own data is exposed, or turn public information into defensive action."
+    }
+  ]
+}

@@ -1,0 +1,513 @@
+{
+  "_notes": "Profil tipe plugin untuk profiler.py. keywords dicocokkan (case-insensitive, whole-word) terhadap slug, nama, dan deskripsi dari fetch.py. priority_vectors adalah id vector dari attack_matrix.json, terurut dari yang paling sering menghasilkan temuan di tipe ini. typical_entry_points dipakai profiler untuk bonus skor dari static_summary.",
+  "profiles": {
+    "analytics": {
+      "keywords": [
+        "analytics",
+        "statistics",
+        "stats",
+        "tracker",
+        "tracking",
+        "insight",
+        "visitor",
+        "pageview",
+        "counter"
+      ],
+      "notes": "Temuan paling sering: stored XSS lewat data pelacak yang dirender di dashboard admin, dan IDOR/REST tanpa permission di endpoint statistik.",
+      "priority_vectors": [
+        "so-admin-render",
+        "rest-orderby-like",
+        "cache-deception",
+        "dom-hash-xss",
+        "imp-csv-object",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-excessive-data"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_analytics",
+        "register_rest_route",
+        "admin dashboard widget",
+        "tracking pixel",
+        "shortcode stats"
+      ]
+    },
+    "backup-migration": {
+      "keywords": [
+        "backup",
+        "migrate",
+        "migration",
+        "restore",
+        "duplicator",
+        "clone site",
+        "move site",
+        "staging",
+        "snapshot"
+      ],
+      "notes": "Temuan paling sering: download backup tanpa auth, ZIP slip saat restore, dan path traversal di nama file backup.",
+      "priority_vectors": [
+        "file-zip-slip",
+        "file-phar",
+        "so-export-rest",
+        "imp-xml-xxe",
+        "cron-unauth-action",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-path-traversal",
+        "ac-file-read",
+        "ac-file-delete"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_backup",
+        "download backup",
+        "restore",
+        "unzip_file",
+        "wp_ajax_nopriv_download"
+      ]
+    },
+    "cache": {
+      "keywords": [
+        "cache",
+        "caching",
+        "optimize",
+        "optimization",
+        "speed",
+        "performance",
+        "minify",
+        "cdn",
+        "litespeed",
+        "rocket",
+        "purge"
+      ],
+      "notes": "Temuan paling sering: cache poisoning/deception dan endpoint purge tanpa capability sehingga cache bisa diracuni atau dikosongkan.",
+      "priority_vectors": [
+        "cache-deception",
+        "cache-key-confusion",
+        "cron-unauth-action",
+        "rest-batch",
+        "so-export-rest",
+        "fuzz-systematic",
+        "cache-esi-injection"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_purge",
+        "cache purge",
+        "register_rest_route",
+        "cron purge",
+        "CDN API"
+      ]
+    },
+    "duplicate-clone": {
+      "keywords": [
+        "duplicate",
+        "clone",
+        "copy post",
+        "copy page",
+        "post duplicator",
+        "duplicate post",
+        "replicate"
+      ],
+      "notes": "Temuan paling sering: duplikasi post privat/draft oleh peran rendah tanpa cap check, dan rewrite slug yang menembus status privat.",
+      "priority_vectors": [
+        "rest-batch",
+        "ms-low-role-indirect",
+        "bl-state-bypass",
+        "so-export-rest",
+        "cron-unauth-action",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "ac-bfla-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_duplicate",
+        "admin_post_duplicate",
+        "clone link",
+        "bulk duplicate",
+        "rewrite slug"
+      ]
+    },
+    "ecommerce": {
+      "keywords": [
+        "woocommerce",
+        "shop",
+        "store",
+        "cart",
+        "checkout",
+        "payment",
+        "order",
+        "product",
+        "ecommerce",
+        "e-commerce",
+        "woo"
+      ],
+      "notes": "Temuan paling sering: manipulasi harga/kupon, webhook pembayaran tanpa verifikasi signature, dan IDOR antar order pelanggan.",
+      "priority_vectors": [
+        "bl-price-tamper",
+        "bl-race-double-apply",
+        "wh-signature-bypass",
+        "bl-state-bypass",
+        "email-smartcode-leak",
+        "rest-batch",
+        "imp-csv-object",
+        "fuzz-systematic",
+        "ac-bola-rest",
+        "ac-mass-assignment"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_checkout",
+        "woocommerce webhook",
+        "cart update",
+        "coupon apply",
+        "order REST",
+        "payment return URL"
+      ]
+    },
+    "form": {
+      "keywords": [
+        "form",
+        "contact form",
+        "survey",
+        "quiz",
+        "poll",
+        "questionnaire",
+        "form builder",
+        "submission",
+        "lead form"
+      ],
+      "notes": "Temuan paling sering: stored XSS second-order lewat field form yang dirender di admin/email, dan header injection lewat email notifikasi.",
+      "priority_vectors": [
+        "so-admin-render",
+        "so-email-xss",
+        "email-header-injection",
+        "email-smartcode-leak",
+        "rest-param-pollution",
+        "file-svg-xxe",
+        "dom-hash-xss",
+        "fuzz-systematic",
+        "dom-csrf",
+        "ac-mass-assignment"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_submit",
+        "wp_ajax_nopriv_submit",
+        "shortcode form",
+        "wp_mail",
+        "file upload field",
+        "REST submit"
+      ]
+    },
+    "gallery-media": {
+      "keywords": [
+        "gallery",
+        "media",
+        "image",
+        "photo",
+        "slider",
+        "lightbox",
+        "carousel",
+        "album",
+        "portfolio",
+        "video gallery"
+      ],
+      "notes": "Temuan paling sering: upload SVG tanpa sanitasi (stored XSS/XXE) dan EXIF metadata yang dirender mentah.",
+      "priority_vectors": [
+        "file-svg-xxe",
+        "file-exif-csv",
+        "file-phar",
+        "so-admin-render",
+        "rest-orderby-like",
+        "wh-ssrf-oembed",
+        "fuzz-systematic",
+        "ac-file-read"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_upload",
+        "media upload",
+        "shortcode gallery",
+        "oEmbed",
+        "image metadata",
+        "REST media"
+      ]
+    },
+    "lms": {
+      "keywords": [
+        "lms",
+        "course",
+        "lesson",
+        "quiz",
+        "tutor",
+        "learnpress",
+        "learn",
+        "student",
+        "teacher",
+        "education",
+        "elearning",
+        "e-learning"
+      ],
+      "notes": "Temuan paling sering: IDOR antar course (konten berbayar bocor ke Subscriber), bypass state machine kuis/trial, dan ekspor jawaban tanpa guard.",
+      "priority_vectors": [
+        "bl-state-bypass",
+        "rest-batch",
+        "so-admin-render",
+        "ms-low-role-indirect",
+        "email-smartcode-leak",
+        "imp-csv-object",
+        "fuzz-systematic",
+        "ac-bola-rest"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_quiz",
+        "REST course",
+        "enrollment",
+        "lesson access",
+        "Q&A",
+        "certificate download"
+      ]
+    },
+    "membership": {
+      "keywords": [
+        "member",
+        "membership",
+        "subscription",
+        "restrict",
+        "access control",
+        "user role",
+        "role editor",
+        "paywall",
+        "premium content"
+      ],
+      "notes": "Temuan paling sering: bypass pembatasan konten lewat REST/feed/sibling route, dan eskalasi peran lewat meta/block.",
+      "priority_vectors": [
+        "bl-state-bypass",
+        "ms-low-role-indirect",
+        "auth-reset-token",
+        "rest-batch",
+        "so-admin-render",
+        "email-smartcode-leak",
+        "fuzz-systematic",
+        "ac-role-assignment",
+        "ac-option-update",
+        "ac-user-meta-write"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_register",
+        "content restriction",
+        "REST user meta",
+        "role assignment",
+        "subscription status",
+        "shortcode restrict"
+      ]
+    },
+    "other": {
+      "keywords": [],
+      "notes": "Tipe tidak dikenali: jalankan matriks umum — fuzzing sistematis dulu, lalu REST dan second-order, karena endpoint tersembunyi paling sering jadi sumber temuan.",
+      "priority_vectors": [
+        "fuzz-systematic",
+        "rest-batch",
+        "rest-param-pollution",
+        "so-admin-render",
+        "auth-reset-token",
+        "cron-unauth-action",
+        "ac-bola-rest",
+        "inj-sql-injection",
+        "dom-csrf"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_",
+        "register_rest_route",
+        "shortcode",
+        "admin_post_"
+      ]
+    },
+    "page-builder": {
+      "keywords": [
+        "builder",
+        "elementor",
+        "gutenberg",
+        "block",
+        "page builder",
+        "visual composer",
+        "site origin",
+        "beaver",
+        "divi",
+        "bricks"
+      ],
+      "notes": "Temuan paling sering: peran rendah menyimpan template/block berisi HTML/JS yang dirender ke pengunjung, dan meta update tanpa cap check.",
+      "priority_vectors": [
+        "ms-low-role-indirect",
+        "so-admin-render",
+        "dom-postmessage-proto",
+        "dom-hash-xss",
+        "file-svg-xxe",
+        "rest-batch",
+        "fuzz-systematic",
+        "ac-mass-assignment",
+        "ac-option-update"
+      ],
+      "typical_entry_points": [
+        "REST block",
+        "template save",
+        "wp_ajax_save",
+        "widget",
+        "register_block_type",
+        "dynamic content"
+      ]
+    },
+    "redirect": {
+      "keywords": [
+        "redirect",
+        "redirection",
+        "404",
+        "link manager",
+        "shortlink",
+        "pretty link"
+      ],
+      "notes": "Temuan paling sering: open redirect lewat parameter target, impor CSV redirect tanpa validasi, dan cache poisoning pada aturan redirect.",
+      "priority_vectors": [
+        "rest-param-pollution",
+        "imp-csv-object",
+        "cache-deception",
+        "dom-hash-xss",
+        "so-export-rest",
+        "fuzz-systematic"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_redirect",
+        "import redirects",
+        "REST redirect",
+        "template_redirect",
+        "404 handler"
+      ]
+    },
+    "security": {
+      "keywords": [
+        "security",
+        "firewall",
+        "login security",
+        "captcha",
+        "two factor",
+        "2fa",
+        "brute force",
+        "malware",
+        "antivirus",
+        "hide login",
+        "limit login"
+      ],
+      "notes": "Temuan paling sering: justru di fitur keamanannya sendiri — token reset/session lemah, dan bypass lewat jalur yang tidak dijaga plugin.",
+      "priority_vectors": [
+        "auth-reset-token",
+        "auth-session-fixation",
+        "auth-jwt-oauth",
+        "rest-param-pollution",
+        "cron-unauth-action",
+        "fuzz-systematic",
+        "auth-bruteforce",
+        "auth-2fa-bypass",
+        "auth-host-header-reset"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_login",
+        "password reset",
+        "2FA verify",
+        "firewall rule",
+        "login limiter",
+        "REST auth"
+      ]
+    },
+    "seo": {
+      "keywords": [
+        "seo",
+        "sitemap",
+        "schema",
+        "meta tag",
+        "rank math",
+        "yoast",
+        "breadcrumb",
+        "opengraph",
+        "og",
+        "search engine"
+      ],
+      "notes": "Temuan paling sering: stored XSS lewat display_name/judul yang dirender mentah di breadcrumb/label, dan REST meta update tanpa cap check.",
+      "priority_vectors": [
+        "so-admin-render",
+        "rest-orderby-like",
+        "cache-deception",
+        "wh-ssrf-oembed",
+        "dom-hash-xss",
+        "imp-xml-xxe",
+        "fuzz-systematic",
+        "ac-user-meta-write"
+      ],
+      "typical_entry_points": [
+        "register_rest_route",
+        "sitemap",
+        "breadcrumb",
+        "schema output",
+        "meta update",
+        "REST indexable"
+      ]
+    },
+    "smtp-mail": {
+      "keywords": [
+        "smtp",
+        "mail",
+        "email",
+        "newsletter",
+        "send mail",
+        "mailing",
+        "mailer",
+        "postman"
+      ],
+      "notes": "Temuan paling sering: header injection dan spoofing pengirim lewat form, serta smartcode notifikasi yang membocorkan data privat.",
+      "priority_vectors": [
+        "email-header-injection",
+        "email-smartcode-leak",
+        "so-email-xss",
+        "auth-reset-token",
+        "rest-param-pollution",
+        "fuzz-systematic",
+        "auth-host-header-reset"
+      ],
+      "typical_entry_points": [
+        "wp_mail",
+        "SMTP settings",
+        "wp_ajax_send",
+        "test email",
+        "newsletter subscribe",
+        "email log"
+      ]
+    },
+    "social-feed": {
+      "keywords": [
+        "feed",
+        "instagram",
+        "facebook",
+        "social",
+        "twitter",
+        "youtube",
+        "tiktok",
+        "social feed",
+        "embed"
+      ],
+      "notes": "Temuan paling sering: SSRF/oEmbed lewat URL feed eksternal, dan stored XSS lewat caption/konten feed yang dirender mentah.",
+      "priority_vectors": [
+        "wh-ssrf-oembed",
+        "so-admin-render",
+        "cache-deception",
+        "file-svg-xxe",
+        "dom-hash-xss",
+        "rest-orderby-like",
+        "fuzz-systematic",
+        "dom-cors"
+      ],
+      "typical_entry_points": [
+        "wp_ajax_feed",
+        "oEmbed",
+        "REST feed",
+        "shortcode feed",
+        "cache refresh",
+        "API token"
+      ]
+    }
+  }
+}

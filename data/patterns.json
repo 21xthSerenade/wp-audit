@@ -1,0 +1,545 @@
+{
+  "_notes": "Semua pola regex untuk static engine wp-audit. Data, bukan hardcode di .py — supaya pola bisa ditambah tanpa menyentuh kode. Komentar/note Bahasa Indonesia. severity_hint = perkiraan awal saja, BUKAN vonis: temuan statis selalu berstatus candidate sampai dibuktikan di lab. Spec update #6 (2026-12-06): +4 pola nonce di gates (nonce-create, nonce-field, nonce-localize, nonce-rest-header) dan +6 pola file-handling-deep di sinks (sink-phar-scheme, sink-file-op-var, sink-zip-extract, sink-xml-parser-upload, sink-csv-export, sink-exif-read).",
+  "entry_points": [
+    {
+      "callback_group": 2,
+      "kind": "ajax-auth",
+      "name": "ajax-auth-string",
+      "name_group": 1,
+      "note": "AJAX untuk user login. Peran terendah yang bisa mencapai: subscriber. Wajib ada capability check + nonce.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_(?!nopriv_)([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_groups": [
+        2,
+        3
+      ],
+      "kind": "ajax-auth",
+      "name": "ajax-auth-array",
+      "name_group": 1,
+      "note": "AJAX login dengan callback array('Class', 'method'). Callback digabung jadi Class::method.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_(?!nopriv_)([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*[^'\"]*['\"]([A-Za-z0-9_\\\\]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_value": "{closure}",
+      "kind": "ajax-auth",
+      "name": "ajax-auth-closure",
+      "name_group": 1,
+      "note": "AJAX login dengan closure inline. Badan closure dibaca dari baris-baris setelah add_action.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_(?!nopriv_)([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*function\\s*\\(",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_group": 2,
+      "kind": "ajax-nopriv",
+      "name": "ajax-nopriv-string",
+      "name_group": 1,
+      "note": "AJAX tanpa login (pre-auth) — permukaan paling bernilai. Peran terendah: unauthenticated.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_nopriv_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "high"
+    },
+    {
+      "callback_groups": [
+        2,
+        3
+      ],
+      "kind": "ajax-nopriv",
+      "name": "ajax-nopriv-array",
+      "name_group": 1,
+      "note": "AJAX tanpa login dengan callback array('Class', 'method').",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_nopriv_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*[^'\"]*['\"]([A-Za-z0-9_\\\\]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "high"
+    },
+    {
+      "callback_value": "{closure}",
+      "kind": "ajax-nopriv",
+      "name": "ajax-nopriv-closure",
+      "name_group": 1,
+      "note": "AJAX tanpa login dengan closure inline.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_nopriv_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*function\\s*\\(",
+      "severity_hint": "high"
+    },
+    {
+      "callback_group": 2,
+      "kind": "admin-post",
+      "name": "admin-post-auth",
+      "name_group": 1,
+      "note": "Form handler admin-post untuk user login. Peran terendah: subscriber.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_post_(?!nopriv_)([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_group": 2,
+      "kind": "admin-post-nopriv",
+      "name": "admin-post-nopriv",
+      "name_group": 1,
+      "note": "Form handler admin-post tanpa login (pre-auth). Peran terendah: unauthenticated.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_post_nopriv_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "high"
+    },
+    {
+      "kind": "rest",
+      "name": "rest-route",
+      "name_groups": [
+        1,
+        2
+      ],
+      "note": "REST route. Nama = namespace + path. permission_callback dicek dari blok ~20 baris setelah baris ini: tidak ada atau __return_true berarti publik.",
+      "regex": "\\\\?register_rest_route\\s*\\(\\s*([^,]+?)\\s*,\\s*([^,]+?)\\s*,",
+      "severity_hint": "high"
+    },
+    {
+      "callback_group": 2,
+      "kind": "shortcode",
+      "name": "shortcode",
+      "name_group": 1,
+      "note": "Shortcode. Dijalankan dalam konteks konten; atribut shortcode adalah input user. Bukan temuan cap-check (shortcode memang tidak digate capability), tapi dicatat sebagai entry point.",
+      "regex": "add_shortcode\\s*\\(\\s*['\"]([^'\"]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "low"
+    },
+    {
+      "callback_group": 5,
+      "capability_group": 3,
+      "kind": "menu",
+      "name": "menu-page",
+      "name_group": 4,
+      "note": "Halaman menu admin. Capability tercatat dari argumen ke-3; halaman menu digate WordPress sendiri, jadi bukan temuan cap-check.",
+      "regex": "add_menu_page\\s*\\(\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]?([A-Za-z0-9_\\\\:]+)['\"]?",
+      "severity_hint": "low"
+    },
+    {
+      "callback_group": 6,
+      "capability_group": 4,
+      "kind": "menu",
+      "name": "submenu-page",
+      "name_group": 5,
+      "note": "Submenu admin. Capability tercatat dari argumen ke-4.",
+      "regex": "add_submenu_page\\s*\\(\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]([^'\"]*)['\"]\\s*,\\s*['\"]?([A-Za-z0-9_\\\\:]+)['\"]?",
+      "severity_hint": "low"
+    },
+    {
+      "kind": "cron",
+      "name": "cron-schedule",
+      "name_group": 1,
+      "note": "Cron hook terjadwal. Callback dicari lewat add_action dengan nama hook yang sama.",
+      "regex": "\\\\?wp_schedule_event\\s*\\(\\s*[^,]+,\\s*[^,]+,\\s*['\"]([A-Za-z0-9_\\-]+)['\"]",
+      "severity_hint": "low"
+    },
+    {
+      "callback_group": 1,
+      "kind": "activation",
+      "name": "activation-hook",
+      "name_group": 1,
+      "note": "Hook aktivasi plugin. Dicatat sebagai entry point saja, bukan permukaan serangan.",
+      "regex": "\\\\?register_activation_hook\\s*\\(\\s*__FILE__\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "info"
+    },
+    {
+      "callback_group": 2,
+      "kind": "init",
+      "name": "init-hook",
+      "name_group": 1,
+      "note": "Handler publik di init / template_redirect / parse_request / wp_loaded. Sering jadi form handler tanpa nonce — cek callback-nya.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"](init|template_redirect|parse_request|wp_loaded)['\"]\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "low"
+    },
+    {
+      "callback_group": 2,
+      "kind": "admin-action",
+      "name": "admin-action",
+      "name_group": 1,
+      "note": "Aksi admin (admin_action_). Login wajib, peran terendah: subscriber. Wajib ada capability check + nonce.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_action_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_\\\\:]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_groups": [
+        2,
+        3
+      ],
+      "kind": "init",
+      "name": "init-hook-array",
+      "name_group": 1,
+      "note": "Handler publik init/template_redirect dengan callback array. Cek callback-nya.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"](init|template_redirect|parse_request|wp_loaded)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*[^'\"]*['\"]([A-Za-z0-9_\\\\]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "low"
+    },
+    {
+      "callback_groups": [
+        2,
+        3
+      ],
+      "kind": "admin-action",
+      "name": "admin-action-array",
+      "name_group": 1,
+      "note": "Aksi admin dengan callback array. Login wajib, peran terendah: subscriber.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_action_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*[^'\"]*['\"]([A-Za-z0-9_\\\\]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_groups": [
+        2,
+        3
+      ],
+      "kind": "admin-post",
+      "name": "admin-post-auth-array",
+      "name_group": 1,
+      "note": "Form handler admin-post (login) dengan callback array.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_post_(?!nopriv_)([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*[^'\"]*['\"]([A-Za-z0-9_\\\\]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_groups": [
+        2,
+        3
+      ],
+      "kind": "admin-post-nopriv",
+      "name": "admin-post-nopriv-array",
+      "name_group": 1,
+      "note": "Form handler admin-post tanpa login dengan callback array.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_post_nopriv_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*[^'\"]*['\"]([A-Za-z0-9_\\\\]+)['\"]\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "high"
+    },
+    {
+      "callback_group": 2,
+      "kind": "ajax-auth",
+      "name": "ajax-auth-this",
+      "name_group": 1,
+      "note": "AJAX login dengan callback [$this, 'method'].",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_(?!nopriv_)([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*\\$this\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_group": 2,
+      "kind": "ajax-nopriv",
+      "name": "ajax-nopriv-this",
+      "name_group": 1,
+      "note": "AJAX tanpa login dengan callback [$this, 'method'] — pre-auth.",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]wp_ajax_nopriv_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*\\$this\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "high"
+    },
+    {
+      "callback_group": 2,
+      "kind": "admin-post",
+      "name": "admin-post-auth-this",
+      "name_group": 1,
+      "note": "Form handler admin-post (login) dengan callback [$this, 'method'].",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_post_(?!nopriv_)([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*\\$this\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_group": 2,
+      "kind": "admin-post-nopriv",
+      "name": "admin-post-nopriv-this",
+      "name_group": 1,
+      "note": "Form handler admin-post tanpa login dengan callback [$this, 'method'].",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_post_nopriv_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*\\$this\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "high"
+    },
+    {
+      "callback_group": 2,
+      "kind": "admin-action",
+      "name": "admin-action-this",
+      "name_group": 1,
+      "note": "Aksi admin dengan callback [$this, 'method'].",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"]admin_action_([A-Za-z0-9_\\-]+)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*\\$this\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "medium"
+    },
+    {
+      "callback_group": 2,
+      "kind": "init",
+      "name": "init-hook-this",
+      "name_group": 1,
+      "note": "Handler init/template_redirect dengan callback [$this, 'method'].",
+      "regex": "\\\\?add_action\\s*\\(\\s*['\"](init|template_redirect|parse_request|wp_loaded)['\"]\\s*,\\s*(?:array\\s*\\(|\\[)\\s*\\$this\\s*,\\s*['\"]([A-Za-z0-9_]+)['\"]",
+      "severity_hint": "low"
+    }
+  ],
+  "gates": [
+    {
+      "name": "check_ajax_referer",
+      "note": "Cek nonce AJAX. Ada = CSRF di endpoint itu tertutup (tapi bukan pengganti capability check).",
+      "regex": "\\\\?\\bcheck_ajax_referer\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "wp_verify_nonce",
+      "note": "Cek nonce umum. Nonce menghentikan CSRF, bukan privilege escalation.",
+      "regex": "\\\\?\\bwp_verify_nonce\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "check_admin_referer",
+      "note": "Cek nonce admin (form/admin-post).",
+      "regex": "\\\\?\\bcheck_admin_referer\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "capability_group": 1,
+      "name": "current_user_can",
+      "note": "Cek capability. Capability yang dicek menentukan role terendah yang lolos — catat nilainya.",
+      "regex": "\\\\?\\bcurrent_user_can\\s*\\(\\s*['\"]([^'\"]+)['\"]",
+      "severity_hint": "info"
+    },
+    {
+      "name": "permission_callback",
+      "note": "REST permission callback ada. Isinya yang menentukan: __return_true = publik.",
+      "regex": "['\"]permission_callback['\"]\\s*=>",
+      "severity_hint": "info"
+    },
+    {
+      "name": "permission_callback_true",
+      "note": "REST permission callback = __return_true — route publik tanpa auth.",
+      "regex": "['\"]permission_callback['\"]\\s*=>\\s*['\"]?__return_true['\"]?",
+      "severity_hint": "info"
+    },
+    {
+      "name": "esc_html",
+      "note": "Escape HTML — sanitizer yang benar untuk konteks HTML.",
+      "regex": "\\\\?\\besc_html\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "esc_attr",
+      "note": "Escape atribut HTML — benar untuk konteks atribut, salah untuk konteks JS.",
+      "regex": "\\\\?\\besc_attr\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "esc_url",
+      "note": "Escape URL — benar untuk href/src.",
+      "regex": "\\\\?\\besc_url\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "wp_kses",
+      "note": "Filter HTML dengan allowlist — sanitizer yang benar untuk HTML kaya.",
+      "regex": "\\\\?\\bwp_kses(_post)?\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "wpdb_prepare",
+      "note": "$wpdb->prepare() — cara benar membangun query dengan input user.",
+      "regex": "\\$wpdb->prepare\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "sanitize_text_field",
+      "note": "Sanitasi teks — cukup untuk teks polos, TIDAK cukup untuk HTML (butuh wp_kses).",
+      "regex": "\\\\?\\bsanitize_text_field\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "nonce-create",
+      "note": "Nonce dibuat (wp_create_nonce). Catat action-nya: nonce yang dibuat tanpa action spesifik atau satu nonce untuk banyak aksi = kandidat reuse (vector nonce-harvest).",
+      "regex": "\\bwp_create_nonce\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "nonce-field",
+      "note": "Nonce field di form (wp_nonce_field). Nonce di form yang bisa dibaca Subscriber bisa dipanen dan di-replay bila tidak terikat aksi/objek.",
+      "regex": "\\bwp_nonce_field\\s*\\(",
+      "severity_hint": "info"
+    },
+    {
+      "name": "nonce-localize",
+      "note": "Nonce dikirim ke JavaScript via wp_localize_script (sering terlihat Subscriber). Cek apakah nonce yang sama dipakai banyak aksi.",
+      "regex": "wp_localize_script\\s*\\([^;]{0,400}nonce",
+      "severity_hint": "info"
+    },
+    {
+      "name": "nonce-rest-header",
+      "note": "Nonce REST (X-WP-Nonce) dibuat/dikirim ke klien. Nonce REST terikat ke sesi login (cookie), bukan ke aksi — cek apakah endpoint mengandalkan nonce ini saja tanpa capability.",
+      "regex": "X-WP-Nonce|wp_create_nonce\\s*\\(\\s*['\"]wp_rest['\"]",
+      "severity_hint": "info"
+    }
+  ],
+  "sinks": [
+    {
+      "kind": "sink-eval",
+      "name": "sink-eval",
+      "note": "eval() — eksekusi kode. Bila argumennya berasal dari input user, ini RCE.",
+      "regex": "\\\\?\\beval\\s*\\(",
+      "severity_hint": "critical",
+      "user_input": false
+    },
+    {
+      "kind": "sink-create-function",
+      "name": "sink-create-function",
+      "note": "create_function() — sama berbahayanya dengan eval, sudah deprecated di PHP 7.2+.",
+      "regex": "\\\\?\\bcreate_function\\s*\\(",
+      "severity_hint": "critical",
+      "user_input": false
+    },
+    {
+      "kind": "sink-assert",
+      "name": "sink-assert",
+      "note": "assert() dengan string — di PHP lama dievaluasi seperti eval.",
+      "regex": "\\\\?\\bassert\\s*\\(\\s*['\"]",
+      "severity_hint": "high",
+      "user_input": false
+    },
+    {
+      "kind": "sink-unserialize",
+      "name": "sink-unserialize-user-input",
+      "note": "Unserialize langsung dari input user — object injection bila ada POP chain (core/WooCommerce/dependensi).",
+      "regex": "\\\\?\\b(unserialize|maybe_unserialize)\\s*\\(\\s*\\$_(GET|POST|REQUEST|COOKIE)",
+      "severity_hint": "critical",
+      "user_input": true
+    },
+    {
+      "kind": "sink-unserialize",
+      "name": "sink-unserialize",
+      "note": "Unserialize dari sumber lain (mis. option/meta). Bahaya bila nilai itu bisa ditulis attacker (second-order) — telusuri write path-nya.",
+      "regex": "\\\\?\\b(unserialize|maybe_unserialize)\\s*\\(",
+      "severity_hint": "medium",
+      "user_input": false
+    },
+    {
+      "kind": "sink-echo",
+      "name": "sink-echo-user-input",
+      "note": "Output langsung dari input user tanpa escape di baris yang sama — kandidat XSS (reflected/stored tergantung sumber). Bila baris memakai esc_html/esc_attr/esc_url/wp_kses, temuan dibatalkan.",
+      "regex": "\\\\?\\b(echo|print)\\b[^;\\n]{0,200}\\$_(GET|POST|REQUEST|COOKIE|FILES)",
+      "severity_hint": "high",
+      "user_input": true
+    },
+    {
+      "kind": "sink-sql",
+      "name": "sink-sql-interp",
+      "note": "Query $wpdb dengan interpolasi variabel di string — kandidat SQLi bila variabel dari input user dan tanpa $wpdb->prepare().",
+      "regex": "\\$wpdb->(query|get_results|get_row|get_var|get_col)\\s*\\(\\s*[\"'][^\"']*\\$",
+      "severity_hint": "critical",
+      "user_input": true
+    },
+    {
+      "kind": "sink-sql",
+      "name": "sink-sql-var",
+      "note": "Query $wpdb dari variabel — telusuri asal variabel: bila dirangkai dari input user tanpa prepare(), ini SQLi.",
+      "regex": "\\$wpdb->(query|get_results|get_row|get_var|get_col)\\s*\\(\\s*\\$",
+      "severity_hint": "high",
+      "user_input": true
+    },
+    {
+      "kind": "sink-include",
+      "name": "sink-include-var",
+      "note": "Include/require dari variabel — kandidat LFI/RFI. Butuh kontrol penuh atas path + ekstensi untuk jadi temuan.",
+      "regex": "\\\\?\\b(include|include_once|require|require_once)\\s*\\(?\\s*\\$",
+      "severity_hint": "critical",
+      "user_input": true
+    },
+    {
+      "kind": "sink-file-put",
+      "name": "sink-file-put",
+      "note": "Tulis file. Bahaya bila path/nama file dari input user (arbitrary file write).",
+      "regex": "\\\\?\\bfile_put_contents\\s*\\(",
+      "severity_hint": "medium",
+      "user_input": false
+    },
+    {
+      "kind": "sink-upload",
+      "name": "sink-upload",
+      "note": "Upload file. Cek validasi tipe/ekstensi + MIME asli; tanpa itu kandidat upload-to-RCE.",
+      "regex": "\\\\?\\b(move_uploaded_file|wp_handle_upload)\\s*\\(",
+      "severity_hint": "high",
+      "user_input": false
+    },
+    {
+      "kind": "sink-update-option",
+      "name": "sink-update-option",
+      "note": "Tulis option. Bahaya bila tercapai pre-auth / role rendah dengan kunci sensitif.",
+      "regex": "\\\\?\\bupdate_option\\s*\\(",
+      "severity_hint": "medium",
+      "user_input": false
+    },
+    {
+      "kind": "sink-update-user-meta",
+      "name": "sink-update-user-meta",
+      "note": "Tulis user meta. Kritis bila menulis wp_capabilities (privilege escalation).",
+      "regex": "\\\\?\\bupdate_user_meta\\s*\\(",
+      "severity_hint": "medium",
+      "user_input": false
+    },
+    {
+      "kind": "sink-ssrf",
+      "name": "sink-remote-user-url",
+      "note": "Request HTTP ke URL dari variabel — kandidat SSRF bila URL dari input user tanpa allowlist.",
+      "regex": "\\\\?\\b(wp_remote_get|wp_remote_post|wp_remote_request)\\s*\\(\\s*\\$",
+      "severity_hint": "high",
+      "user_input": true
+    },
+    {
+      "kind": "sink-file-get",
+      "name": "sink-file-get-var",
+      "note": "Baca file/URL dari variabel — kandidat LFI/SSRF tergantung sumber variabel.",
+      "regex": "\\\\?\\bfile_get_contents\\s*\\(\\s*\\$",
+      "severity_hint": "medium",
+      "user_input": true
+    },
+    {
+      "kind": "sink-redirect",
+      "name": "sink-redirect-user-input",
+      "note": "Redirect ke URL dari input user — kandidat open redirect.",
+      "regex": "\\\\?\\b(wp_redirect|wp_safe_redirect)\\s*\\(\\s*\\$_(GET|POST|REQUEST|COOKIE)",
+      "severity_hint": "medium",
+      "user_input": true
+    },
+    {
+      "kind": "sink-redirect",
+      "name": "sink-header-location-user-input",
+      "note": "Header Location dengan input user — kandidat open redirect / header injection.",
+      "regex": "\\\\?\\bheader\\s*\\(\\s*['\"]Location:[^'\"]*\\$_(GET|POST|REQUEST|COOKIE)",
+      "severity_hint": "medium",
+      "user_input": true
+    },
+    {
+      "kind": "sink-phar",
+      "name": "sink-phar-scheme",
+      "note": "Skema phar:// dipakai di kode. Bila path upload bisa mencapai fungsi filesystem dengan skema ini, metadata Phar di-unserialize (vector file-phar).",
+      "regex": "phar://",
+      "severity_hint": "high",
+      "user_input": false
+    },
+    {
+      "kind": "sink-phar",
+      "name": "sink-file-op-var",
+      "note": "Fungsi filesystem (file_exists/filesize/getimagesize/file_get_contents/is_file) dipanggil dengan path dari variabel. Bila variabel itu path upload, file Phar bisa memicu deserialisasi metadata — telusuri asal path-nya.",
+      "regex": "\\b(file_exists|filesize|getimagesize|file_get_contents|is_file|hash_file|md5_file)\\s*\\(\\s*\\$",
+      "severity_hint": "medium",
+      "user_input": true
+    },
+    {
+      "kind": "sink-zip-slip",
+      "name": "sink-zip-extract",
+      "note": "ZipArchive->extractTo() tanpa validasi entri di baris yang sama = kandidat ZIP slip / symlink (vector file-zip-slip). Cek apakah ada realpath/basename sebelum ekstrak.",
+      "regex": "->extractTo\\s*\\(",
+      "severity_hint": "high",
+      "user_input": false
+    },
+    {
+      "kind": "sink-xxe",
+      "name": "sink-xml-parser-upload",
+      "note": "Parser XML (simplexml_load_*, XMLReader::open, DOMDocument->loadXML) — kandidat XXE bila mem-parse file impor/upload dengan external entity aktif (vector imp-xml-xxe, file-svg-xxe). Cek LIBXML_NONET / libxml_disable_entity_loader.",
+      "regex": "\\b(simplexml_load_string|simplexml_load_file|XMLReader::open|DOMDocument\\s*->\\s*loadXML)\\s*\\(",
+      "severity_hint": "high",
+      "user_input": false
+    },
+    {
+      "kind": "sink-csv",
+      "name": "sink-csv-export",
+      "note": "fputcsv() menulis baris CSV. Bahaya bila field dari user tersimpan (nama/judul/meta) ditulis mentah tanpa sanitasi formula =,+,-,@ (vector file-csv-injection).",
+      "regex": "\\bfputcsv\\s*\\(",
+      "severity_hint": "medium",
+      "user_input": false
+    },
+    {
+      "kind": "sink-exif",
+      "name": "sink-exif-read",
+      "note": "Metadata gambar dibaca (exif_read_data/wp_read_image_metadata). Pasangkan dengan echo di jalur baca yang sama: metadata mentah + echo = stored XSS (vector file-exif-xss). Modul second_order.py memetakan pasangan ini bila key-nya sama.",
+      "regex": "\\b(exif_read_data|wp_read_image_metadata)\\s*\\(",
+      "severity_hint": "medium",
+      "user_input": false
+    }
+  ]
+}

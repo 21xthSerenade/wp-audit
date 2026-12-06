@@ -1,0 +1,27 @@
+# Hasil audit (dibuat per run, jangan di-commit)
+audits/
+# Backup state (tarball berisi token bila terkonfigurasi — jangan commit)
+backups/
+# State hunt (shortlist + status ledger per kategori)
+hunt/
+# Database guard lokal (state pribadi, bukan bagian repo)
+guards.json
+# Folder hasil per target (bila --out dipakai di luar audits/)
+results-*/
+# Arsip plugin/tema yang diunduh
+*.zip
+# Bytecode Python
+__pycache__/
+*.pyc
+# Secret / konfigurasi lokal
+.env
+# Log lab
+lab/*.log
+# Cookie jar hasil login lab
+**/cookies-*.txt
+# Sisa editor / OS
+.DS_Store
+*.swp
+# Build report INTERNAL (catatan build + larangan test VM — buat ingetan
+# asisten aja, JANGAN di-commit ke repo public)
+BUILD-REPORT.md

@@ -1,0 +1,67 @@
+{
+  "id": "blue-team-detection",
+  "name": "Blue Team Detection",
+  "category": "blue-team",
+  "purpose": "Use this skill whenever the user asks to build, test, or improve detection in a SIEM or log pipeline. It covers which log sources to collect, how to write and test Sigma detection rules, how to triage alerts, how to tune out false positives, and how to map detection coverage to MITRE ATT&CK.",
+  "bug_classes": [
+    "detection",
+    "siem",
+    "sigma"
+  ],
+  "checklists": [
+    "Collect Windows Event Logs first, especially Security, System, and PowerShell Operational logs, because they cover logons, process creation, and scripting.",
+    "Collect Sysmon next, with a configuration that logs process creation, network connections, driver loads, and file creation, because Sysmon adds the detail Windows logs miss.",
+    "Collect web server logs next, with the request path, status code, user agent, and source IP, because they show exploitation attempts against your applications.",
+    "Collect cloud audit logs next, such as AWS CloudTrail, Azure Activity Log, or GCP Audit Logs, because they record who changed what in your cloud environment.",
+    "Collect authentication logs next, such as VPN, identity provider, and directory service logs, because they show credential abuse and impossible travel.",
+    "Collect endpoint detection logs next, when you have an EDR, because they give process trees and file hashes for triage.",
+    "Record the retention period and the ingestion delay for every source, because a rule cannot fire on logs that have expired or have not arrived yet.",
+    "Drop a source when it produces only noise with no detection value, because ingesting useless logs wastes budget and buries real alerts.",
+    "Write each rule as one Sigma rule with a clear title, a log source, a detection section, and a condition, so it converts cleanly to any SIEM.",
+    "Start from a known behaviour, such as a suspicious process, a rare command line, or an unusual logon, and write the rule to match that behaviour exactly.",
+    "Use the `selection` and `filter` pattern, with filters that exclude known good activity, because a rule without filters fires on everything.",
+    "Test every rule against historical logs before deploying it, and count how many alerts it would have fired in the last 30 days.",
+    "Test every rule against a lab simulation of the behaviour it detects, using your own test accounts, and confirm it fires on the simulation.",
+    "Record the false positive rate for each rule in its first week, and tune it before it becomes alert fatigue.",
+    "Drop a rule when it fires only on benign activity and no filter fixes it, because a noisy rule hides real alerts.",
+    "Triage every alert the same way: confirm the log source, confirm the asset, confirm the user, and confirm the timeline before deciding.",
+    "Check the process tree first, because a suspicious process launched from a browser or an Office document is a stronger signal than one launched by a system service.",
+    "Check the user next, because an alert on a service account means something different from the same alert on an admin account.",
+    "Check the asset next, because an alert on a server means something different from the same alert on a test workstation.",
+    "Check the timeline next, and look for the events before and after the alert, because a single event rarely proves an intrusion.",
+    "Escalate an alert when you find a second corroborating event, such as a suspicious process followed by an outbound connection, because one signal is a lead and two are a case.",
+    "Close an alert as a false positive only when you can name the benign cause, and record that cause so the next analyst does not repeat the work.",
+    "Never close an alert as benign without evidence, because an unexplained alert is an open question, not a closed case.",
+    "Measure the false positive rate per rule per week, and prioritise tuning the rules with the highest volume first.",
+    "Add a filter for a specific known good behaviour, such as a backup tool or a monitoring agent, rather than disabling the rule entirely.",
+    "Narrow the rule to a specific process, user, or asset group when the behaviour is normal for one group and suspicious for everyone else.",
+    "Raise the threshold when a rule fires on volume alone, such as five failures in a minute, and record the new threshold and why you chose it.",
+    "Review tuned rules monthly, because a filter that was correct last month may hide a real attack this month.",
+    "Drop a filter when it starts excluding real detections, and record why the filter was wrong.",
+    "List every technique in MITRE ATT&CK that matters to your environment, and mark each one as detected, partially detected, or not detected.",
+    "Map each detection rule to the technique it covers, and record the data source the rule depends on, because coverage without a data source is a guess.",
+    "Prioritise techniques that are common in real intrusions, such as credential dumping, lateral movement, and persistence, over rare techniques.",
+    "Test coverage by simulating the technique in your own lab, with your own test accounts, and confirming the rule fires.",
+    "Record the gaps you find, with the technique, the missing log source, and what it would take to close the gap.",
+    "Re-check coverage after every major change, such as a new system, a new log source, or a retired rule, because coverage drifts silently.",
+    "Prefer a rule that detects the technique over a rule that detects one specific tool, because attackers change tools faster than they change techniques."
+  ],
+  "grep_patterns": [
+    "selection",
+    "filter",
+    "muse.connector_search",
+    "muse.skill_search"
+  ],
+  "probe_hints": [
+    "Check the process tree first, because a suspicious process launched from a browser or an Office document is a stronger signal than one launched by a system service."
+  ],
+  "key_rules": [
+    "Work only on systems and logs you own or are authorized to defend, and only with test accounts and test data you own when simulating an attack.",
+    "Never access another real user's data, never expose log data beyond the team that defends the system, and never retain logs longer than policy allows.",
+    "Never harm production, never run a disruptive test against a live service, and never deploy a rule that blocks legitimate traffic without testing it first.",
+    "Stop at 429 responses, rate limits, blocks, and bans, and do not try to evade them.",
+    "Simulate attacks only in your own lab or in an authorized exercise, using your own test accounts, and never against a real user's session.",
+    "Tell the user first before submitting anything, and wait for the user's decision."
+  ],
+  "source_file": "custom-skills/blue-team-detection/SKILL.md"
+}

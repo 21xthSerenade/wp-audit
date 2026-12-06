@@ -1,0 +1,408 @@
+{
+  "_notes": "Inventaris tool pendukung WP bounty hunting gaya Kali-Linux untuk wp-audit. Data ini dibaca oleh wpaudit/tools.py (deteksi + versi untuk laporan audit) dan dicerminkan oleh scripts/install-tools.sh (instalasi). Bila menambah tool, update KEDUA file. SEMUA tool di sini LAB-ONLY: hanya dipakai melawan lab WordPress lokal milik sendiri (127.0.0.1), tidak pernah ke situs live dan tidak pernah dengan kredensial asli. Beberapa metode instal di bawah ini masih PERKIRAAN (belum dites di Termux/Kali) — lihat field 'notes' per tool dan scripts/README.md.",
+  "tools": [
+    {
+      "install": {
+        "binary": "https://github.com/ffuf/ffuf/releases (ffuf_*_linux_amd64.tar.gz / arm64)",
+        "debian": "go install github.com/ffuf/ffuf/v2@latest",
+        "termux": "pkg install ffuf"
+      },
+      "name": "ffuf",
+      "purpose": "Fuzzing web cepat: enumerasi direktori/file, parameter, dan vhost di endpoint plugin/tema.",
+      "version_cmd": "ffuf -V",
+      "wp_relevance": "Tinggi — fuzzing endpoint AJAX/REST plugin, enumerasi file backup dan direktori tersembunyi."
+    },
+    {
+      "install": {
+        "debian": "apt install sqlmap",
+        "git": "https://github.com/sqlmapproject/sqlmap.git",
+        "termux": "pkg install sqlmap"
+      },
+      "name": "sqlmap",
+      "purpose": "Deteksi dan eksploitasi SQL injection otomatis (lab-only).",
+      "version_cmd": "sqlmap --version",
+      "wp_relevance": "Tinggi — membuktikan SQLi dari sink $wpdb->query / $_GET yang tidak di-escape."
+    },
+    {
+      "install": {
+        "debian": "apt install wpscan || gem install wpscan",
+        "gem": "gem install wpscan",
+        "termux": "gem install wpscan"
+      },
+      "name": "wpscan",
+      "purpose": "Scanner kerentanan WordPress: enumerasi plugin/tema/user dan cek CVE dari WPScan DB.",
+      "version_cmd": "wpscan --version",
+      "wp_relevance": "Tinggi — duplicate check dan CVE history; butuh token WPScan opsional (WPSCAN_TOKEN)."
+    },
+    {
+      "install": {
+        "binary": "https://github.com/projectdiscovery/nuclei/releases (nuclei_*_linux_amd64.zip / arm64)",
+        "debian": "binary dari GitHub releases",
+        "termux": "pkg install nuclei"
+      },
+      "name": "nuclei",
+      "notes": "Perkiraan: paket 'nuclei' di Termux belum terverifikasi; fallback-nya binary release.",
+      "purpose": "Scanner berbasis template YAML untuk CVE dan misconfig yang sudah diketahui.",
+      "version_cmd": "nuclei -version",
+      "wp_relevance": "Tinggi — re-test CVE lama pada versi plugin yang diaudit; template diupdate pasca-instal (nuclei -update-templates)."
+    },
+    {
+      "install": {
+        "debian": "apt install nikto",
+        "git": "https://github.com/sullo/nikto.git",
+        "termux": "pkg install nikto"
+      },
+      "name": "nikto",
+      "purpose": "Scanner web server: cek file berbahaya, header, dan konfigurasi umum.",
+      "version_cmd": "nikto -Version",
+      "wp_relevance": "Sedang — sanity check konfigurasi lab; bukan pencari vuln plugin utama."
+    },
+    {
+      "install": {
+        "debian": "pip install dirsearch",
+        "git": "https://github.com/maurosoria/dirsearch.git",
+        "termux": "pkg install dirsearch"
+      },
+      "name": "dirsearch",
+      "notes": "Perkiraan: paket 'dirsearch' di Termux belum terverifikasi; fallback-nya git clone + python3 dirsearch.py.",
+      "purpose": "Brute-force direktori/file web (brute force berbasis wordlist).",
+      "version_cmd": "dirsearch --version",
+      "wp_relevance": "Tinggi — enumerasi file plugin/tema (backup, .zip, .sql, log) di lab."
+    },
+    {
+      "install": {
+        "debian": "apt install nmap",
+        "termux": "pkg install nmap"
+      },
+      "name": "nmap",
+      "purpose": "Pemetaan port dan service di host lab; fingerprinting service.",
+      "version_cmd": "nmap --version",
+      "wp_relevance": "Rendah–Sedang — memastikan lab (MariaDB/PHP) berjalan di port yang benar; bukan pencari vuln WP."
+    },
+    {
+      "install": {
+        "debian": "apt install whatweb",
+        "git": "https://github.com/urbanadventurer/WhatWeb.git",
+        "termux": "git clone https://github.com/urbanadventurer/WhatWeb.git"
+      },
+      "name": "whatweb",
+      "notes": "Perkiraan: tidak ada paket Termux yang terverifikasi; fallback-nya git clone + ruby whatweb.",
+      "purpose": "Fingerprinting teknologi web (CMS, versi, plugin, header).",
+      "version_cmd": "whatweb --version",
+      "wp_relevance": "Sedang — fingerprinting versi WP/plugin di lab sebelum audit."
+    },
+    {
+      "install": {
+        "debian": "apt install wafw00f",
+        "pip": "pip install wafw00f",
+        "termux": "pkg install wafw00f"
+      },
+      "name": "wafw00f",
+      "notes": "Perkiraan: paket 'wafw00f' di Termux belum terverifikasi; fallback-nya pip install.",
+      "purpose": "Deteksi WAF di depan aplikasi web.",
+      "version_cmd": "wafw00f --version",
+      "wp_relevance": "Rendah — lab lokal tidak pakai WAF; berguna hanya bila menguji perilaku proteksi."
+    },
+    {
+      "install": {
+        "binary": "https://github.com/OJ/gobuster/releases (gobuster_*_linux_amd64.tar.gz / arm64)",
+        "debian": "go install github.com/OJ/gobuster/v3@latest",
+        "termux": "pkg install gobuster"
+      },
+      "name": "gobuster",
+      "notes": "Perkiraan: paket 'gobuster' di Termux belum terverifikasi; fallback-nya binary release.",
+      "purpose": "Brute-force direktori/DNS/vhost berbasis Go, cepat dan ringan.",
+      "version_cmd": "gobuster version",
+      "wp_relevance": "Tinggi — alternatif ffuf untuk enumerasi direktori/file plugin di lab."
+    },
+    {
+      "install": {
+        "debian": "apt install curl",
+        "termux": "pkg install curl"
+      },
+      "name": "curl",
+      "purpose": "HTTP client CLI — tulang punggung semua probe dinamis wp-audit (satu curl per probe).",
+      "version_cmd": "curl --version",
+      "wp_relevance": "Kritis — semua probe dinamis memakai curl via wpaudit/utils.py."
+    },
+    {
+      "install": {
+        "debian": "apt install jq",
+        "termux": "pkg install jq"
+      },
+      "name": "jq",
+      "purpose": "Parsing dan filter JSON di shell (respons REST/WP API).",
+      "version_cmd": "jq --version",
+      "wp_relevance": "Sedang — inspeksi cepat respons JSON lab dari terminal."
+    },
+    {
+      "install": {
+        "debian": "apt install python3",
+        "termux": "pkg install python"
+      },
+      "name": "python3",
+      "purpose": "Runtime Python untuk wp-audit dan tool berbasis Python (sqlmap, dirsearch).",
+      "version_cmd": "python3 --version",
+      "wp_relevance": "Kritis — wp-audit sendiri ditulis Python 3.8+ stdlib."
+    },
+    {
+      "install": {
+        "debian": "apt install git",
+        "termux": "pkg install git"
+      },
+      "name": "git",
+      "purpose": "Clone repo tool (nikto, dirsearch, seclists) dan versioning hasil audit.",
+      "version_cmd": "git --version",
+      "wp_relevance": "Sedang — fetch tool dari GitHub; repo wp-audit."
+    },
+    {
+      "install": {
+        "debian": "apt install unzip",
+        "termux": "pkg install unzip"
+      },
+      "name": "unzip",
+      "purpose": "Ekstrak arsip .zip (plugin, binary release, wordlist).",
+      "version_cmd": "unzip -v",
+      "wp_relevance": "Sedang — ekstrak plugin .zip dan binary release."
+    },
+    {
+      "check_cmd": "test -d $HOME/seclists/Discovery/Web-Content || test -d /usr/share/seclists/Discovery/Web-Content",
+      "install": {
+        "debian": "apt install seclists || git clone --depth 1 https://github.com/danielmiessler/SecLists.git /usr/share/seclists",
+        "git": "https://github.com/danielmiessler/SecLists.git",
+        "termux": "git clone --depth 1 https://github.com/danielmiessler/SecLists.git ~/seclists"
+      },
+      "name": "seclists",
+      "purpose": "Koleksi wordlist standar (Discovery/Web-Content, Fuzzing, dll.) untuk ffuf/gobuster/dirsearch.",
+      "version_cmd": "ls ~/seclists/Discovery/Web-Content 2>/dev/null | head -n 1",
+      "wp_relevance": "Tinggi — wordlist untuk fuzzing endpoint dan file plugin; BUKAN binary, dicek lewat direktori."
+    },
+    {
+      "install": {
+        "binary": "https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar",
+        "debian": "curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar && chmod +x wp-cli.phar && sudo mv wp-cli.phar /usr/local/bin/wp",
+        "termux": "curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar && chmod +x wp-cli.phar && mv wp-cli.phar $PREFIX/bin/wp"
+      },
+      "name": "wp-cli",
+      "notes": "Di Termux target bin adalah $PREFIX/bin; di Debian/Ubuntu /usr/local/bin (butuh sudo bila bukan root).",
+      "purpose": "Kelola WordPress dari CLI: instal plugin, buat user lab, cek versi — tanpa browser.",
+      "version_cmd": "wp --version",
+      "wp_relevance": "Tinggi — setup lab (user dummy, instal plugin) dan verifikasi versi WP."
+    },
+    {
+      "name": "semgrep",
+      "purpose": "Static analysis berbasis pola: deteksi sink WordPress (missing cap check, missing nonce, echo superglobal, unserialize, $wpdb interpolasi, upload, dynamic include) dengan ruleset data/semgrep-wp.yml.",
+      "version_cmd": "semgrep --version",
+      "install": {
+        "debian": "pip install semgrep",
+        "termux": "pip install semgrep",
+        "binary": "https://github.com/semgrep/semgrep/releases"
+      },
+      "wp_relevance": "Tinggi — sink sweep statis dengan pola yang lebih tajam dari regex; hasil tetap LEADS Stage 3, bukan findings."
+    },
+    {
+      "name": "go",
+      "purpose": "Compiler Go — prasyarat instal banyak tool (ffuf, gobuster, katana, httpx, dalfox, hakrawler, gau, waybackurls) via `go install`.",
+      "version_cmd": "go version",
+      "install": {
+        "debian": "apt install golang-go",
+        "termux": "pkg install golang"
+      },
+      "wp_relevance": "Kritis — tanpa go, semua tool Go di atas tidak bisa diinstal."
+    },
+    {
+      "name": "arjun",
+      "purpose": "Enumerasi parameter HTTP (GET/POST/JSON/header) yang diterima sebuah endpoint.",
+      "version_cmd": "arjun --version",
+      "install": {
+        "debian": "pip install arjun",
+        "termux": "pip install arjun",
+        "git": "https://github.com/s0md3v/Arjun.git"
+      },
+      "wp_relevance": "Tinggi — menemukan parameter tersembunyi di AJAX/REST plugin (mass assignment, IDOR)."
+    },
+    {
+      "name": "hakrawler",
+      "purpose": "Crawl link dan endpoint dari respons HTML/JS (href, form action, sumber JS).",
+      "version_cmd": "hakrawler -h",
+      "install": {
+        "debian": "go install github.com/hakluke/hakrawler@latest",
+        "termux": "go install github.com/hakluke/hakrawler@latest",
+        "git": "https://github.com/hakluke/hakrawler.git"
+      },
+      "notes": "Perkiraan: hakrawler hanya tersedia via go install (tidak ada binary release) — go wajib.",
+      "wp_relevance": "Sedang — memetakan endpoint plugin dari halaman lab sebelum fuzzing."
+    },
+    {
+      "name": "katana",
+      "purpose": "Crawler web cepat ProjectDiscovery: kumpulkan URL, endpoint JS, dan form dari target.",
+      "version_cmd": "katana -version",
+      "install": {
+        "debian": "go install github.com/projectdiscovery/katana/cmd/katana@latest",
+        "termux": "go install github.com/projectdiscovery/katana/cmd/katana@latest",
+        "binary": "https://github.com/projectdiscovery/katana/releases (katana_*_linux_amd64.zip / arm64)"
+      },
+      "wp_relevance": "Sedang-Tinggi — pemetaan permukaan serangan plugin sebelum fuzzing."
+    },
+    {
+      "name": "httpx",
+      "purpose": "Probe HTTP massal: status, title, teknologi, dan port dari daftar URL.",
+      "version_cmd": "httpx -version",
+      "install": {
+        "debian": "go install github.com/projectdiscovery/httpx/cmd/httpx@latest",
+        "termux": "go install github.com/projectdiscovery/httpx/cmd/httpx@latest",
+        "binary": "https://github.com/projectdiscovery/httpx/releases (httpx_*_linux_amd64.zip / arm64)"
+      },
+      "wp_relevance": "Sedang — verifikasi cepat URL hasil crawl/fuzz di lab."
+    },
+    {
+      "name": "gau",
+      "purpose": "Ambil URL historis domain dari Wayback Machine, Common Crawl, dan AlienVault OTX (butuh internet live).",
+      "version_cmd": "gau --version",
+      "install": {
+        "debian": "go install github.com/lc/gau/v2/cmd/gau@latest",
+        "termux": "go install github.com/lc/gau/v2/cmd/gau@latest",
+        "git": "https://github.com/lc/gau.git"
+      },
+      "notes": "HackerOne-mode only: gau menelepon API publik (Wayback/Common Crawl/OTX); TIDAK dipakai untuk lab Patchstack. Perkiraan: hanya via go install — go wajib.",
+      "wp_relevance": "HackerOne-mode only — TIDAK dipakai untuk lab Patchstack (butuh target internet live)."
+    },
+    {
+      "name": "waybackurls",
+      "purpose": "Ambil URL historis dari Wayback Machine (butuh internet live).",
+      "version_cmd": "waybackurls -h",
+      "install": {
+        "debian": "go install github.com/tomnomnom/waybackurls@latest",
+        "termux": "go install github.com/tomnomnom/waybackurls@latest",
+        "git": "https://github.com/tomnomnom/waybackurls.git"
+      },
+      "notes": "HackerOne-mode only: waybackurls menelepon web.archive.org; TIDAK dipakai untuk lab Patchstack. Perkiraan: hanya via go install — go wajib.",
+      "wp_relevance": "HackerOne-mode only — TIDAK dipakai untuk lab Patchstack (butuh target internet live)."
+    },
+    {
+      "name": "cmsmap",
+      "purpose": "Scanner CMS (WordPress/Joomla/Drupal/Moodle): deteksi versi CMS, plugin, dan kerentanan yang diketahui.",
+      "version_cmd": "cmsmap -h",
+      "install": {
+        "debian": "git clone https://github.com/Dionach/CMSmap.git && pip install .",
+        "termux": "git clone https://github.com/Dionach/CMSmap.git && pip install .",
+        "git": "https://github.com/Dionach/CMSmap.git"
+      },
+      "notes": "Perkiraan: tidak ada di PyPI/apt — instal via git clone + pip install . Lookup CVE lengkap butuh exploitdb (paket apt, praktisnya Kali-only); tanpa exploitdb cmsmap tetap jalan, hanya tanpa lookup CVE.",
+      "wp_relevance": "Sedang — cross-check wpscan untuk versi plugin dan vuln yang diketahui."
+    },
+    {
+      "name": "commix",
+      "purpose": "Deteksi dan eksploitasi command injection otomatis (lab-only).",
+      "version_cmd": "commix --version",
+      "install": {
+        "debian": "git clone https://github.com/commixproject/commix.git",
+        "termux": "git clone https://github.com/commixproject/commix.git",
+        "git": "https://github.com/commixproject/commix.git"
+      },
+      "wp_relevance": "Sedang — membuktikan command injection dari sink shell_exec/exec/passthru/system."
+    },
+    {
+      "name": "xsstrike",
+      "purpose": "Deteksi XSS reflektif/stored/DOM dengan analisis konteks dan payload cerdas.",
+      "version_cmd": "xsstrike --version",
+      "install": {
+        "debian": "git clone https://github.com/s0md3v/XSStrike.git && pip install -r requirements.txt",
+        "termux": "git clone https://github.com/s0md3v/XSStrike.git && pip install -r requirements.txt",
+        "git": "https://github.com/s0md3v/XSStrike.git"
+      },
+      "notes": "Perkiraan: flag --version belum terverifikasi; wrapper memanggil python3 xsstrike.py.",
+      "wp_relevance": "Tinggi — membuktikan XSS dari sink echo superglobal / shortcode / atribut."
+    },
+    {
+      "name": "dalfox",
+      "purpose": "Scanner XSS modern (parameter mining, DOM XSS, blind XSS) berbasis Go.",
+      "version_cmd": "dalfox version",
+      "install": {
+        "debian": "go install github.com/hahwul/dalfox/v2@latest",
+        "termux": "go install github.com/hahwul/dalfox/v2@latest",
+        "binary": "https://github.com/hahwul/dalfox/releases (dalfox_*_linux_amd64.tar.gz / arm64)"
+      },
+      "wp_relevance": "Tinggi — alternatif/follow-up XSStrike untuk XSS di plugin."
+    },
+    {
+      "name": "trufflehog",
+      "purpose": "Pindai kode plugin dan riwayat git untuk secret hardcoded (API key, token, password).",
+      "version_cmd": "trufflehog --version",
+      "install": {
+        "debian": "binary dari GitHub releases",
+        "termux": "binary dari GitHub releases",
+        "binary": "https://github.com/trufflesecurity/trufflehog/releases (trufflehog_*_linux_amd64.tar.gz / arm64)"
+      },
+      "wp_relevance": "Tinggi — secret hardcoded di plugin = finding; juga cek kredensial dummy lab yang bocor."
+    },
+    {
+      "name": "gitleaks",
+      "purpose": "Deteksi secret di repo git dan file kode dengan aturan bawaan dan custom.",
+      "version_cmd": "gitleaks version",
+      "install": {
+        "debian": "binary dari GitHub releases",
+        "termux": "binary dari GitHub releases",
+        "binary": "https://github.com/gitleaks/gitleaks/releases (gitleaks_*_linux_amd64.tar.gz / arm64)"
+      },
+      "wp_relevance": "Tinggi — seperti trufflehog; jalankan pada kode plugin sebelum audit."
+    },
+    {
+      "name": "hashcat",
+      "purpose": "Crack hash password (CPU-only di lab/HP, tanpa GPU). LAB-ONLY: hanya hash dari lab sendiri.",
+      "version_cmd": "hashcat --version",
+      "install": {
+        "debian": "apt install hashcat",
+        "termux": "pkg install hashcat"
+      },
+      "notes": "LAB-ONLY: hanya untuk hash user dummy lab WordPress sendiri (wp_users.user_pass). Tanpa GPU di HP/VM — mode CPU lambat, pakai wordlist kecil.",
+      "wp_relevance": "Rendah-Sedang — uji kekuatan hash password user lab; LAB-ONLY."
+    },
+    {
+      "name": "john",
+      "purpose": "Crack hash password John the Ripper (jumbo). LAB-ONLY: hanya hash dari lab sendiri.",
+      "version_cmd": "john --help",
+      "install": {
+        "debian": "apt install john",
+        "termux": "pkg install john"
+      },
+      "notes": "LAB-ONLY: hanya untuk hash user dummy lab WordPress sendiri. Format phpass WordPress didukung john-jumbo. Termux: paket 'john' (john-jumbo).",
+      "wp_relevance": "Rendah-Sedang — seperti hashcat; format phpass WordPress didukung."
+    },
+    {
+      "name": "hydra",
+      "purpose": "Brute-force login jaringan (HTTP form, FTP, SSH). LAB-ONLY: hanya wp-login.php lab sendiri.",
+      "version_cmd": "hydra -h",
+      "install": {
+        "debian": "apt install hydra",
+        "termux": "pkg install hydra"
+      },
+      "notes": "LAB-ONLY: hanya melawan wp-login.php lab lokal (127.0.0.1). Brute force ke situs live = di luar scope dan ilegal tanpa izin.",
+      "wp_relevance": "Rendah-Sedang — uji password lemah akun lab; LAB-ONLY."
+    },
+    {
+      "name": "phpstan",
+      "purpose": "Static analysis PHP: deteksi bug, kesalahan tipe, dan alur data tanpa menjalankan kode.",
+      "version_cmd": "phpstan --version",
+      "install": {
+        "debian": "phar dari GitHub releases (butuh php-cli)",
+        "termux": "phar dari GitHub releases (butuh pkg install php)",
+        "binary": "https://github.com/phpstan/phpstan/releases (phpstan.phar)"
+      },
+      "notes": "Perkiraan: instal via .phar rilis terbaru (butuh php runtime); belum dites di proot Ubuntu/Termux. Analisis tambahan di samping semgrep — hasil tetap leads, bukan findings.",
+      "wp_relevance": "Sedang — analisis statis tambahan untuk alur data dan tipe di kode plugin."
+    },
+    {
+      "name": "psalm",
+      "purpose": "Static analysis PHP dengan inferensi tipe (seperti phpstan, cross-check).",
+      "version_cmd": "psalm --version",
+      "install": {
+        "debian": "phar dari GitHub releases (butuh php-cli)",
+        "termux": "phar dari GitHub releases (butuh pkg install php)",
+        "binary": "https://github.com/vimeo/psalm/releases (psalm.phar)"
+      },
+      "notes": "Perkiraan: instal via .phar rilis terbaru (butuh php runtime); belum dites di proot Ubuntu/Termux. Analisis tambahan di samping semgrep — hasil tetap leads, bukan findings.",
+      "wp_relevance": "Sedang — cross-check phpstan untuk alur data dan tipe di kode plugin."
+    }
+  ]
+}

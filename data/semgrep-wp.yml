@@ -1,0 +1,121 @@
+# wp-audit — ruleset semgrep custom untuk audit plugin/tema WordPress.
+#
+# Dipakai Stage 3 (tool "semgrep"):
+#   semgrep --config data/semgrep-wp.yml --json --quiet <root_dir>
+#
+# ATURAN MAIN: ruleset ini hanya menghasilkan LEADS (kandidat), bukan
+# findings. Tiap aturan menandai pola kode yang MENCURIGAKAN; apakah
+# pola itu benar-benar bisa dieksploitasi harus dibuktikan dulu dengan
+# probe Stage 2 di lab (cap check? nonce? sanitasi? konteks?).
+# Pesan tiap aturan ditulis Bahasa Indonesia dan selalu mengingatkan
+# untuk memeriksa guard-nya secara manual.
+#
+# Validasi tanpa PyYAML (lihat laporan Stage 3): tiap aturan harus punya
+# id, languages [php], severity, message, dan pattern/patterns.
+rules:
+  - id: wp-missing-cap-check
+    languages: [php]
+    severity: WARNING
+    message: "Handler AJAX/REST terdaftar — periksa apakah callback memakai current_user_can() (AJAX) atau permission_callback (REST). Bila tidak ada, ini kandidat missing authorization; buktikan dengan probe Stage 2."
+    patterns:
+      - pattern-either:
+          - pattern: add_action('wp_ajax_$ACTION', $CB);
+          - pattern: add_action("wp_ajax_$ACTION", $CB);
+          - pattern: add_action('wp_ajax_nopriv_$ACTION', $CB);
+          - pattern: add_action("wp_ajax_nopriv_$ACTION", $CB);
+          - pattern: register_rest_route($NS, $ROUTE, $ARGS);
+
+  - id: wp-missing-nonce
+    languages: [php]
+    severity: WARNING
+    message: "Handler form/admin-post terdaftar — periksa apakah callback memakai wp_verify_nonce() atau check_admin_referer(). Bila tidak ada, ini kandidat CSRF; buktikan dengan probe Stage 2."
+    patterns:
+      - pattern-either:
+          - pattern: add_action('admin_post_$ACTION', $CB);
+          - pattern: add_action("admin_post_$ACTION", $CB);
+          - pattern: add_action('admin_post_nopriv_$ACTION', $CB);
+          - pattern: add_action("admin_post_nopriv_$ACTION", $CB);
+
+  - id: wp-echo-superglobal
+    languages: [php]
+    severity: WARNING
+    message: "Superglobal ($_GET/$_POST/$_REQUEST/$_COOKIE) di-echo/print langsung — periksa apakah nilainya sudah di-escape (esc_html/esc_attr) atau disanitasi. Bila tidak, ini kandidat reflected/stored XSS."
+    patterns:
+      - pattern-either:
+          - pattern: echo $_GET[$K];
+          - pattern: echo $_POST[$K];
+          - pattern: echo $_REQUEST[$K];
+          - pattern: echo $_COOKIE[$K];
+          - pattern: print $_GET[$K];
+          - pattern: print $_POST[$K];
+          - pattern: print $_REQUEST[$K];
+          - pattern: print $_COOKIE[$K];
+
+  - id: wp-unserialize
+    languages: [php]
+    severity: WARNING
+    message: "unserialize()/maybe_unserialize() tanpa allowed_classes — periksa apakah inputnya bisa dikendalikan user. Bila ya, ini kandidat PHP object injection; buktikan dengan probe Stage 2."
+    patterns:
+      - pattern-either:
+          - pattern: unserialize($X);
+          - pattern: maybe_unserialize($X);
+
+  - id: wp-db-interpolation
+    languages: [php]
+    severity: ERROR
+    message: "Query $wpdb dengan interpolasi variabel di dalam string — periksa apakah variabel itu di-escape ($wpdb->prepare) atau berasal dari input user. Bila tidak, ini kandidat SQL injection."
+    patterns:
+      - pattern-either:
+          - pattern: $wpdb->query("...$VAR...");
+          - pattern: $wpdb->query('...$VAR...');
+          - pattern: $wpdb->get_results("...$VAR...");
+          - pattern: $wpdb->get_results('...$VAR...');
+          - pattern: $wpdb->get_var("...$VAR...");
+          - pattern: $wpdb->get_var('...$VAR...');
+          - pattern: $wpdb->get_row("...$VAR...");
+          - pattern: $wpdb->get_row('...$VAR...');
+          - pattern: $wpdb->get_col("...$VAR...");
+          - pattern: $wpdb->get_col('...$VAR...');
+
+  - id: wp-upload-no-validation
+    languages: [php]
+    severity: WARNING
+    message: "move_uploaded_file() terdeteksi — periksa apakah ada validasi ekstensi/MIME dan capability check sebelum pemindahan file. Bila tidak ada, ini kandidat unrestricted file upload."
+    pattern: move_uploaded_file($SRC, $DST);
+
+  - id: wp-dynamic-include
+    languages: [php]
+    severity: ERROR
+    message: "include/require dengan path dari variabel atau input user — periksa apakah path itu bisa dikendalikan penyerang ($_GET/$_POST/$_REQUEST/$_COOKIE atau variabel dari input). Bila ya, ini kandidat LFI/RFI."
+    patterns:
+      - pattern-either:
+          - pattern: include $_GET[$K];
+          - pattern: include($_GET[$K]);
+          - pattern: include $_POST[$K];
+          - pattern: include($_POST[$K]);
+          - pattern: include $_REQUEST[$K];
+          - pattern: include($_REQUEST[$K]);
+          - pattern: include $_COOKIE[$K];
+          - pattern: include($_COOKIE[$K]);
+          - pattern: require $_GET[$K];
+          - pattern: require($_GET[$K]);
+          - pattern: require $_POST[$K];
+          - pattern: require($_POST[$K]);
+          - pattern: require $_REQUEST[$K];
+          - pattern: require($_REQUEST[$K]);
+          - pattern: include_once $_GET[$K];
+          - pattern: include_once($_GET[$K]);
+          - pattern: include_once $_REQUEST[$K];
+          - pattern: include_once($_REQUEST[$K]);
+          - pattern: require_once $_GET[$K];
+          - pattern: require_once($_GET[$K]);
+          - pattern: require_once $_REQUEST[$K];
+          - pattern: require_once($_REQUEST[$K]);
+          - pattern: include $FILE;
+          - pattern: include($FILE);
+          - pattern: require $FILE;
+          - pattern: require($FILE);
+          - pattern: include_once $FILE;
+          - pattern: include_once($FILE);
+          - pattern: require_once $FILE;
+          - pattern: require_once($FILE);

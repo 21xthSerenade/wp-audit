@@ -1,0 +1,70 @@
+{
+  "id": "red-team-phishing-simulation",
+  "name": "Red Team Phishing Simulation",
+  "category": "red-team",
+  "purpose": "Use this skill whenever the user asks to run a consent based phishing simulation for security awareness training, or to plan, measure, and debrief one. It covers written authorization, template design, safe sending, metrics, and training, and it is for consented employees only.",
+  "bug_classes": [
+    "phishing",
+    "social-engineering"
+  ],
+  "checklists": [
+    "Get a signed authorization from the organization's leadership that names the program, the audience, the dates, and the person responsible for the simulation.",
+    "Record the scope in writing: which departments are included, which are excluded, and whether executives are in scope or out.",
+    "Agree the reporting channel in advance, such as a report phishing button or a dedicated inbox, so clicks and reports are measured the same way every time.",
+    "Agree what happens to the results, who sees them, and how long they are kept, because simulation results are sensitive personnel data.",
+    "Agree a stop condition, such as a complaint from an employee or a request from IT, and stop immediately when it is met.",
+    "Keep the authorization on file for the whole program, and do not run a simulation that has no authorization.",
+    "Plan one campaign at a time, with one theme, one audience, and one clear lesson, because a focused campaign teaches one thing well.",
+    "Pick a theme the audience actually sees, such as a password reset, a delivery notice, a shared document, or an IT support request.",
+    "Pick a difficulty level and record it, because a basic campaign and a targeted campaign are measured against different baselines.",
+    "Schedule the send during normal working hours, and avoid holidays, paydays, and crisis periods, because timing changes the result more than the template does.",
+    "Plan the debrief before you send anything, and decide what training follows for the people who click.",
+    "Never plan a campaign that impersonates a real person the audience trusts, such as their manager or their CEO, without explicit written approval for that specific impersonation.",
+    "Design a template that looks like a real message the audience receives, with a plausible sender, a plausible subject, and a plausible call to action.",
+    "Make the link go to a landing page you control, and make that landing page say clearly that this was a simulation, because the landing page is the teachable moment.",
+    "Never collect a password, a one time code, or any credential on the landing page, and never store anything a user types into it.",
+    "Never attach malware, never link to a real malicious site, and never use a payload that could harm the recipient's machine.",
+    "Include a subtle tell in every template, such as a slightly wrong sender domain or an unusual request, because a simulation should be catchable by a careful reader.",
+    "Test the template on yourself and on one colleague first, and fix anything that looks broken before you send it to the audience.",
+    "Send only to the agreed audience list, and check the list against the authorization before every send.",
+    "Send from a domain the organization controls or has approved for the simulation, and never spoof a domain the organization does not own.",
+    "Send in small batches, and watch the first batch for bounces, complaints, and reports before you send the rest.",
+    "Keep a record of every message sent, with the recipient, the time, and the template used, so the results can be audited later.",
+    "Never send to personal email addresses, never send to customers, and never send to anyone outside the organization.",
+    "Measure the click rate as the number of people who clicked the link divided by the number of people who received the message.",
+    "Measure the report rate as the number of people who reported the message divided by the number of people who received it.",
+    "Measure the report speed as the time from the first send to the first report, because fast reporting limits the damage of a real attack.",
+    "Measure the credential entry rate separately, and expect it to be zero, because the landing page must never collect credentials.",
+    "Compare each campaign with the previous one, and record whether the click rate fell and the report rate rose, because the trend is the result that matters.",
+    "Report the numbers by department and by difficulty level, and never name and shame individual employees in a report that goes to management.",
+    "Show every person who clicked the landing page that explains the simulation and the tell they missed, immediately after they click.",
+    "Send a short debrief to the whole audience after the campaign ends, with the overall click rate, the overall report rate, and the tells to watch for next time.",
+    "Offer training to the people who clicked, and make it short, specific, and practical, such as how to check a sender address or how to report a message.",
+    "Train the people who reported the message too, and thank them, because reporting is the behaviour the program wants to reward.",
+    "Repeat the training after a few weeks, and run the next campaign on a different theme, because one campaign does not change behaviour on its own.",
+    "Never use a simulation to steal a real credential, to access a real account, or to collect real personal data.",
+    "Never use a simulation to punish an employee, to support a disciplinary action, or to rank employees against each other in public.",
+    "Never impersonate a real person, a real company, or a real government body without explicit written approval for that specific impersonation.",
+    "Follow the organization's data protection rules, and delete simulation results when the agreed retention period ends.",
+    "Stop the campaign immediately if an employee reports distress, if IT asks you to stop, or if the authorization is withdrawn.",
+    "Prove the program works by showing the trend across campaigns, with the click rate falling and the report rate rising over time.",
+    "Show the report with the campaign theme, the audience size, the click rate, the report rate, and the training delivered, so the reader can see the whole result.",
+    "Give a concrete next step for each campaign, such as a new theme, a harder template, or training for a specific department."
+  ],
+  "grep_patterns": [
+    "muse.connector_search",
+    "muse.skill_search"
+  ],
+  "probe_hints": [
+    "Never attach malware, never link to a real malicious site, and never use a payload that could harm the recipient's machine."
+  ],
+  "key_rules": [
+    "Test only targets listed as in scope in the written authorization, and only with test accounts you own or accounts the engagement explicitly provides.",
+    "Send only to consenting employees who are part of the agreed audience, and never to anyone outside that list.",
+    "Never access another real user's data, never collect a real password or a real credential, and never use data from a real user to prove a finding.",
+    "Never harm production, never disrupt a real service, and never run a simulation that could cause real financial loss or real reputational damage.",
+    "Stop at a 429, a block, or any sign the target is throttling or defending, and report it to the user instead of pushing through.",
+    "Tell the user before submitting anything, and wait for the user's decision."
+  ],
+  "source_file": "custom-skills/red-team-phishing-simulation/SKILL.md"
+}

@@ -1,0 +1,60 @@
+{
+  "id": "threat-intel-osint",
+  "name": "OSINT and Defensive Threat Intelligence",
+  "category": "threat-intel",
+  "purpose": "Use this skill whenever the user asks to gather open source intelligence, monitor threats against their own assets, check whether their own data is exposed, or turn public information into defensive action. It covers public-source collection, lawful dark-web monitoring concepts, safe breach-data handling, IOC feed consumption, and careful documentation and attribution.",
+  "bug_classes": [
+    "osint",
+    "ioc",
+    "breach-data"
+  ],
+  "checklists": [
+    "Start with certificate transparency logs, and list every certificate issued for the target domain and its subdomains, because a new certificate reveals a new host before DNS does.",
+    "Enumerate DNS next, through passive DNS records, zone data, and historical lookups, and record every subdomain, mail server, and name server you find.",
+    "Check WHOIS and IP ownership next, and record the registrar, the registrant organization where public, the ASN, and the hosting provider for each address.",
+    "Search code repositories next, for the organization's name, domain, and API keys in public code, and record the repository, the file, and the commit date for every hit.",
+    "Search social media and public posts next, for employee roles, technology stacks, and infrastructure hints, and record only what is publicly visible.",
+    "Search for typosquat and lookalike domains next, and flag any domain that mimics the target brand, because it may host a phishing page.",
+    "Record every finding with its source, its date, and its URL, so the footprint can be re-checked later.",
+    "Understand the concept first: dark-web monitoring means watching for mentions of your own assets on sources you may lawfully read, not exploring criminal forums yourself.",
+    "Use legitimate threat-intel feeds and commercial monitoring services, and let them do the collection, because they operate with legal review and access controls.",
+    "Read only aggregated alerts and IOCs from those feeds, such as a leaked credential hash or a paste mentioning your domain, and never open the underlying criminal site.",
+    "Never create an account on a criminal forum or marketplace, never log in with a real identity, and never download stolen data.",
+    "Never pay for, buy, or trade stolen data, and never contact a seller or a threat actor.",
+    "Treat every alert as unverified until you confirm it against your own systems, because feeds contain false positives and planted data.",
+    "Report a confirmed exposure to the affected owner and to the user's security contact, and rotate any exposed credential immediately.",
+    "Check only whether YOUR data is exposed, through a reputable breach-check service, using your own email or username.",
+    "Read only the metadata of a breach entry, such as which service leaked and which fields were exposed, and never open the raw dump.",
+    "Never download a breach dump, never search it for other people's credentials, and never use a credential found in breach data to log in anywhere.",
+    "Rotate any of your own credentials that appear in a breach, enable multi-factor authentication on the affected account, and check for reuse across your other accounts.",
+    "Delete any breach data you received by accident, and tell the user what you received and what you deleted.",
+    "Document the exposure in general terms, such as the service and the date, without copying passwords or personal data into your notes.",
+    "Collect indicators of compromise from trusted feeds, such as malicious IPs, domains, file hashes, and URLs, and record the feed name and the date for each one.",
+    "Deduplicate indicators across feeds, because the same indicator appears in many feeds, and keep only the first-seen date and the most trusted source.",
+    "Enrich each indicator with context, such as which malware family or campaign it belongs to, before acting on it, because a bare IP is not a detection.",
+    "Feed indicators into your own detection tools, such as a firewall blocklist, a SIEM watchlist, or an EDR rule, and test each rule in a lab first.",
+    "Expire indicators on a schedule, because a malicious IP today may be a clean shared host next month, and stale blocks cause false positives.",
+    "Measure each feed by how many of its indicators matched a real event in your environment, and drop feeds that never produce a match.",
+    "Write every OSINT finding as a fact with a source, a date, and a confidence level, and separate what you observed from what you inferred.",
+    "Never claim attribution to a person or a group on a single indicator, because one shared IP or one reused tool proves nothing.",
+    "Look for at least three independent indicators before naming an actor, a campaign, or a motive, and record each one.",
+    "Use neutral language in reports, and describe the behavior you observed rather than the intent you assume.",
+    "Store OSINT notes separately from test credentials, and never store another person's private data in your notes.",
+    "Review and delete old OSINT notes when the task ends, unless the user asks you to keep them for defense."
+  ],
+  "grep_patterns": [
+    "muse.connector_search",
+    "muse.skill_search"
+  ],
+  "probe_hints": [],
+  "key_rules": [
+    "Work only on in-scope targets, and only with your own test accounts and your own data, never with another real user's data.",
+    "Never harm a production system, never disrupt a service, and never collect data beyond what the task needs.",
+    "Stop immediately at a 429, a block, or a CAPTCHA, and never evade a rate limit or an access control.",
+    "Never use real credentials from breach data, and never log in anywhere with a credential that is not yours.",
+    "Never access a criminal marketplace to buy, sell, or transact, and never log in to any illicit service with your real identity.",
+    "Never disclose a finding publicly before the fix and coordinated disclosure.",
+    "Tell the user first before submitting anything, and wait for the user's decision."
+  ],
+  "source_file": "custom-skills/threat-intel-osint/SKILL.md"
+}

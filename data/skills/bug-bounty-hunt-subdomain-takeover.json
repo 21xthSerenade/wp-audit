@@ -1,0 +1,72 @@
+{
+  "id": "bug-bounty-hunt-subdomain-takeover",
+  "name": "Bug Bounty Subdomain Takeover Hunting",
+  "category": "bug-bounty",
+  "purpose": "Use this skill whenever the user asks to hunt subdomain takeovers, dangling DNS records, or expired services for bug bounty. It covers subdomain enumeration, dangling CNAME detection with service fingerprints, claiming a dangling subdomain safely, expired domain and nameserver takeover basics, and how to frame impact and severity.",
+  "bug_classes": [
+    "subdomain-takeover",
+    "dangling-cname"
+  ],
+  "checklists": [
+    "Start with certificate transparency, through crt.sh and similar logs, because every TLS certificate for the domain lists its subdomains.",
+    "Run DNS brute force next, with a wordlist such as SecLists, and resolve each candidate with dig or a fast resolver, because brute force finds subdomains that never had a certificate.",
+    "Mine JavaScript bundles next, and search for subdomain strings in the target's own scripts, because client code often references internal subdomains.",
+    "Mine search engines, GitHub, and archived pages next, and collect every subdomain string that appears in public sources.",
+    "Check wildcard DNS next, and confirm whether a random subdomain resolves, because a wildcard makes brute force results meaningless unless you filter it out.",
+    "Record every subdomain with its DNS answer, because the DNS record decides whether a takeover is possible at all.",
+    "Resolve every subdomain, and flag any CNAME that points to a service that no longer exists, because a dangling CNAME is the classic takeover signal.",
+    "Check for NXDOMAIN on the CNAME target first, because a target that does not resolve at all means the service account was deleted.",
+    "Check for a service error page next, such as a 404 from the provider, because a provider error that names the missing site proves the record is dangling.",
+    "Test the subdomain in a browser, and record the exact response, because the provider's error page is the fingerprint that proves takeability.",
+    "Automate the fingerprint check with a tool such as subjack or nuclei with takeover templates, and verify every hit by hand, because automated tools produce false positives.",
+    "Drop a subdomain when its CNAME target resolves and serves the owner's live content, because that record is not dangling.",
+    "Test GitHub Pages first, and look for the \"There isn't a GitHub Pages site here\" page, because that fingerprint proves the repository was deleted.",
+    "Test Heroku next, and look for \"No such app\", because that fingerprint proves the Heroku app was deleted.",
+    "Test AWS S3 next, and look for \"NoSuchBucket\", because that fingerprint proves the bucket was deleted.",
+    "Test AWS CloudFront next, and look for a 403 with a CloudFront error, because a distribution that was deleted returns a distinct error.",
+    "Test Microsoft Azure next, and look for the Azure 404 or the \"web app not found\" page, because that fingerprint proves the app service was deleted.",
+    "Test Shopify next, and look for the \"Sorry, this shop is currently unavailable\" page, because that fingerprint proves the shop was closed.",
+    "Test Fastly, Pantheon, Tumblr, WordPress.com, and similar services next, and compare the response against the fingerprint list in can-i-take-over-xyz, because each provider has its own error page.",
+    "Record the exact fingerprint string you saw, because the triager checks it against the known list.",
+    "Drop a service when its fingerprint is not in the known list and you cannot reproduce a claim, because an unproven fingerprint is not a finding.",
+    "Confirm the subdomain is in scope and the program allows takeover testing, because claiming an out of scope subdomain can be treated as abuse.",
+    "Claim it only on the same service the CNAME points to, using an account you own, and only with a harmless proof page that states your researcher handle and that this is a security test.",
+    "Serve no login form, no phishing content, and no JavaScript that collects data, because a harmful proof turns a valid finding into a policy violation.",
+    "Screenshot the claimed page and the DNS record side by side, because that pair is the proof the triager needs.",
+    "Remove the claim and the DNS record as soon as the report is accepted, or when the program asks you to, because leaving a claimed subdomain live is a risk to the owner.",
+    "Never claim a subdomain by registering an expired domain without the program's permission, because domain registration costs money and can be seen as squatting.",
+    "Check the registration expiry of the main domain and of every subdomain's CNAME target, because an expired domain that still has live DNS records can be re-registered.",
+    "Check nameserver records next, and flag any NS record that points to a nameserver that no longer exists or no longer serves the zone, because a dangling NS record lets an attacker serve their own DNS answers.",
+    "Test a dangling NS record by checking whether the nameserver responds authoritatively, because a non responding nameserver is not yet takeable.",
+    "Report an expired domain only when you can show the domain is actually expired and its DNS still points at the target, because a domain that is still registered is not a finding.",
+    "Drop a nameserver lead when the nameserver still answers for the zone, because that record is not dangling.",
+    "Name the exact abuse a takeover enables, such as phishing under the trusted domain, cookie theft when cookies are not scoped to a host, or trust abuse when users believe the subdomain is the real service.",
+    "Show the claimed proof page, because a live page under the victim domain proves the full impact better than a DNS record alone.",
+    "Show the cookie scope when cookies are at risk, because a cookie set on the parent domain is readable by any subdomain you control.",
+    "Show the trust angle when the subdomain is a well known name, such as support, login, or secure, because a trusted name makes phishing more effective.",
+    "Score with the CVSS version the program asks for, and justify every metric with evidence from your proof, because a takeover with a live proof page scores higher than a dangling record alone.",
+    "Give a concrete remediation, such as deleting the dangling DNS record, or reclaiming the service account before deleting it, because the fix is DNS cleanup, not code."
+  ],
+  "grep_patterns": [
+    "muse.connector_search",
+    "muse.skill_search",
+    "crt.sh",
+    "WordPress.com",
+    "nuclei"
+  ],
+  "probe_hints": [
+    "Test the subdomain in a browser, and record the exact response, because the provider's error page is the fingerprint that proves takeability.",
+    "Screenshot the claimed page and the DNS record side by side, because that pair is the proof the triager needs.",
+    "Show the claimed proof page, because a live page under the victim domain proves the full impact better than a DNS record alone."
+  ],
+  "key_rules": [
+    "Test only assets listed as in scope on the program page, and only with accounts you own.",
+    "Check the program scope first, because many programs treat subdomain takeover as out of scope unless the subdomain itself is in scope, and some exclude it entirely.",
+    "Never claim a subdomain you do not own the right to test, never serve phishing or malicious content from it, and never use it to attack real users.",
+    "Claim a dangling subdomain only with a harmless proof file, such as a plain HTML page that names your researcher handle, and remove the claim as soon as the report is accepted.",
+    "Never access another real user's data, never destroy or alter data, and never exfiltrate data beyond what proves the impact.",
+    "Never disclose a finding publicly before the fix and coordinated disclosure, and never report the same finding to a third party first.",
+    "Tell the user first before submitting any report, and wait for the user's decision."
+  ],
+  "source_file": "custom-skills/bug-bounty-hunt-subdomain-takeover/SKILL.md"
+}

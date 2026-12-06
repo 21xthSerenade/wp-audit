@@ -1,0 +1,72 @@
+{
+  "id": "intigriti-bug-bounty",
+  "name": "Intigriti Bug Bounty",
+  "category": "bug-bounty",
+  "purpose": "Use this skill whenever the user asks to hunt, test or report on Intigriti, or to pick an Intigriti program, understand its tiers, or work with its triage standards. It covers program tiers, PoC based assessment, vulnerability chains, and the report shape Intigriti triagers expect.",
+  "bug_classes": [
+    "account-takeover",
+    "stored-xss",
+    "idor",
+    "auth-bypass",
+    "business-logic",
+    "privilege-escalation"
+  ],
+  "checklists": [
+    "Open the program page and read the scope, the testing rules, and the bounty tiers end to end, because the program guidelines prevail over the platform standards.",
+    "List every in-scope product with its exact domain or application name, and record any asset that looks in scope but is actually excluded.",
+    "List every out-of-scope vulnerability class, and treat it as a hard stop, not as a low priority list.",
+    "Check the program tier, because Tier 1 programs carry the highest bounties, Tier 2 sits below them, Tier 3 below that, and No Bounty programs pay no bounty at all, and a tier changes how much proof a finding needs.",
+    "Check whether the program uses its own severity scoring or the platform standard, because program guidelines prevail.",
+    "Check the safe harbor wording, because it defines what testing is protected, and never infer permission for a more aggressive test than the program states.",
+    "Know that the Intigriti Triage Standards took effect on 6 January 2025 and replaced the earlier contextual CVSS guidelines.",
+    "Know that assessment by proof of concept is the default, and that every submission needs a written, step by step demonstration of an attack that is the simplest possible proof of exploitability and impact beyond reasonable doubt.",
+    "Know that under assessment by proof of concept, severity is calculated with the CVSS score based on the impact you demonstrated, not on the impact you imagined.",
+    "Know that assessment by vulnerability type is the alternative, and that under it the impact score is calculated from the initial and immediate effect of the vulnerability, regardless of what your proof of concept shows.",
+    "Know that program owners can decide at any point to score by vulnerability type instead, and to ignore escalating or mitigating factors in your proof of concept, and that this decision is not eligible for mediation.",
+    "Know that program guidelines prevail over platform standards, so read the program page first and the triage standards second.",
+    "Check whether the program uses CVSS 3.1 or CVSS 4.0, because Intigriti adopted the CVSS 4.0 calculator in 2025 and some programs have moved to it.",
+    "Report a chain as one submission when the findings together demonstrate a greater impact, because the combined impact is considered when the vulnerabilities are unique and not previously reported.",
+    "Never hoard or stockpile vulnerabilities for longer than 48 hours, because another researcher can report the first link while you wait.",
+    "Know that each vulnerability in a chain that is independently fixable may be tracked as a different issue, and that a later finding on the same behaviour may be partly a duplicate when it shows no additional impact.",
+    "Know that when a later finding does show additional impact, only the difference between the two impacts is considered for the new finding, so prove the extra impact clearly.",
+    "Chain an information disclosure into an IDOR into a privilege escalation, such as an exposed identifier that lets you access another user's data and then reach an admin function.",
+    "Chain a server side request forgery into an internal service into remote code execution, such as a metadata endpoint that yields credentials for an internal panel.",
+    "Chain a stored cross site scripting into session theft into account takeover, such as a payload that runs in an admin browser and exfiltrates a session token.",
+    "Prove a tangible gain in every report, because Intigriti triage asks what an attacker actually gains, not what a vulnerability class usually gains.",
+    "Prove IDOR with data from a second test account you own, and name the exact data the attacker should not see.",
+    "Prove server side request forgery with an out of band callback to a server you control, and show the internal response or the metadata you reached.",
+    "Prove cross site scripting with JavaScript executing in the victim context, and name the victim role and the action the script performs.",
+    "Prove privilege escalation by performing a privileged action as a low privilege test account, and name the exact action and the role it should require.",
+    "Prove business logic with a real transaction in a test account, and show the before and after state, such as a price, a balance, or a permission.",
+    "Drop a finding when you cannot show a tangible gain, because a theoretical impact scores low under PoC based assessment.",
+    "Write the report in English, with a title that names the vulnerability class and the one line impact.",
+    "Start with an impact first paragraph that states what an attacker can do, the endpoint, the method, the parameter, the data exposed, and the privileges required.",
+    "Give succinct reproduction steps that start from a clean state and end with the impact, with exact requests, parameters, and test accounts.",
+    "Give the confidentiality, integrity, and availability impact reasoning in one to three sentences each, and tie each sentence to evidence in your proof.",
+    "Add source analysis after the reproduction steps, such as the exact code path or configuration that causes the issue, when you have it.",
+    "Attach a video proof of concept for complex findings, because Intigriti triagers value video more than screenshots alone, and record it with a screen recorder that shows the full flow.",
+    "Score with the CVSS version the program asks for, and justify every metric with evidence from your proof.",
+    "Give a concrete remediation in one to three sentences, with code when it helps.",
+    "Answer triage questions fast and in the report thread, because a slow answer delays the fix and the bounty.",
+    "Keep a professional tone, give the exact evidence the triager asked for, and never argue about severity without new evidence.",
+    "Accept a fix verification request when the program offers it, because verifying a fix can earn a bonus.",
+    "Never disclose before the fix, and never publish a proof of concept publicly until coordinated disclosure is agreed."
+  ],
+  "grep_patterns": [
+    "muse.connector_search",
+    "muse.skill_search"
+  ],
+  "probe_hints": [
+    "Chain a stored cross site scripting into session theft into account takeover, such as a payload that runs in an admin browser and exfiltrates a session token.",
+    "Prove cross site scripting with JavaScript executing in the victim context, and name the victim role and the action the script performs.",
+    "Give the confidentiality, integrity, and availability impact reasoning in one to three sentences each, and tie each sentence to evidence in your proof."
+  ],
+  "key_rules": [
+    "Test only products listed as in scope on the program page, and only inside the testing limits that page states.",
+    "Test only with accounts you own or accounts the program explicitly provides, and never touch another real user's account or data.",
+    "Never brute force credentials, never run denial of service tests, never destroy or alter data, and never exfiltrate data beyond what proves the impact.",
+    "Never disclose a finding publicly before the fix and coordinated disclosure, and never report the same finding to a third party first.",
+    "Tell the user first before submitting any report, and wait for the user's decision."
+  ],
+  "source_file": "custom-skills/intigriti-bug-bounty/SKILL.md"
+}
