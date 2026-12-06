@@ -46,7 +46,7 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 |---|---|---|
 | **Brain** | 35 bug-bounty skills codified as data (1,941 checklist items) + 77 hypothesis-first attack vectors | Signature list |
 | **Proof** | One curl per probe, control pairs, lab-confirmed findings only | Scanner output |
-| **Scale** | 132,125 unique tactics from a mutation engine, 134,400 exploits, 1,517 payloads, 4,393 probes, 23,287 CVEs mined | Fixed probe set |
+| **Scale** | 132,125 unique tactics from a mutation engine, 134,400 exploits, 1,517 payloads, 8,798 probes, 23,385 CVEs mined | Fixed probe set |
 | **Verdict** | Strict gate (CVSS ≥ 2.0, role check, same-day duplicate check) before anything is a candidate | Raw severity |
 | **Honesty** | Scanner leads are **leads, not findings** — every lead must be probe-confirmed | — |
 | **Footprint** | Python 3.8+ stdlib only. No dependencies to install, no API key required | — |
@@ -56,13 +56,13 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 | Knowledge | Count |
 |---|---|
 | External tools (Stage 3) | 36 |
-| Dynamic probes (one curl each) | 4,393 |
+| Dynamic probes (one curl each) | 8,798 |
 | Exploit templates | 134,400 |
 | Distinct payloads | 1,517 |
 | Unique tactics (mutation engine) | 132,125 |
 | Attack vectors | 77 |
 | Skills codified as data | 35 (1,941 checklist items) |
-| CVEs mined into the repo | 23,287 |
+| CVEs mined into the repo | 23,385 |
 
 ---
 
@@ -129,9 +129,10 @@ audits/<slug>-<version>/
 results-duplicate-post/
   low/
     W1/
-      poc.md              # executable PoC, single-curl steps
-      documentation.md    # description, root cause, impact, file:line
-      manual-test.md      # manual test guide
+      poc.md              # executable PoC, single-curl steps, each explained
+      documentation.md    # full report: description, root cause, impact,
+                          # how to reproduce, additional information
+      manual-test.md      # manual test guide (English + Indonesian)
       technique.md        # provenance: vector/probe/technique/finding tool
       patchstack-draft.md # draft ONLY — the tool never submits
   critical/
@@ -145,6 +146,16 @@ results-duplicate-post/
 
 Severity levels: `low/`, `medium/`, `high/`, `critical/` from the CVSS score, and `zero-day/` for findings with the Zero Day flag (not from the score). Each deduped finding (the same bug class from several vectors merged into ONE finding) records all its vectors in `technique.md`. Relevant verbose-log excerpts are embedded in `documentation.md` / `technique.md`, so each level folder is self-contained evidence.
 
+Each file is a complete report, not a stub:
+
+- `poc.md`, `documentation.md`, and `technique.md` open with a Standard Information block — plugin, version tested, bug type (explicit vulnerability class), severity, CVSS score + vector, attacker role, VDP/mVDP status, affected version range.
+- `poc.md` explains every curl step (what it sends, as which role, what to observe), then the expected result, negative controls, and cleanup.
+- `documentation.md` adds a "How to reproduce" narrative (log in as the attacker role → send each request in order → observe the impact) and an "Additional information" section: lab environment (WordPress/PHP versions, lab profile), references (CVE / Patchstack DB links when the finding matches a known entry, else the literal line `none`), and related findings in the same audit (else `none`).
+- `manual-test.md` carries the same Information block in English and Indonesian.
+- `patchstack-draft.md` carries the bug type in its Affected section.
+
+Every value comes from the finding itself; anything the pipeline genuinely does not record is an explicit `[FILL IN — ...]` placeholder, never invented evidence.
+
 ---
 
 ## CVE mining & `update-db`
@@ -153,10 +164,10 @@ Severity levels: `low/`, `medium/`, `high/`, `critical/` from the CVSS score, an
 
 The goal is to mine **every public WordPress CVE** and encode each one as probes + payloads + exploits, with the CVE ID kept as provenance, so audits test real historical bug classes instead of only hand-written patterns:
 
-- **Sources merged:** NVD API 2.0 (keywordSearch=wordpress, 23,528 records) and WPVulnerability (1,541 records across 28 audited-target slugs), deduplicated by CVE ID into the shipped snapshot `data/cve_corpus.sqlite3.gz.b64` (4 chunk files `.part00`–`.part03`, decoded + unpacked automatically on first use) — **23,612 records, 23,287 real CVE IDs**. WPScan, Patchstack DB, Wordfence, ExploitDB and GitHub Advisory DB are recorded as sources on the merged rows; see `data/cve_sources.json`.
-- **Tiered by detail quality:** Tier A (857 — a public proof of concept exists) become full probes; Tier B (1,741 — bug class + endpoint/parameter known) become template probes; Tier C (21,014 — minimal description only) are checklist entries, never fabricated probes.
-- **Refresh:** `wp-audit update-db --refresh` is real — it fetches fresh NVD pages (API key from env `NVD_API_KEY` raises the rate limit), rebuilds the corpus in a temp file, carries over WPVuln rows, and swaps it in only on success. `wp-audit update-db` without flags reports data-file ages + corpus counts; `--refresh --offline` verifies the shipped snapshot with no network.
-- **Scale reached:** the corpus is stored in SQLite and streamed (never all in RAM), so a low-memory machine can still run it. The merged libraries are **4,393 probes, 1,517 distinct payloads, 134,400 exploits** (see the counts table above — all computed live from the data files).
+- **Sources merged:** NVD API 2.0 (keywordSearch=wordpress, 23,536 results, filtered to WordPress records), WPVulnerability (1,541 records across 28 audited-target slugs), and ExploitDB (1,472 WordPress-tagged entries mined from `files_exploits.csv` + PoC files fetched on demand — 1,131 ExploitDB-sourced rows in the snapshot: 670 CVE records enriched with PoC technique detail, 461 new `EDB-` records), deduplicated by CVE ID into the shipped snapshot `data/cve_corpus.sqlite3.gz.b64` (5 chunk files `.part00`–`.part04`, decoded + unpacked automatically on first use) — **24,171 records, 23,385 real CVE IDs** (see `docs/wiki/CVE-mining-and-update-db.md`). WPScan, Patchstack DB and Wordfence are recorded as sources on the merged rows; see `data/cve_sources.json`.
+- **Tiered by detail quality:** Tier A (1,566 — a public proof of concept exists) become full probes; Tier B (6,025 — bug class + endpoint/parameter known) become template probes; Tier C (16,580 — minimal description only) are checklist entries, never fabricated probes.
+- **Refresh:** `wp-audit update-db --refresh` is real — it fetches fresh NVD pages (API key from env `NVD_API_KEY` raises the rate limit), rebuilds the corpus in a temp file, carries over WPVuln rows, mines ExploitDB WordPress entries (fetch failure keeps the previous ExploitDB-derived data and is reported), and swaps it in only on success. `wp-audit update-db` without flags reports data-file ages + corpus counts; `--refresh --offline` verifies the shipped snapshot with no network.
+- **Scale reached:** the corpus is stored in SQLite and streamed (never all in RAM), so a low-memory machine can still run it. The merged libraries are **8,798 probes, 1,462 distinct payloads, 134,400 exploits**. (The info block shows 1,517 distinct payloads — the union of the derived payload catalog with the built-in context payloads.)
 
 The live counts in the table above are the honest numbers, computed from the repo's data files at render time.
 
@@ -451,17 +462,18 @@ then delete it) is documented in
 For targets that behave differently on a network, run the multisite checks against a local multisite lab (see [Lab setup](Lab-setup.md#multisite-lab) for the network setup steps):
 
 ```sh
-wp-audit multisite --dry-run                 # see the 21-check plan, no request sent
-wp-audit multisite redirection               # all three categories
+wp-audit multisite --dry-run                 # see the 24-check plan, no request sent
+wp-audit multisite redirection               # all four categories
 wp-audit multisite redirection --categories network-admin
 wp-audit multisite redirection --site2 http://127.0.0.1:8080/site2
 ```
 
-Three categories, 21 checks total, all lab-only and sent through the same single-curl lab transport as the main probe library:
+Four categories, 24 checks total, all lab-only and sent through the same single-curl lab transport as the main probe library:
 
 - **network-admin** (7) — subsite admins reaching `/wp-admin/network/*`, network settings, site/user management, and site creation.
 - **subsite-isolation** (7) — one subsite's posts, settings, comments, users, and media leaking to another subsite's subscribers via REST, AJAX, or admin screens.
 - **cross-subsite** (7) — leaks through shared tables/options: the global users table, network capabilities in `users/me`, main-site posts/pages readable through subsite endpoints, other subsites' uploads paths, and network REST namespaces advertised on a subsite.
+- **tenant-isolation** (3) — one tenant reaching another tenant's network options, settings context, or network users via REST (only meaningful in a lab converted with the multisite profile).
 
 Results go to `audits/multisite-<slug>/multisite.json`. A CONFIRMED result is a lead, not a finding — confirm impact and scope first. Subsite-admin checks are out-of-scope-mvdp-only (they only count when the target has a confirmed managed VDP).
 
@@ -640,7 +652,7 @@ wp-audit clean --dry-run
 wp-audit clean --older-than 30
 wp-audit backup
 
-# P2 (real in v1.1 — except `sync`, which stays an honest stub):
+# P2 (real; `sync` is file-based export/import since v1.2):
 wp-audit todo
 wp-audit sync export wp-audit-state.tar.gz
 wp-audit skillgap akismet
@@ -824,7 +836,7 @@ All audit knowledge lives in `data/` as JSON — add knowledge without changing 
 - **`data/patterns.json`** — static patterns: sinks, entry points, and hints about their guards. Adding one pattern = adding one JSON object with `id`, `kind`, `regex`/`grep`, and guard notes.
 - **`data/attack_matrix.json`** — attack-vector matrix (77 vectors, 17 categories): each vector holds a hypothesis, the guard to look for, and the missing condition (hypothesis → guard → missing condition → variant). Used by `matrix.py` to order vectors per plugin type. Three vectors are still design-only, marked `"status": "planned"` (`abilities-mcp`, `multisite-tenant-isolation`, `business-logic-workflow` — no probes yet).
 - **`data/plugin_profiles.json`** — plugin-type profiles (e.g. form, SEO, e-commerce) → priority vectors.
-- **`data/probe_library.json`** — dynamic probe templates (4,393 probes): one probe = one curl (method, path, role, expected, control). Probes can declare `depends_on` (chaining DSL: nonce from step 1 → step 2), `positive_control` + `negative_control` (control-pair enforcement — a finding is not CONFIRMED if either control fails), and `extract` (grab variables from a response for the next step). Add a new probe by filling in the same fields; don't write multi-payload scripts.
+- **`data/probe_library.json`** — dynamic probe templates (8,798 probes): one probe = one curl (method, path, role, expected, control). Probes can declare `depends_on` (chaining DSL: nonce from step 1 → step 2), `positive_control` + `negative_control` (control-pair enforcement — a finding is not CONFIRMED if either control fails), and `extract` (grab variables from a response for the next step). Add a new probe by filling in the same fields; don't write multi-payload scripts.
 - **`data/canaries.json`** — payload/canary library: curated payloads per class with lab-safe markers for reliable detection.
 - **`data/probe_chains.json`** — probe chains (exploit-chain builder): two weak findings that chain into one bigger impact.
 - **`data/semgrep-wp.yml`** — custom PHP/WP semgrep ruleset (missing cap check, missing nonce, echo superglobal, unserialize without allowed_classes, etc.) for Stage 3.
@@ -832,68 +844,6 @@ All audit knowledge lives in `data/` as JSON — add knowledge without changing 
 - **`data/skills/`** — all 35 bug bounty/hunting skills codified as JSON (1,941 checklist items) + `skills_index.json`. Used by `skills.py` to map bug classes / vectors to the relevant skill.
 
 Rules: data files may use a `"_notes"` field for comments. Never put any secret in the repo — the dummy lab password only exists in `config.py` with a clear LAB-ONLY comment, and is never used against a non-local host.
-
----
-
-## Roadmap
-
-### v1.1 — done in this round
-
-- [x] **Tactics max is the true total** — `--tactics max` = **132,125** (72 templates × 12 operators, chained to depth 3); the old 99,999 cap is gone everywhere, including the test bound.
-- [x] **P2 modules are real, not stubs** — fuzz execution (lab-only), threat-model card, learn mode, target comparison, dependency graph, skill-gap analyzer, TODO queue, PDF export (pure-stdlib PDF writer), guard-database auto-skip, wordlist persistence (`wpaudit/fuzz.py`, `threatmodel.py`, `learn.py`, `compare.py`, `depgraph.py`, `skillgap.py`, `todo.py`, `pdf_export.py`, `guarddb.py`, `wordlists.py`). The only remaining stub is **`sync`** (multi-device sync genuinely needs a server, and none exists — it answers with a clear message, exit 2, not fake results).
-- [x] **Mass-tactic binder** (`wpaudit/binder.py`) wired into Stage 2 — tactics bind to real endpoints before running; multipart file-upload runner, `sink-unserialize` + `sink-csv` coverage, improved same-file heuristic, SSRF out-of-band listener, shortcode seeded fixtures.
-- [x] **Per-type object factory** (`wpaudit/factory.py`) wired into Stage 2 — plugin-specific fixtures for dynamic probes.
-- [x] **Plugin-type finder, no cap** — 16 types → **480 types** (402 plugin: 70 archetypes + 332 niches; 78 theme: 19 archetypes + 59 niches), two-level taxonomy (broad archetype + niche label), data-driven from WordPress.org categories/tags and CVE-corpus slugs. Every type has profiler keywords, a factory spec, and a bug-class mapping. This round finishes the finder — there is no planned expansion left.
-- [x] **HackerOne mode is WordPress-plugin programs only** — the scope gate in `wpaudit/hackerone.py` / `h1ready.py` / `bounty.py` auto-rejects non-WordPress-plugin programs (Airbnb, PayPal, Shopify, GitLab are out of scope for this tool; only WP-plugin programs like Automattic are allowed). The trial-report tracker is unchanged: 3 pooled trial reports, refill on Triaged/Resolved, 90-day pause if all 3 are spent with no triage.
-- [x] **Locale hooks wired** — user-facing strings go through `wpaudit/i18n.py`; English is the default, Indonesian renders only with `lang=id`. No Indonesian text in the public repo outside the locale data.
-- [x] **Per-probe controls** — `data/probe_controls.json` (4,090 entries): `positive_control` / `negative_control` / `depends_on` on the probe data; a finding is not CONFIRMED if a control that ran failed.
-- [x] **Real duplicate check** — the pre-submit check parses the actual Patchstack DB entry list (title, affected versions, entry link) and cross-checks matches against the local CVE corpus (23,287 CVEs). It still cannot see private or unpublished reports — a `possible-duplicate` match needs a human to open the linked entry.
-- [x] **New attack vectors, all CVE-provenanced** — AI endpoints (17 probes), webhooks as their own vector class (incoming-auth + outgoing-SSRF, 9 probes), DOM/postMessage + timing (16 probes), email/session vectors (12 probes), multisite mode (21 checks: network-admin, subsite isolation, cross-subsite). Matrix is now **77 vectors**; 3 vectors remain design-only (`abilities-mcp`, `multisite-tenant-isolation`, `business-logic-workflow`).
-- [x] **Audit from local ZIP / direct URL** — `wp-audit <path-to-zip>` / `--zip` / `--url` (including beta builds such as a Drive link), with a loud slug-mismatch warning when the extracted folder does not match the requested slug.
-- [x] **Golden fixtures** — `data/golden-target/` (deliberately vulnerable sample plugin, 28 planted bugs with a manifest so the catch rate is measurable) and `data/golden-clean/` (deliberately clean sample plugin, for the false-positive rate). Lab-only, clearly marked as intentionally vulnerable/clean, never to be installed outside the local lab.
-- [x] **Tier C promotion pass** — 21,014 checklist-only CVE descriptions mined for endpoint/param patterns; 176 promoted to Tier B probes. Tiers now A 857 / B 1,918 / C 20,837.
-- [x] **Small correctness fixes** — doctor's MariaDB check now does a real MySQL-protocol handshake (no false-positive on a plain TCP listener); hotspot function column no longer shows `file:line` twice; dry-run probe labels disambiguated.
-- [x] **Patchstack draft validator** — `wp-audit draft-check` validates a generated draft against Patchstack's required fields (title, description, PoC, impact, CVSS, affected versions, fixed version) and reports exactly which are missing.
-- [x] **Coverage statement per audit** — every report states what was NOT tested and why; a "NO FINDING" never reads as "100% safe".
-- [x] **WordPress core checksum verification** — `wp-audit wpcore verify` checks lab core files against wordpress.org checksums; warns, never blocks.
-- [x] **Patchstack submission tracker** (`wpaudit/submissions.py`) — ships EMPTY by default; records live only in the user's local state dir (`~/.config/wp-audit/submissions.json`), never in the repo.
-- [x] **Lab compatibility pre-check** (`wpaudit/compat.py`) — warns about missing WP/PHP versions or dependencies and auto-installs what it can (lab-only), then continues the audit; unresolvable gaps go into the coverage statement.
-- [x] **Audit presets** — `quick` (10,000 tactics, core vectors) / `full` (default 50,000) / `deep` (132,125, all vectors), chosen at the end of the menu-driven audit flow, replacing the old numeric tactics prompt. CLI `--tactics N|max` is unchanged.
-- [x] **update-db regenerates all four derived artifacts** — after a corpus refresh, probes, payloads, exploits, AND vectors are re-derived atomically (rebuild in temp, swap only on success, rollback on failure); `update-db --refresh` prints before → after counts for all four. Live counts: **4,393 probes, 1,517 payloads, 134,400 exploits, 77 vectors**.
-- [x] **Lab profiles** — `lab up --profile woocommerce/multisite/lms` pre-installs the common dependencies for that profile.
-- [x] **Full JS bundle mining** (`wpaudit/jsmine.py`, part of Stage 1 static) — mines ALL JavaScript in the target: every `.js` asset including minified bundles, inline `<script>` blocks in PHP templates, and `.map` source maps. Extracts AJAX actions, REST routes, fetch/XHR URLs, nonces, DOM XSS sinks, postMessage listeners + origin checks, prototype pollution sinks, client-side redirects, hardcoded secrets, client-side logic flaws, third-party scripts/CDNs + missing SRI, `wp_localize_script` / PII data, browser-storage secrets, and vulnerable JS library versions. Findings feed the static summary AND the probe plan.
-- [x] **Hunt dedupe** — `wp-audit hunt` skips slugs already audited unless a new version was released since the last audit (`--re-audit` overrides).
-- [x] **Round report generator** (`wpaudit/round_report.py`) — `wp-audit round-report [audits-dir]` aggregates a whole round into one summary markdown (per-target verdict, confirmed findings by severity, parked in ledger with ledger entry numbers, clean targets, unknown/unreadable audits).
-- [x] **Doctor corpus-integrity check** — `wp-audit doctor` now runs **9 checks** (banner, menus, info-block counts, info-block format, narrow widths, key parser, ui helpers, windowing, corpus integrity); a corrupt or truncated probe library / CVE corpus fails loudly.
-- [x] **CVE mining** — mine every public WordPress CVE (NVD, WPScan, Patchstack, ExploitDB, Wordfence, WPVulnerability) into probes + payloads + exploits, CVE ID kept as provenance. Corpus merged: 23,612 records / 23,287 real CVE IDs in the shipped snapshot `data/cve_corpus.sqlite3.gz.b64` (4 chunk files); real `wp-audit update-db` command built.
-- [x] **Thousands-scale probe/payload/exploit libraries** — the CVE corpus merged into `data/`, stored in SQLite and streamed: 4,393 probes, 1,517 distinct payloads, 134,400 exploits.
-- [x] **Systematic fuzzing** (`wpaudit/fuzz.py`) — real execution on top of the mutation engine + massprobe: `plan_fuzz` builds the plan, `run_fuzz` executes it against the local lab only (one curl per request, 60/min cap, checkpointing, triage of interesting responses).
-- [x] **Guard database auto-skip** — probes whose guard signature was already confirmed dead are skipped before they run (`guarddb.should_skip_probe` / `filter_probes`, wired into `probes.run_plan` and `massprobe.run_mass_probes`); learning a guard from audit results is still manual via `guard learn`.
-- [x] **Threat-model card, learn mode, target comparison, dependency graph, skill-gap analyzer, TODO queue, PDF export** — all real (`wpaudit/threatmodel.py`, `learn.py`, `compare.py`, `depgraph.py`, `skillgap.py`, `todo.py`, `pdf_export.py` — the PDF writer is pure stdlib, hand-built PDF objects).
-- [x] **License: Apache 2.0 from v1.1 onward** — v0.1.0 was MIT; from v1.1 the project is Apache License 2.0 (forward-only — already-published MIT versions stay MIT).
-
-### v1.2 — planned
-
-- [ ] **Auto lab profiles (P0)** — the lab shapes itself to the target instead of the operator picking a profile by hand.
-  - **Detection (at hunt/shortlist time, confirmed at Stage 1; no lab needed):** the metadata the hunt already fetches — wordpress.org tags/categories + plugin-type profiler (480 types) — classifies the target and its profile need before any audit runs, so the shortlist itself shows the needed profile (`woocommerce` in tags/categories → `woocommerce` profile; `learnpress` / `lifterlms` / `tutor` → `lms` profile; multisite plugins → `multisite` profile). Stage 1 confirms it from the target's actual `Requires Plugins:` header.
-  - **Selective auto-apply (before dynamic probes):** reuses the compat pre-check installer (wp-cli, lab-only). Only the detected profile(s) are applied, never all of them: a kitchen-sink lab wastes setup time on every audit and changes what the probes measure. The lab is stateful — once a profile is installed it stays for the next target that needs it.
-  - **Bulk hunts / queue:** targets are grouped by detected profile so the lab is set up once per group instead of once per target.
-  - **Multisite is gated, never silent:** converting the lab into a network is semi-permanent (going back needs a snapshot restore) and changes role/user handling and activation scope, so it applies only when the target genuinely needs it. Detection always runs first (profiler + `Requires Plugins` + tags): if the target is a multisite plugin, a confirmation prompt appears — once per lab conversion, not once per audit. The GUI has an **"Allow multisite auto"** checkbox (setting `lab.allow_multisite_auto`, CLI `--allow-multisite-auto`): when ON, detection still runs but a multisite result converts the lab automatically with no prompt; when OFF (default), the prompt asks first. A snapshot is taken before converting.
-  - **Profile interaction rules:** WooCommerce + LMS coexist (only two LMS plugins conflict with each other — overlapping course types and roles). Multisite + WooCommerce/LMS still runs, but on a network: per-site roles and activation scope differ from single-site, so results are read as network results, not single-site results.
-  - **Off switch:** `lab.auto_profiles` setting (default ON) + `--skip-profile-auto` per run. Detection misses (undeclared dependencies) are still caught by the compat pre-check and recorded in the coverage statement — never silently skipped.
-  - **GUI surfacing:** the Lab screen shows "Detected profile: WooCommerce (auto)" with the auto-apply toggle, and queue runs show an "Applying <profile> profile…" step.
-- [ ] **Web GUI implementation (P0)** — the local-only GUI from the concept (dashboard, audit runner with live log, results browser, ledger, hunt queue, lab, corpus, settings), stdlib-only server on `127.0.0.1`, CLI stays the brain and source of truth. Includes the **Shortlist builder** (Hunt screen): install-category picker, cold/type/severity filters, per-candidate profile chips, add to queue grouped by detected profile — the same hunt engine as the CLI. Milestones M1 prototype → M2 full → M3 polish.
-- [ ] **v1.2 candidates (P1)** — the three design-only vectors (`abilities-mcp`, `multisite-tenant-isolation`, `business-logic-workflow`) and watch mode. Multi-device sync stays out of scope: it genuinely needs a server, and none exists.
-
-### Honestly still stub / planned (not done)
-
-- [ ] **Multi-device sync** (`wpaudit/sync.py`) — honest stub: it genuinely needs a server, and none exists. Answers with a clear message, exit 2, never fake results.
-- [ ] **Three planned vectors** (design only, no probes yet) — `abilities-mcp`, `multisite-tenant-isolation`, `business-logic-workflow`, marked `"status": "planned"` in `data/attack_matrix.json`.
-- [ ] **Watch mode** — design exists; not implemented in this round.
-
-### Design rule (not a feature)
-
-- **The ledger is a parking lot, not a retest queue.** There is no ledger-retest feature by design: the hunter re-tests parked ledger findings himself during a hunt, and the ledger starts EMPTY before a hunt.
 
 ---
 
@@ -930,7 +880,7 @@ wp-audit lab up                    # start the lab (OK! if already running)
 - **Automatic `install_plugin` is still experimental.** Installing plugins into the lab via the tool is not yet stable across all WP versions; if it fails, install manually from the zip then re-run the dynamic phase.
 - **Systematic fuzzing = massprobe + fuzz execution.** `wpaudit/fuzz.py` now executes its plan against the local lab only (one curl per request, 60/min cap, checkpointing, triage); systematic fuzzing also lives via the mutation engine + massprobe (thousands of parallel probes + triage). ffuf + wordlists enter Stage 3 gradually, and per-target wordlists persist in `hunt/wordlists/<slug>.txt`. The probe library holds hand-written probes per pattern.
 - **The guard database is already real.** `wpaudit/guarddb.py` stores guards/false positives per plugin and Stage 1 skips static findings already marked (`guard learn` / `guard list`); what's not there yet: automatic learning from audit results (still manual via `guard learn`).
-- **HackerOne mode is WordPress-plugin programs only, and it is real.** The scope gate auto-rejects non-WordPress-plugin programs; the trial-report tracker (`wpaudit/hackerone.py`) is real: 3 allowance, refill on Triaged/Resolved, 90-day pause — but the initial state must be verified against the HackerOne banner. `h1-ready` checks H1 draft readiness (trial budget, scope, duplicates, evidence) — PARK findings (static-only) do NOT count as lab-confirmed. Multi-device sync stays an honest stub because it needs a server, and watch mode is design-only.
+- **HackerOne mode is WordPress-plugin programs only, and it is real.** The scope gate auto-rejects non-WordPress-plugin programs; the trial-report tracker (`wpaudit/hackerone.py`) is real: 3 allowance, refill on Triaged/Resolved, 90-day pause — but the initial state must be verified against the HackerOne banner. `h1-ready` checks H1 draft readiness (trial budget, scope, duplicates, evidence) — PARK findings (static-only) do NOT count as lab-confirmed. Multi-device sync is file-based export/import (`wp-audit sync export` / `sync import`, no server); network/server sync stays out of scope because it needs a server, and none exists. Watch mode (`wp-audit watch`) is real: it checks watched slugs for new versions and new disclosures.
 - **The duplicate check cannot prove there are no private duplicates.** It checks the actual published Patchstack entries (plus the local CVE corpus and the NVD/WPScan feed) and reports matched entries with links — but it cannot see private or unpublished reports, entries the DB page does not expose (a partial/truncated list), or a same-day report filed after the check ran. A `possible-duplicate` match still needs a human to open the linked entry and confirm it. Speed (proof → draft in the same session) remains the main defense against a same-day duplicate.
 - **Downloads through the proxy sometimes get cut off.** `download_binary()` uses retry (5x) + resume Range + Content-Length verification + zip validation; if the proxy keeps cutting off, try again later.
 - **The dynamic phase has only been tested against the local lab.** Snapshot/restore has not been tested against a real MariaDB in all environments.

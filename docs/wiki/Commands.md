@@ -1,6 +1,6 @@
 # Commands
 
-The full command reference for wp-audit v1.1.0. Run `wp-audit --help` for the same list on your machine. The only command still an honest stub is `wp-audit sync` (multi-device sync needs a server, and none exists — it answers with a clear message, not fake results).
+The full command reference for wp-audit v1.1.0. Run `wp-audit --help` for the same list on your machine. Every command listed here is real — there are no stubs left: `wp-audit sync` is file-based export/import (see below), `wp-audit update-db` refreshes the corpus, and `wp-audit watch` checks watched slugs for new versions and disclosures.
 
 ## Audits
 
@@ -140,10 +140,19 @@ wp-audit --version
 wp-audit --help
 ```
 
-## Still stub (honest — no fake results)
+## Web GUI (local only)
+
+```sh
+wp-audit gui                 # start the local GUI on http://127.0.0.1:8765
+wp-audit gui --port 9000     # same, on another local port
+```
+
+The GUI is a stdlib-only web server for the same CLI underneath it — dashboard, audit runner with a live log, results browser, ledger, hunt queue with a Shortlist builder (install-category picker, cold/type/severity filters, per-candidate profile chips, add to queue grouped by detected profile), lab, corpus & update-db, and settings. It reads and writes the same files as the CLI (`audits/`, `results-<slug>/`, ledger, queue state, `config.yaml`), so CLI and GUI stay in sync by construction. It binds `127.0.0.1` only and never exposes the lab or any secret; the lab safety lock still applies. Settings: `gui.port` (default 8765), `gui.theme` (`dark` default / `light`).
+
+## Sync (file-based, no server)
 
 ```sh
 wp-audit sync export wp-audit-state.tar.gz
 ```
 
-Multi-device sync genuinely needs a server, and none exists — the command answers with a clear message (exit 2). Everything else listed as a stub in earlier versions is real in v1.1: `wp-audit update-db` refreshes the corpus and re-derives all four artifacts (see [CVE mining & update-db](CVE-mining-and-update-db.md)), and `todo`, `skillgap`, and `pdf report` are real commands.
+Multi-device sync is file-based export/import: `sync export` writes a state bundle (hunt state, watchlist, sessions, notes, credits, todo list, audits index, non-secret config — never audit dirs, results folders, or secrets), and `sync import` merges it, never silently overwriting newer local state. Network/server sync stays out of scope: it needs a server, and none exists.

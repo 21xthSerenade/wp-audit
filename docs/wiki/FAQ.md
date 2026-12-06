@@ -31,12 +31,12 @@ They are computed from the data files at startup and verified by `wp-audit docto
 | Knowledge | Count (v1.1.0) |
 |---|---|
 | External tools (Stage 3) | 36 |
-| Dynamic probes (one curl each) | 4,393 |
+| Dynamic probes (one curl each) | 8,798 |
 | Exploit templates | 134,400 |
 | Distinct payloads | 1,517 |
 | Unique tactics (mutation engine) | 132,125 |
 | Attack vectors | 77 |
-| CVEs mined into the repo | 23,287 |
+| CVEs mined into the repo | 23,385 |
 
 ## Why is a finding PARKed instead of submitted?
 

@@ -31,7 +31,7 @@ Output: `static.json`.
 
 Lab probes, one curl per probe, against `localhost` only.
 
-- **Probe library** (`data/probe_library.json`, 4,393 probes): each probe declares method, path, role, expected status/marker, `depends_on` chaining (nonce from step 1 → step 2), `positive_control` + `negative_control` (a finding is not CONFIRMED if either control fails), and `extract` (grab variables for the next step).
+- **Probe library** (`data/probe_library.json`, 8,798 probes): each probe declares method, path, role, expected status/marker, `depends_on` chaining (nonce from step 1 → step 2), `positive_control` + `negative_control` (a finding is not CONFIRMED if either control fails), and `extract` (grab variables for the next step).
 - **Mass-tactic binder** (`wpaudit/binder.py`): binds generated tactics to the target's real endpoints — tactic families are matched to discovered routes/params, screen probes confirm reachability, only bound tactics run in full.
 - **Per-type object factory** (`wpaudit/factory.py`): builds the plugin-specific objects a probe needs (forms, products, courses, …) from the plugin-type profile, so dynamic probes don't fail for lack of a fixture.
 - **Mutation engine** (`wpaudit/mutations.py`): 132,125 unique tactics from base templates × mutation operators chained to depth 3, generated streaming (never all in RAM). Per-run budget `--tactics N` / `--tactics max` (1–132,125, default 50,000).
@@ -97,11 +97,14 @@ audits/<slug>-<version>/
 results-<slug>/
   low/ | medium/ | high/ | critical/ | zero-day/
     <FindingID>/
-      poc.md              # executable PoC, single-curl steps
-      documentation.md    # description, root cause, impact, file:line
-      manual-test.md      # manual test guide
+      poc.md              # executable PoC, single-curl steps, each explained
+      documentation.md    # full report: description, root cause, impact,
+                          # how to reproduce, additional information
+      manual-test.md      # manual test guide (English + Indonesian)
       technique.md        # provenance: vector/probe/technique/finding tool
       patchstack-draft.md # draft ONLY — the tool never submits
 ```
 
 Severity folders come from the CVSS score; `zero-day/` is for findings with the Zero Day flag, not from the score. Deduped findings (same bug class from several vectors merged into ONE finding) record all their vectors in `technique.md`. Verbose-log excerpts are embedded in `documentation.md` / `technique.md`, so each folder is self-contained evidence.
+
+Each file is a complete report, not a stub: `poc.md`, `documentation.md`, and `technique.md` open with a Standard Information block (plugin, version tested, bug type, severity, CVSS score + vector, attacker role, VDP/mVDP status, affected version range); `poc.md` explains every curl step; `documentation.md` adds a "How to reproduce" narrative and an "Additional information" section (lab environment, references — CVE / Patchstack DB links when the finding matches a known entry, else the literal line `none` — and related findings in the same audit, else `none`); `manual-test.md` carries the same Information block in English and Indonesian; `patchstack-draft.md` carries the bug type in its Affected section. Values come from the finding itself; anything the pipeline genuinely does not record is an explicit `[FILL IN — ...]` placeholder, never invented evidence.
