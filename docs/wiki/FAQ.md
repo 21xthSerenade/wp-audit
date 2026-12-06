@@ -22,7 +22,7 @@ As long as it takes — the mutation engine can run thousands of tactics and pro
 
 ## What is `wp-audit update-db`?
 
-The upcoming CVE-corpus refresh command. Today it is an honest stub: it reports data-file ages and refuses to pretend a refresh happened. See [CVE mining & update-db](CVE-mining-and-update-db.md).
+The CVE-corpus refresh command. `wp-audit update-db` reports data-file ages + corpus counts; `--refresh` fetches fresh NVD data and rebuilds the corpus; `--refresh --offline` verifies the shipped snapshot with no network. See [CVE mining & update-db](CVE-mining-and-update-db.md).
 
 ## What do the live counts mean?
 
@@ -31,12 +31,12 @@ They are computed from the data files at startup and verified by `wp-audit docto
 | Knowledge | Count (v0.1.0) |
 |---|---|
 | External tools (Stage 3) | 36 |
-| Dynamic probes (one curl each) | 39 |
-| Exploit templates | 4,770 |
-| Distinct payloads | 80 |
+| Dynamic probes (one curl each) | 4,163 |
+| Exploit templates | 50,400 |
+| Distinct payloads | 1,517 |
 | Unique tactics (mutation engine) | 132,125 |
 | Attack vectors | 74 |
-| CVEs mined into the repo | 0 (upcoming) |
+| CVEs mined into the repo | 23,287 |
 
 ## Why is a finding PARKed instead of submitted?
 

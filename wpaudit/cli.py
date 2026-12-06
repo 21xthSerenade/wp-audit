@@ -20,7 +20,7 @@ Command:
     wp-audit stats               audit scoreboard (generic)
     wp-audit disclose ...        vendor disclosure email draft (Zephyr path)
     wp-audit hackerone ...       mode HackerOne + trial-report tracker
-    wp-audit watch|updatedb      (v1.1 stubs — real watchlist, core stub)
+    wp-audit watch|updatedb      watchlist (real) | updatedb --refresh rebuilds the CVE corpus
     wp-audit wpcore              check the lab WP version vs the latest
     wp-audit stage3              run Stage 3 (external tools, lab-only)
     wp-audit notify              test system notification
@@ -2172,6 +2172,12 @@ def _cmd_updatedb(rest, cfg):
     parser = argparse.ArgumentParser(prog="wp-audit updatedb")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--offline", action="store_true",
+                        help="with --refresh: verify/report the shipped "
+                             "corpus, no network")
+    parser.add_argument("--fetch-dir", default=None,
+                        help="directory with nvd_wordpress/ + wpvuln/ "
+                             "fetch files to rebuild from")
     return updatedb_mod.cmd_updatedb(parser.parse_args(rest))
 
 

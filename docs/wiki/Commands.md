@@ -121,7 +121,7 @@ wp-audit --help
 ## v1.1 stubs (honest — design only, no fake results)
 
 ```sh
-wp-audit update-db                   # CVE-corpus refresh — pipeline still to build
+wp-audit update-db                   # CVE-corpus refresh (real — rebuilds data/cve_corpus.sqlite3)
 wp-audit todo
 wp-audit sync export wp-audit-state.tar.gz
 wp-audit skillgap <slug>

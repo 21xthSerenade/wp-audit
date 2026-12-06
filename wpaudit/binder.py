@@ -3,7 +3,7 @@
 The problem this closes (BUILD-REPORT §8): the mutation engine
 (mutations.py, 132,125 tactics) produces tactic dicts that carry
 only a payload value — no endpoint, no parameter, no role — while
-the probe library (probes.py, 39 probes) runs against real
+the probe library (probes.py, 4,163 probes) runs against real
 endpoints but never uses the mass tactics. This module binds the
 two together:
 

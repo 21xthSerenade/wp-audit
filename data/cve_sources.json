@@ -1,0 +1,111 @@
+{
+ "built": "2026-12-06",
+ "counts": {
+  "classes": {
+   "auth-bypass": 935,
+   "business-logic": 19,
+   "cache-poisoning": 25,
+   "csrf": 2104,
+   "file-upload": 634,
+   "idor": 3169,
+   "info-disclosure": 988,
+   "lfi": 965,
+   "open-redirect": 99,
+   "other": 1953,
+   "rce": 507,
+   "sqli": 1830,
+   "ssrf": 264,
+   "ssti": 5,
+   "xss": 10111,
+   "xxe": 4
+  },
+  "cve_ids": 23287,
+  "skipped_non_wordpress": 539,
+  "slugs": {
+   "ai-engine": 16,
+   "all-in-one-seo-pack": 23,
+   "all-in-one-wp-migration": 13,
+   "duplicate-post": 6,
+   "duplicator": 16,
+   "elementor": 31,
+   "elementor-pro": 6,
+   "essential-addons-for-elementor-lite": 18,
+   "fluentform": 9,
+   "foogallery": 16,
+   "forminator": 35,
+   "give": 60,
+   "google-site-kit": 3,
+   "instagram-feed": 10,
+   "learnpress": 42,
+   "litespeed-cache": 15,
+   "mailchimp-for-wp": 13,
+   "nextgen-gallery": 38,
+   "ninja-forms": 60,
+   "redirection": 9,
+   "seo-by-rank-math": 14,
+   "tablepress": 3,
+   "tutor": 40,
+   "ultimate-member": 46,
+   "updraftplus": 13,
+   "wordpress-seo": 20,
+   "wp-members": 10,
+   "wp-user-avatar": 18,
+   "wpforms-lite": 20
+  },
+  "sources": {
+   "nvd": 90828,
+   "patchstack": 236,
+   "wordfence": 421,
+   "wpscan": 147,
+   "wpvuln": 57
+  },
+  "tiers": {
+   "A": 857,
+   "B": 1741,
+   "C": 21014
+  },
+  "total": 23612,
+  "wpvuln_only": 325
+ },
+ "note": "Shipped snapshot built from the raw fetch in wp-audit-cve-fetch (reference material, not part of the repo). Refresh with `wp-audit update-db`.",
+ "sources": [
+  {
+   "access": "keywordSearch=wordpress, paginated API (free key raises the rate limit)",
+   "fetched": "2026-12-06",
+   "name": "NVD API 2.0",
+   "records": 23528,
+   "url": "https://services.nvd.nist.gov/rest/json/cves/2.0"
+  },
+  {
+   "access": "per-plugin vulnerability files (28 audited-target slugs)",
+   "fetched": "2026-12-06",
+   "name": "WPVulnerability",
+   "records": 1541
+  },
+  {
+   "access": "per-slug, needs a free token (25 requests/day on the free tier); merged into the corpus when a token is configured",
+   "name": "WPScan API v3",
+   "url": "https://wpscan.com/api/v3/plugins/{slug}"
+  },
+  {
+   "access": "per-plugin pages + TI API v2; merged as a source on WPVuln records",
+   "name": "Patchstack DB",
+   "url": "https://patchstack.com/database"
+  },
+  {
+   "access": "per-plugin pages; merged as a source on WPVuln records",
+   "name": "Wordfence Intel",
+   "url": "https://www.wordfence.com/threat-intel/vulnerabilities"
+  },
+  {
+   "access": "git clone https://gitlab.com/exploit-database/exploitdb.git; Tier A proof-of-concept references",
+   "name": "ExploitDB",
+   "url": "https://gitlab.com/exploit-database/exploitdb.git"
+  },
+  {
+   "access": "OSV API queries per ecosystem; merged when present",
+   "name": "GitHub Advisory DB / OSV.dev",
+   "url": "https://osv.dev"
+  }
+ ]
+}

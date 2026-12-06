@@ -183,10 +183,17 @@ class TestExploits(unittest.TestCase):
         with self.assertRaises(ValueError):
             exploits.payloads_for_context("xss", "no-such-context")
 
-    def test_count_in_range_1k_10k_and_exact(self):
+    def test_count_tens_of_thousands_and_exact(self):
+        # v1.1 Task 2 (CVE mining + expansion) deliberately grows the
+        # exploit count into the tens of thousands: 62 templates
+        # (47 base + 15 CVE-anchored) x contexts x the expanded slot
+        # values (6 endpoints x 10 params x 3 roles x 4 sinks).
+        # exploits.py itself says the old 1k-10k range is "not a cap",
+        # so the upper bound here is 200,000 — a guard against runaway
+        # growth, not a target.
         total = exploits.count_exploits()
-        self.assertGreaterEqual(total, 1000)
-        self.assertLessEqual(total, 10000)
+        self.assertGreaterEqual(total, 10000)
+        self.assertLessEqual(total, 200000)
         print("total exploit combinations: %d" % total)
         for cls in sorted({t["bug_class"]
                            for t in exploits.EXPLOIT_TEMPLATES}):

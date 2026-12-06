@@ -29,7 +29,7 @@ Output: `static.json`.
 
 Lab probes, one curl per probe, against `localhost` only.
 
-- **Probe library** (`data/probe_library.json`, 39 probes): each probe declares method, path, role, expected status/marker, `depends_on` chaining (nonce from step 1 → step 2), `positive_control` + `negative_control` (a finding is not CONFIRMED if either control fails), and `extract` (grab variables for the next step).
+- **Probe library** (`data/probe_library.json`, 4,163 probes): each probe declares method, path, role, expected status/marker, `depends_on` chaining (nonce from step 1 → step 2), `positive_control` + `negative_control` (a finding is not CONFIRMED if either control fails), and `extract` (grab variables for the next step).
 - **Mass-tactic binder** (`wpaudit/binder.py`): binds generated tactics to the target's real endpoints — tactic families are matched to discovered routes/params, screen probes confirm reachability, only bound tactics run in full.
 - **Per-type object factory** (`wpaudit/factory.py`): builds the plugin-specific objects a probe needs (forms, products, courses, …) from the plugin-type profile, so dynamic probes don't fail for lack of a fixture.
 - **Mutation engine** (`wpaudit/mutations.py`): 132,125 unique tactics from base templates × mutation operators chained to depth 3, generated streaming (never all in RAM). Per-run budget `--tactics N` / `--tactics max` (1–99,999, default 50,000).

@@ -127,6 +127,10 @@ _HINT_PATTERNS = [
     ("parameter", re.compile(
         r"['\"`]([A-Za-z0-9_\-]+)['\"`]\s+"
         r"(?:parameter|field|argument)", re.I)),
+    # Unquoted name first: "via the title parameter to admin.php".
+    ("parameter", re.compile(
+        r"\b([A-Za-z0-9_\-]+)\s+(?:parameter|field|argument)\b",
+        re.I)),
     ("get_param", re.compile(r"\$_GET\[['\"]([A-Za-z0-9_\-]+)['\"]\]")),
     ("post_param", re.compile(r"\$_POST\[['\"]([A-Za-z0-9_\-]+)['\"]\]")),
     ("request_param", re.compile(
@@ -191,7 +195,32 @@ def extract_hints(cve):
                 hints[key] = merged
         except re.error:
             continue  # a bad pattern must not kill the whole mapping
+    # The "parameter" pattern also matches prose like "parameter to
+    # wp-login.php" — "to" is not a parameter name. Drop stopwords so
+    # hints only carry plausible identifiers.
+    params = hints.get("parameter")
+    if params:
+        clean = [value for value in params
+                 if value.lower() not in _PARAM_STOPWORDS
+                 and not value.isdigit()]
+        if clean:
+            hints["parameter"] = clean
+        else:
+            del hints["parameter"]
     return hints
+
+
+# Words the "parameter" hint pattern catches from prose ("parameter
+# to ...", "parameter in ...") that are never parameter names.
+_PARAM_STOPWORDS = frozenset({
+    "to", "in", "the", "a", "an", "via", "parameter", "field",
+    "argument", "is", "are", "was", "were", "of", "for", "with",
+    "on", "and", "or", "it", "its", "this", "that", "be", "by",
+    "at", "from", "as", "into", "through", "when", "which",
+    "vulnerable", "affected", "unspecified", "unknown", "arbitrary",
+    "user", "supplied", "malicious", "certain", "specific", "remote",
+    "multiple", "various", "several", "one", "two", "three",
+})
 
 
 def _skipped_entry(cve, cwe, reason):

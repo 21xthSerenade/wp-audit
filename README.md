@@ -46,7 +46,7 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 |---|---|---|
 | **Brain** | 35 bug-bounty skills codified as data (1,941 checklist items) + 74 hypothesis-first attack vectors | Signature list |
 | **Proof** | One curl per probe, control pairs, lab-confirmed findings only | Scanner output |
-| **Scale** | 132,125 unique tactics from a mutation engine, 4,770 exploits, 80 payloads | Fixed probe set |
+| **Scale** | 132,125 unique tactics from a mutation engine, 50,400 exploits, 1,517 payloads, 4,163 probes, 23,287 CVEs mined | Fixed probe set |
 | **Verdict** | Strict gate (CVSS ≥ 6.5, role check, same-day duplicate check) before anything is a candidate | Raw severity |
 | **Honesty** | Scanner leads are **leads, not findings** — every lead must be probe-confirmed | — |
 | **Footprint** | Python 3.8+ stdlib only. No dependencies to install, no API key required | — |
@@ -56,12 +56,13 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 | Knowledge | Count |
 |---|---|
 | External tools (Stage 3) | 36 |
-| Dynamic probes (one curl each) | 39 |
-| Exploit templates | 4,770 |
-| Distinct payloads | 80 |
+| Dynamic probes (one curl each) | 4,163 |
+| Exploit templates | 50,400 |
+| Distinct payloads | 1,517 |
 | Unique tactics (mutation engine) | 132,125 |
 | Attack vectors | 74 |
 | Skills codified as data | 35 (1,941 checklist items) |
+| CVEs mined into the repo | 23,287 |
 
 ---
 
@@ -147,16 +148,16 @@ Severity levels: `low/`, `medium/`, `high/`, `critical/` from the CVSS score, an
 
 ## CVE mining & `update-db`
 
-**Status: upcoming — sources verified, pipeline not yet built.**
+**Status: live — the pipeline is built and the corpus is merged.**
 
 The goal is to mine **every public WordPress CVE** and encode each one as probes + payloads + exploits, with the CVE ID kept as provenance, so audits test real historical bug classes instead of only hand-written patterns:
 
-- **Sources verified:** NVD, WPScan, Patchstack DB, ExploitDB, Wordfence, WPVulnerability. A raw corpus fetch from NVD and WPVulnerability has already been done and is kept as reference material; it has **not** been merged into the repo's data files.
-- **Tiered by detail quality:** CVEs with a public PoC become full probes; class + parameter known becomes a template; minimal entries become a checklist item.
-- **Refresh:** the real `wp-audit update-db` command is still to be built. Today `wpaudit/updatedb.py` is an honest stub — it reports data-file ages and refuses to pretend a refresh happened. `wp-audit cve-probes <slug>` and `wp-audit cve-retest <slug>` already work against the historical CVE data the fetcher records.
-- **Scale target:** thousands-scale probe/payload/exploit libraries, stored in SQLite and streamed (not all in RAM), so a low-memory machine can still run them.
+- **Sources merged:** NVD API 2.0 (keywordSearch=wordpress, 23,528 records) and WPVulnerability (1,541 records across 28 audited-target slugs), deduplicated by CVE ID into the shipped snapshot `data/cve_corpus.sqlite3.gz.b64` (7.8 MB base64 of the gzipped SQLite corpus, decoded + unpacked automatically on first use) — **23,612 records, 23,287 real CVE IDs**. WPScan, Patchstack DB, Wordfence, ExploitDB and GitHub Advisory DB are recorded as sources on the merged rows; see `data/cve_sources.json`.
+- **Tiered by detail quality:** Tier A (857 — a public proof of concept exists) become full probes; Tier B (1,741 — bug class + endpoint/parameter known) become template probes; Tier C (21,014 — minimal description only) are checklist entries, never fabricated probes.
+- **Refresh:** `wp-audit update-db --refresh` is real — it fetches fresh NVD pages (API key from env `NVD_API_KEY` raises the rate limit), rebuilds the corpus in a temp file, carries over WPVuln rows, and swaps it in only on success. `wp-audit update-db` without flags reports data-file ages + corpus counts; `--refresh --offline` verifies the shipped snapshot with no network.
+- **Scale reached:** the corpus is stored in SQLite and streamed (never all in RAM), so a low-memory machine can still run it. The merged libraries are **4,163 probes, 1,517 distinct payloads, 50,400 exploits** (see the counts table above — all computed live from the data files).
 
-Until the pipeline lands, the live counts in the table above are the honest numbers: **39 probes, 80 payloads, 4,770 exploits, 0 CVEs mined into the repo**. The README will be updated when the corpus merges — no CVE-mining numbers are claimed before then.
+The live counts in the table above are the honest numbers, computed from the repo's data files at render time.
 
 ---
 
@@ -621,7 +622,7 @@ All audit knowledge lives in `data/` as JSON — add knowledge without changing 
 - **`data/patterns.json`** — static patterns: sinks, entry points, and hints about their guards. Adding one pattern = adding one JSON object with `id`, `kind`, `regex`/`grep`, and guard notes.
 - **`data/attack_matrix.json`** — attack-vector matrix (74 vectors, 17 categories): each vector holds a hypothesis, the guard to look for, and the missing condition (hypothesis → guard → missing condition → variant). Used by `matrix.py` to order vectors per plugin type. P2 vectors are marked `"status": "planned"` (design only).
 - **`data/plugin_profiles.json`** — plugin-type profiles (e.g. form, SEO, e-commerce) → priority vectors.
-- **`data/probe_library.json`** — dynamic probe templates (39 probes): one probe = one curl (method, path, role, expected, control). Probes can declare `depends_on` (chaining DSL: nonce from step 1 → step 2), `positive_control` + `negative_control` (control-pair enforcement — a finding is not CONFIRMED if either control fails), and `extract` (grab variables from a response for the next step). Add a new probe by filling in the same fields; don't write multi-payload scripts.
+- **`data/probe_library.json`** — dynamic probe templates (4,163 probes): one probe = one curl (method, path, role, expected, control). Probes can declare `depends_on` (chaining DSL: nonce from step 1 → step 2), `positive_control` + `negative_control` (control-pair enforcement — a finding is not CONFIRMED if either control fails), and `extract` (grab variables from a response for the next step). Add a new probe by filling in the same fields; don't write multi-payload scripts.
 - **`data/canaries.json`** — payload/canary library: curated payloads per class with lab-safe markers for reliable detection.
 - **`data/probe_chains.json`** — probe chains (exploit-chain builder): two weak findings that chain into one bigger impact.
 - **`data/semgrep-wp.yml`** — custom PHP/WP semgrep ruleset (missing cap check, missing nonce, echo superglobal, unserialize without allowed_classes, etc.) for Stage 3.
@@ -644,8 +645,8 @@ Rules: data files may use a `"_notes"` field for comments. Never put any secret 
 
 ### v1.1 — upcoming
 
-- [ ] **CVE mining** — mine every public WordPress CVE (NVD, WPScan, Patchstack, ExploitDB, Wordfence, WPVulnerability) into probes + payloads + exploits, CVE ID kept as provenance. Sources verified; raw corpus fetch done; pipeline + real `wp-audit update-db` still to build.
-- [ ] **Thousands-scale probe/payload/exploit libraries** — the CVE corpus merged into `data/`, stored in SQLite and streamed.
+- [x] **CVE mining** — mine every public WordPress CVE (NVD, WPScan, Patchstack, ExploitDB, Wordfence, WPVulnerability) into probes + payloads + exploits, CVE ID kept as provenance. Corpus merged: 23,612 records / 23,287 real CVE IDs in the shipped snapshot `data/cve_corpus.sqlite3.gz.b64`; real `wp-audit update-db` command built.
+- [x] **Thousands-scale probe/payload/exploit libraries** — the CVE corpus merged into `data/`, stored in SQLite and streamed: 4,163 probes, 1,517 distinct payloads, 50,400 exploits.
 - [ ] **Systematic fuzzing** (`wpaudit/fuzz.py`) — real `plan_fuzz` execution on top of the mutation engine + massprobe.
 - [ ] **Guard database auto-learning** — learn false positives from audit results automatically (today: manual via `guard learn`).
 - [ ] **Watch mode, HackerOne mode, PDF export, multi-device sync, skill-gap analyzer, TODO queue** — designs exist as honest stubs; commands return a v1.1 message, not fake results.
@@ -685,7 +686,7 @@ wp-audit lab up                    # start the lab (OK! if already running)
 - **Automatic `install_plugin` is still experimental.** Installing plugins into the lab via the tool is not yet stable across all WP versions; if it fails, install manually from the zip then re-run the dynamic phase.
 - **Systematic fuzzing = massprobe.** `wpaudit/fuzz.py` is still an honest stub (real `plan_fuzz`, execution not yet) — but systematic fuzzing already lives via the mutation engine + massprobe (thousands of parallel probes + triage). ffuf + wordlists enter Stage 3 gradually. The probe library holds hand-written probes per pattern.
 - **The guard database is already real.** `wpaudit/guarddb.py` stores guards/false positives per plugin and Stage 1 skips static findings already marked (`guard learn` / `guard list`); what's not there yet: automatic learning from audit results (still manual via `guard learn`).
-- **Watch / update-db / HackerOne mode / learn / compare / threat-model / depgraph / todo / sync / skillgap / PDF (v1.1).** Stubs + designs exist — commands return a clear v1.1 message, not fake results. The HackerOne trial-report tracker (`wpaudit/hackerone.py`) is already real: 3 allowance, refill on Triaged/Resolved, 90-day pause — but the initial state must be verified against the HackerOne banner. `h1-ready` checks H1 draft readiness (trial budget, scope, duplicates, evidence) — PARK findings (static-only) do NOT count as lab-confirmed.
+- **Watch / HackerOne mode / learn / compare / threat-model / depgraph / todo / sync / skillgap / PDF (v1.1).** Stubs + designs exist — commands return a clear v1.1 message, not fake results. The HackerOne trial-report tracker (`wpaudit/hackerone.py`) is already real: 3 allowance, refill on Triaged/Resolved, 90-day pause — but the initial state must be verified against the HackerOne banner. `h1-ready` checks H1 draft readiness (trial budget, scope, duplicates, evidence) — PARK findings (static-only) do NOT count as lab-confirmed.
 - **The duplicate check cannot prove there are no private duplicates.** Public checks only rule out duplicates already published — speed (proof → draft in the same session) remains its main defense.
 - **Downloads through the proxy sometimes get cut off.** `download_binary()` uses retry (5x) + resume Range + Content-Length verification + zip validation; if the proxy keeps cutting off, try again later.
 - **The dynamic phase has only been tested against the local lab.** Snapshot/restore has not been tested against a real MariaDB in all environments. Doctor can false-positive "MariaDB running" if another process is listening on port 3306.
@@ -724,7 +725,7 @@ No `results-<slug>/` folder means 0 findings — the audit was clean for the str
 As long as it takes — the mutation engine can run thousands of tactics and probes per audit, with checkpoints so you can resume. Use `--max-time 30m` to time-box, or `--tactics 20000` for a smaller budget.
 
 **What is `wp-audit update-db`?**
-The upcoming CVE-corpus refresh command. Today it is an honest stub: it reports data-file ages and refuses to pretend a refresh happened. See [CVE mining & `update-db`](#cve-mining--update-db).
+The CVE-corpus refresh command. `wp-audit update-db` reports data-file ages + corpus counts; `--refresh` fetches fresh NVD data and rebuilds the corpus; `--refresh --offline` verifies the shipped snapshot with no network. See [CVE mining & `update-db`](#cve-mining--update-db).
 
 **Where do I learn more?**
 The [wiki](docs/wiki/Home.md) has a quickstart, a full command reference, and per-stage guides. The verbose log (`progress.log` in each audit folder) is written in simple English so you can follow an audit live.

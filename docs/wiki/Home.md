@@ -11,20 +11,20 @@ All counts are computed from the data files at startup, never hardcoded. Verify 
 | Knowledge | Count |
 |---|---|
 | External tools (Stage 3) | 36 |
-| Dynamic probes (one curl each) | 39 |
-| Exploit templates | 4,770 |
-| Distinct payloads | 80 |
+| Dynamic probes (one curl each) | 4,163 |
+| Exploit templates | 50,400 |
+| Distinct payloads | 1,517 |
 | Unique tactics (mutation engine) | 132,125 |
 | Attack vectors | 74 |
 | Skills codified as data | 35 (1,941 checklist items) |
-| CVEs mined into the repo | 0 — see [CVE mining & update-db](CVE-mining-and-update-db.md) |
+| CVEs mined into the repo | 23,287 — see [CVE mining & update-db](CVE-mining-and-update-db.md) |
 
 ## Pages
 
 - [Quickstart](Quickstart.md) — install and run your first audit in 3 commands.
 - [Commands](Commands.md) — the full command reference.
 - [Audit stages](Audit-stages.md) — the 4-stage pipeline, files, and result folders.
-- [CVE mining & update-db](CVE-mining-and-update-db.md) — what exists today, what is upcoming.
+- [CVE mining & update-db](CVE-mining-and-update-db.md) — the live corpus, tiers, and the real `update-db` command.
 - [Lab setup](Lab-setup.md) — the local WordPress lab: check → install → verify → start.
 - [Settings](Settings.md) — severity focus, language, rate limit, auto-delete.
 - [Contributing](Contributing.md) — add audit knowledge as data, no Python needed.
