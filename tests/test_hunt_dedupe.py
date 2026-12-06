@@ -325,5 +325,87 @@ class TestBuildShortlistLegacyDedupe(unittest.TestCase):
                 self.assertIn("Skipped by hunt dedupe", fh.read())
 
 
+class TestShortlistProgress(unittest.TestCase):
+    """Live progress during the gather phase (wpaudit/hunt.py).
+
+    Regression for the 2026-12-07 phone report: building a critical
+    shortlist took minutes with a single "stage: gather" line in the
+    GUI log — the whole gather phase (up to 60 evaluations x 3 API
+    calls) was silent, which reads as stuck. gather_candidates now
+    logs one line per freshly evaluated candidate and one line per
+    page scanned with no new evaluation.
+    """
+
+    def _fetch_fn(self, installs=100000):
+        def fetch(slug, kind="plugin"):
+            return {"meta": {"slug": slug, "name": slug, "version": "1.0",
+                             "active_installs": installs,
+                             "last_updated": "2025-01-01",
+                             "changelog": ""},
+                    "patchstack": {"patched": 0, "present": 0,
+                                   "vdp_status": "not confirmed"},
+                    "cves": []}
+        return fetch
+
+    def test_gather_logs_each_evaluation(self):
+        lines = []
+
+        def query(kind, page, per_page):
+            if page > 1:
+                return []
+            return [{"slug": "slug-a", "active_installs": 600000},
+                    {"slug": "slug-b", "active_installs": 700000}]
+
+        evaluated, pages = hunt_mod.gather_candidates(
+            "critical", "plugin", 2, fetch_fn=self._fetch_fn(600000),
+            query_fn=query, log_fn=lines.append)
+        self.assertEqual(len(evaluated), 2)
+        self.assertTrue(any("slug-a" in line for line in lines))
+        self.assertTrue(any("slug-b" in line for line in lines))
+
+    def test_gather_logs_pages_without_new_evaluations(self):
+        lines = []
+
+        def query(kind, page, per_page):
+            if page == 1:
+                return [{"slug": "big-one", "active_installs": 5000000}]
+            if page == 2:
+                return [{"slug": "small-one", "active_installs": 5000}]
+            return []
+
+        evaluated, pages = hunt_mod.gather_candidates(
+            "low", "plugin", 1, fetch_fn=self._fetch_fn(5000),
+            query_fn=query, log_fn=lines.append)
+        self.assertEqual(len(evaluated), 1)
+        self.assertEqual(evaluated[0]["slug"], "small-one")
+        self.assertTrue(any("page 1" in line for line in lines))
+
+    def test_build_logs_gather_and_dedupe_stages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = []
+
+            def query(kind, page, per_page):
+                if page > 1:
+                    return []
+                return [{"slug": "slug-a", "active_installs": 100000}]
+
+            result = hunt_mod.build_category_shortlist(
+                "high", 1, kind="plugin",
+                hunt_dir=os.path.join(tmp, "hunt"),
+                fetch_fn=self._fetch_fn(),
+                query_fn=query,
+                audits_dir=os.path.join(tmp, "audits"),
+                version_fetch_fn=lambda s, k="plugin": "1.0",
+                focus=settings_mod.default_focus(),
+                log_fn=lines.append)
+            self.assertEqual([p["slug"] for p in result["picks"]],
+                             ["slug-a"])
+            self.assertTrue(any("stage: gather" in line for line in lines))
+            self.assertTrue(any("evaluating slug-a" in line
+                                for line in lines))
+            self.assertTrue(any("stage: dedupe" in line for line in lines))
+            self.assertTrue(any("stage: select" in line for line in lines))
+
+
 if __name__ == "__main__":
     unittest.main()

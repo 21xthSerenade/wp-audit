@@ -843,7 +843,7 @@ def _evaluation_from_record(slug, record):
 def gather_candidates(category, kind, want_primary, fetch_fn=None,
                       query_fn=None, state=None,
                       max_evaluate=MAX_EVALUATE_PER_RUN,
-                      max_pages=MAX_PAGES_PER_RUN):
+                      max_pages=MAX_PAGES_PER_RUN, log_fn=None):
     """Collect + evaluation candidate in band category.
 
     Browse the popular wordpress.org list (descending install order),
@@ -856,6 +856,13 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
     evaluation (new + from state); pages_scanned = count page
     popular ones that were read. State is NOT written here — the caller that
     save (save_state) after selection.
+
+    ``log_fn`` (optional, one line per call) receives live progress:
+    one line per freshly evaluated candidate, plus one line per page
+    scanned that yielded no new evaluation (the silent-paging case,
+    e.g. the low band paging through thousands of too-big plugins).
+    Without it the gather phase — up to 60 evaluations x 3 API calls
+    — runs minutes with zero output, which reads as stuck.
     """
     fetch_fn = fetch_fn or _default_fetch
     query_fn = query_fn or _default_query
@@ -879,6 +886,7 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
         pages_scanned = page
         if not items:
             break
+        evaluated_before_page = evaluated_count
         for item in items:
             if primary_found >= want_primary or \
                     evaluated_count >= max_evaluate:
@@ -922,12 +930,20 @@ def gather_candidates(category, kind, want_primary, fetch_fn=None,
             evaluated_count += 1
             if ev.get("pool") == "primary":
                 primary_found += 1
+            if log_fn is not None:
+                log_fn("[shortlist] evaluating %s — %d evaluated, "
+                       "%d primary" % (slug, evaluated_count, primary_found))
             # Save to state (new record / update).
             if record is not None:
                 _update_record(record, ev)
                 record["category"] = category
             else:
                 slugs_state[slug] = _record_from_evaluation(ev)
+        if log_fn is not None and evaluated_count == evaluated_before_page:
+            # A page with no new evaluation is silent otherwise (all
+            # items out of band, already audited, or fresh in state).
+            log_fn("[shortlist] page %d scanned — %d evaluated, "
+                   "%d primary" % (page, evaluated_count, primary_found))
         if stop_paging:
             break
     return evaluated, pages_scanned
@@ -1345,7 +1361,13 @@ def build_category_shortlist(category, count, kind="plugin",
     # candidates stay in state as fresh records for the next run.
     evaluated, pages_scanned = gather_candidates(
         category, kind, count + 5, fetch_fn=fetch_fn, query_fn=query_fn,
-        state=state, max_evaluate=max_evaluate, max_pages=max_pages)
+        state=state, max_evaluate=max_evaluate, max_pages=max_pages,
+        log_fn=log_fn)
+    if log_fn is not None:
+        # The dedupe below fetches the latest version for every
+        # audited pick (one WP.org call each) — silent without this.
+        log_fn("[shortlist] stage: dedupe — %d evaluated, checking "
+               "against audit history" % len(evaluated))
     if history is None:
         history = read_audit_history(audits_dir)
     # Dedupe with backfill: a skipped pick frees its slot for the next
