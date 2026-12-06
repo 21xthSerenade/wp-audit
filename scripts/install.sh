@@ -140,6 +140,9 @@ elif [ -d "${HOME}/bin" ] || mkdir -p "${HOME}/bin" 2>/dev/null; then
     BIN_DIR="${HOME}/bin"
 fi
 if [ -n "$BIN_DIR" ]; then
+    # The launcher must stay executable even when the file arrives without
+    # its mode (raw download, copy from a phone, etc.).
+    chmod +x "$INSTALL_DIR/wp-audit"
     ln -sf "$INSTALL_DIR/wp-audit" "$BIN_DIR/wp-audit"
     echo "Symlinked: $BIN_DIR/wp-audit -> $INSTALL_DIR/wp-audit"
     case ":$PATH:" in
