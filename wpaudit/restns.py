@@ -110,6 +110,47 @@ def _bare_name(raw):
     return token
 
 
+def _sample_group_inner(inner):
+    """Pick one concrete value for a WP route regex group.
+
+    Enum alternatives take their FIRST branch (``(?P<bulk>delete|enable|...>)``
+    becomes ``delete`` -- the old code replaced every group with ``1``,
+    which is not a valid value for an enum and 404d every bulk route).
+    A plain literal (``(?P<bulk>delete)``) stays itself. Anything else
+    (``\\d+``, ``[a-z0-9-]+``) becomes ``1``, which is valid inside
+    those patterns.
+    """
+    text = (inner or "").strip()
+    if "|" in text:
+        first = text.split("|", 1)[0].strip().strip("()[]{}^$\\")
+        if first:
+            return first
+    if re.fullmatch(r"[A-Za-z0-9_.\-]+", text):
+        return text
+    return "1"
+
+
+def clean_rest_route(name):
+    """Turn a register_rest_route name into a callable path.
+
+    The name is namespace + route, e.g. ``demo/v1/items`` or
+    ``demo/v1/items/(?P<id>[\\d]+)``. Regex groups are replaced with a
+    concrete sample value (see :func:`_sample_group_inner`); the
+    ``/wp-json/`` prefix is added when missing. Full ``/wp-json/...``
+    paths pass through unchanged. Shared by the binder (probe targets)
+    and the factory (create attempts) so both hit the same URLs.
+    """
+    text = str(name or "").strip().strip("'\"")
+    text = re.sub(r"\(\?P<[^>]+>([^)]+)\)",
+                  lambda m: _sample_group_inner(m.group(1)), text)
+    text = re.sub(r"\(([^)]*)\)",
+                  lambda m: _sample_group_inner(m.group(1)), text)
+    text = text.lstrip("/")
+    if not text.startswith("wp-json/"):
+        text = "wp-json/" + text
+    return "/" + text
+
+
 def resolve_rest_namespace(raw, table):
     """Resolve one register_rest_route namespace token to a literal.
 

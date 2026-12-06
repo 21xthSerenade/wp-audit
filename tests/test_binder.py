@@ -88,6 +88,20 @@ class TestTargetForEntry(unittest.TestCase):
         self.assertEqual(target["path"], "/wp-json/demo/v1/items/1")
         self.assertEqual(target["fixed_params"], {})
 
+    def test_rest_route_enum_group_uses_first_branch(self):
+        # (?P<bulk>delete|enable|...) -- "1" is not a valid value for
+        # an enum, so bulk routes 404d. The first branch is used.
+        target, reason = binder.target_for_entry({
+            "type": "rest",
+            "name": "demo/v1/bulk/items/(?P<bulk>delete|enable|disable|reset)",
+            "methods": ["POST"],
+            "file": "api.php",
+            "line": 1,
+        })
+        self.assertIsNone(reason)
+        self.assertEqual(target["path"],
+                         "/wp-json/demo/v1/bulk/items/delete")
+
     def test_shortcode_and_cron_skipped_with_reason(self):
         for entry in DEMO_STATIC["entry_points"][2:]:
             target, reason = binder.target_for_entry(entry)

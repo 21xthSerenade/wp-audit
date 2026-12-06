@@ -193,7 +193,44 @@ class TestEnumerateRestRoutes(unittest.TestCase):
             self.assertIn("GET", redirect["methods"])
 
 
+LEAK_FIXTURE = """<?php
+register_rest_route( 'demo/v1', '/log', [
+    [
+        'methods' => WP_REST_Server::READABLE,
+        'callback' => [ $this, 'route_log' ],
+    ],
+] );
+register_rest_route( 'demo/v1', '/redirect', [
+    [
+        'methods' => WP_REST_Server::READABLE,
+        'callback' => [ $this, 'route_list' ],
+    ],
+    [
+        'methods' => WP_REST_Server::EDITABLE,
+        'callback' => [ $this, 'route_create' ],
+    ],
+] );
+"""
+
+
 class TestStaticAnalyzeRestEntries(unittest.TestCase):
+    def test_methods_do_not_leak_from_next_route(self):
+        """Two routes ~4 lines apart (real plugins pack them ~20 lines
+        apart): the GET-only /log must NOT inherit the next route's
+        POST. The old 20-line window swallowed the neighbour's
+        methods, so the factory/binder tried doomed POSTs at GET-only
+        routes (Redirection phone log: /log, /setting, /group/dropdown
+        all 404d on POST)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_fixture(tmp, {"route.php": LEAK_FIXTURE})
+            res = static_mod.analyze(tmp)
+            entries = [e for e in res["entry_points"]
+                       if e["type"] == "rest"]
+            names = {e["name"]: e for e in entries}
+            self.assertEqual(names["demo/v1/log"]["methods"], ["GET"])
+            self.assertIn("POST",
+                          names["demo/v1/redirect"]["methods"])
+
     def test_entry_names_resolved_with_methods(self):
         with tempfile.TemporaryDirectory() as tmp:
             _write_fixture(tmp, {"api.php": FIXTURE_API,

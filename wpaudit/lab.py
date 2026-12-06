@@ -430,6 +430,22 @@ def _multipart_body(fields, file_field, filename, file_bytes):
     return b"".join(chunks), "multipart/form-data; boundary=" + boundary
 
 
+def _clean_text_excerpt(body, limit=300):
+    """Readable excerpt of a WordPress admin answer for failure logs.
+
+    Strips HTML tags, collapses whitespace and truncates, so the real
+    reason ("Destination folder already exists.", "Are you sure
+    you want to do this?", a PHP warning, ...) shows up in the log
+    instead of a bare HTTP status.
+    """
+    text = re.sub(r"<[^>]+>", " ", str(body or ""))
+    text = re.sub(r"&(nbsp|amp|lt|gt|quot);", " ", text)
+    text = " ".join(text.split())
+    if len(text) > limit:
+        text = text[:limit].rstrip() + " ..."
+    return text or "(empty response)"
+
+
 def install_plugin(lab_url, admin_cookies, zip_path):
     """Upload + activate a plugin from a local zip. Return True/False.
 
@@ -487,9 +503,18 @@ def install_plugin(lab_url, admin_cookies, zip_path):
         _lower = resp_body.lower()
         if status != 200 or ("successfully installed" not in _lower
                              and "installed successfully" not in _lower):
-            print(_t("install_plugin_failed_upload_http", 'install_plugin failed in step upload (HTTP %s).') % status)
-            print(manual)
-            return False
+            if "destination folder already exists" in _lower:
+                # The plugin is already on disk (earlier run / manual
+                # install): the upload is refused, but the plugin is
+                # NOT missing. Continue to the activation step below
+                # instead of failing the whole install.
+                print(_t("install_plugin_folder_exists", 'install_plugin: plugin folder already exists in the lab -- continuing to activation.'))
+            else:
+                print(_t("install_plugin_failed_upload_http", 'install_plugin failed in step upload (HTTP %s).') % status)
+                print("  upload response: %s"
+                      % _clean_text_excerpt(resp_body))
+                print(manual)
+                return False
         # 3. find the installed plugin's main file + its activation
         # nonce in the plugins page. The activate nonce is PER-PLUGIN:
         # WordPress checks check_admin_referer('activate-plugin_' .

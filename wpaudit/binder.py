@@ -416,16 +416,15 @@ _PARAM_RE = re.compile(
 def _clean_rest_route(name):
     """Turn a register_rest_route name into a callable path.
 
-    The name is namespace + route, e.g. "demo/v1/items" or
-    "demo/v1/items/(?P<id>[\\d]+)". Regex groups are replaced with
-    "1" (a dummy object id); anything that is not a plain path
-    segment after that is left as-is so the failure is visible in
-    the probe log instead of silently probing a wrong URL.
+    Delegates to :func:`wpaudit.restns.clean_rest_route`: regex groups
+    become a concrete sample value (first enum branch, else ``1``) and
+    the ``/wp-json/`` prefix is added when missing. Anything that is
+    not a plain path segment after that is left as-is so the failure
+    is visible in the probe log instead of silently probing a wrong
+    URL.
     """
-    text = str(name or "").strip().strip("'\"")
-    text = re.sub(r"\(\?P<[^>]+>[^)]+\)", "1", text)
-    text = re.sub(r"\([^)]*\)", "1", text)
-    return "/wp-json/" + text.strip("/")
+    from .restns import clean_rest_route as _shared_clean
+    return _shared_clean(name)
 
 
 def target_for_entry(entry, shortcode_fixtures=None):

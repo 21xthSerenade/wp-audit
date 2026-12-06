@@ -501,17 +501,42 @@ class TestNormalizeRestRoute(unittest.TestCase):
             factory._normalize_rest_route("/wp-json/wp/v2/posts"),
             "/wp-json/wp/v2/posts")
 
+    def test_enum_group_uses_first_branch(self):
+        # (?P<bulk>delete|enable|...) -- "1" is not a valid value for
+        # an enum, so bulk routes 404d. The first branch is used.
+        self.assertEqual(
+            factory._normalize_rest_route(
+                "redirection/v1/bulk/redirect/(?P<bulk>delete|enable|disable|reset)"),
+            "/wp-json/redirection/v1/bulk/redirect/delete")
+
 
 class TestExtractCreatedIdList(unittest.TestCase):
     """Some create handlers return the whole collection, not the new
-    object (Redirection's route_create returns the redirect list)."""
+    object (Redirection's route_create returns the redirect list).
+    Only the item MATCHING the expectation counts: the old code took
+    the highest id, so a POST that merely returned the current list
+    (e.g. route_create called without a ``url``) was counted as a
+    creation of somebody else's object."""
 
-    def test_list_returns_highest_id(self):
+    def test_list_matches_by_expect(self):
         self.assertEqual(
             factory._extract_created_id(
                 [{"id": 3, "url": "/old"},
-                 {"id": 7, "url": "/wp-audit-redirect-test"}]),
+                 {"id": 7, "url": "/wp-audit-redirect-test"}],
+                expect={"url": "/wp-audit-redirect-test"}),
             7)
+
+    def test_list_no_match_is_none(self):
+        self.assertIsNone(factory._extract_created_id(
+            [{"id": 3, "url": "/old"}],
+            expect={"url": "/wp-audit-redirect-test"}))
+
+    def test_list_without_expect_is_none(self):
+        # A list with no expectation proves nothing -- not even the
+        # highest id (it may be another object's).
+        self.assertIsNone(factory._extract_created_id(
+            [{"id": 3, "url": "/old"},
+             {"id": 7, "url": "/wp-audit-redirect-test"}]))
 
     def test_empty_list_is_none(self):
         self.assertIsNone(factory._extract_created_id([]))
@@ -567,21 +592,34 @@ class TestRedirectSpecCandidates(unittest.TestCase):
         self.assertEqual(payload["url"], "/wp-audit-redirect-test")
         self.assertEqual(payload["action_data"], {"url": "/"})
         self.assertEqual(payload["action_code"], 301)
-        self.assertEqual(payload["group_id"], 1)
+        # group_id is no longer hardcoded: the setup step creates (or
+        # reuses) a group first and threads its id in here.
+        self.assertEqual(payload["group_id"], "{setup.group_id}")
         self.assertIn("WP-AUDIT-FACTORY-RULE", payload["title"])
+        setup = obj_spec.get("setup_candidates") or []
+        self.assertEqual(len(setup), 1)
+        self.assertEqual(setup[0]["route"],
+                         "/wp-json/redirection/v1/group")
+        self.assertEqual(setup[0]["capture"], "group_id")
 
 
 class _StubRedirectHandler(http.server.BaseHTTPRequestHandler):
-    """Mimics the two lab pages the redirect create touches.
+    """Mimics the lab pages the redirect create touches.
 
     GET  /wp-admin/index.php -> 200 + wpApiSettings nonce (the REST
          nonce _rest reads before every call).
+    GET  /wp-json/redirection/v1/group -> 200 + the group LIST
+         (the setup step's lookup).
+    POST /wp-json/redirection/v1/group -> 200 + the group LIST with
+         the new group (id 4) in it -- Red_Group::create has no
+         duplicate-name check, so the stub dedupes by name itself.
     POST /wp-json/redirection/v1/redirect -> 200 + the redirect LIST
          (what Redirection's route_create actually returns), with the
          new rule (id 7) in it.
     Anything else -> 404 + {}.
     """
     seen = []
+    groups = []
 
     def log_message(self, *args):
         pass
@@ -598,6 +636,14 @@ class _StubRedirectHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if self.path == "/wp-json/redirection/v1/group":
+            data = json.dumps(_StubRedirectHandler.groups).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         self.send_response(404)
         self.send_header("Content-Length", "2")
         self.end_headers()
@@ -608,6 +654,22 @@ class _StubRedirectHandler(http.server.BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b""
         _StubRedirectHandler.seen.append(
             (self.path, json.loads(raw or b"{}")))
+        if self.path == "/wp-json/redirection/v1/group":
+            payload = json.loads(raw or b"{}")
+            name = payload.get("name") or ""
+            existing = [g for g in _StubRedirectHandler.groups
+                        if g.get("name") == name]
+            if not existing:
+                _StubRedirectHandler.groups.append(
+                    {"id": 4, "name": name,
+                     "moduleId": payload.get("moduleId")})
+            data = json.dumps(_StubRedirectHandler.groups).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path == "/wp-json/redirection/v1/redirect":
             items = [
                 {"id": 3, "url": "/old-page", "title": "old"},
@@ -628,11 +690,12 @@ class _StubRedirectHandler(http.server.BaseHTTPRequestHandler):
 
 
 class TestRedirectCreateEndToEnd(unittest.TestCase):
-    """The full chain on a stub lab: the curated Redirection candidate
-    POSTs the exact payload to the real route, the list response yields
-    the new id, and the record is created (no manual step)."""
+    """The full chain on a stub lab: the setup step creates (or reuses)
+    the Redirection group first, the curated candidate POSTs the exact
+    payload with that group's id, the list response yields the new
+    rule id, and the record is created (no manual step)."""
 
-    def test_create_redirect_via_rest_candidate(self):
+    def _run(self, groups):
         server = http.server.HTTPServer(
             ("127.0.0.1", 0), _StubRedirectHandler)
         port = server.server_address[1]
@@ -641,6 +704,7 @@ class TestRedirectCreateEndToEnd(unittest.TestCase):
         thread.start()
         try:
             _StubRedirectHandler.seen = []
+            _StubRedirectHandler.groups = list(groups)
             lab_url = "http://127.0.0.1:%d" % port
             with tempfile.TemporaryDirectory() as tmp:
                 jar = os.path.join(tmp, "cookies-admin.txt")
@@ -649,21 +713,85 @@ class TestRedirectCreateEndToEnd(unittest.TestCase):
                 record, manual = factory._ensure_one_object(
                     lab_url, jar, "redirection", "redirect", obj_spec,
                     [], [], None, {})
-            self.assertIsNone(manual)
-            self.assertTrue(record["created"])
-            self.assertEqual(record["id"], 7)
-            self.assertEqual(record["route"],
-                             "/wp-json/redirection/v1/redirect")
-            self.assertEqual(record["method"], "rest-plugin")
-            self.assertEqual(len(_StubRedirectHandler.seen), 1)
-            path, payload = _StubRedirectHandler.seen[0]
-            self.assertEqual(path, "/wp-json/redirection/v1/redirect")
-            self.assertEqual(payload["url"], "/wp-audit-redirect-test")
-            self.assertEqual(payload["action_data"], {"url": "/"})
-            self.assertEqual(payload["action_code"], 301)
+            return record, manual, list(_StubRedirectHandler.seen)
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_create_redirect_via_rest_candidate(self):
+        record, manual, seen = self._run([])
+        self.assertIsNone(manual)
+        self.assertTrue(record["created"])
+        self.assertEqual(record["id"], 7)
+        self.assertEqual(record["route"],
+                         "/wp-json/redirection/v1/redirect")
+        self.assertEqual(record["method"], "rest-plugin")
+        # Setup first: POST /group (name + moduleId), then the
+        # redirect with the created group's id threaded in.
+        self.assertEqual(len(seen), 2)
+        group_path, group_payload = seen[0]
+        self.assertEqual(group_path, "/wp-json/redirection/v1/group")
+        self.assertEqual(group_payload["name"],
+                         "wp-audit test group WP-AUDIT-FACTORY-RULE")
+        self.assertEqual(group_payload["moduleId"], 1)
+        path, payload = seen[1]
+        self.assertEqual(path, "/wp-json/redirection/v1/redirect")
+        self.assertEqual(payload["url"], "/wp-audit-redirect-test")
+        self.assertEqual(payload["action_data"], {"url": "/"})
+        self.assertEqual(payload["action_code"], 301)
+        self.assertEqual(payload["group_id"], 4)
+        self.assertTrue(any("id 4" in note for note in record["setup"]))
+
+    def test_group_reused_when_it_already_exists(self):
+        # The group is already there (lookup finds it by name): no
+        # second group is created, the redirect still uses its id.
+        groups = [{"id": 4,
+                   "name": "wp-audit test group WP-AUDIT-FACTORY-RULE",
+                   "moduleId": 1}]
+        record, manual, seen = self._run(groups)
+        self.assertIsNone(manual)
+        self.assertTrue(record["created"])
+        self.assertEqual(record["id"], 7)
+        self.assertEqual(len(seen), 1)
+        path, payload = seen[0]
+        self.assertEqual(path, "/wp-json/redirection/v1/redirect")
+        self.assertEqual(payload["group_id"], 4)
+        self.assertTrue(any("already exists (id 4)" in note
+                            for note in record["setup"]))
+
+
+class TestFactoryReport(unittest.TestCase):
+    """The factory report names the first error on the NOT-created
+    line (so the log reader sees the cause without scrolling to the
+    manual block) and shows the setup steps that ran."""
+
+    def test_not_created_line_names_first_error(self):
+        result = {
+            "plugin_type": "redirect",
+            "objects": {
+                "rule": {"key": "rule",
+                         "label": "redirect rule /wp-audit-redirect-test -> / (301)",
+                         "id": None,
+                         "setup": ["REST /wp-json/redirection/v1/group -> HTTP 200, id 4"]},
+            },
+            "shortcodes": {},
+            "manual": [{
+                "object_key": "rule",
+                "object_label": "redirect rule /wp-audit-redirect-test -> / (301)",
+                "plugin_type": "redirect",
+                "slug": "redirection",
+                "canary": "WP-AUDIT-FACTORY-RULE",
+                "attempts": ["[known REST] REST /wp-json/redirection/v1/redirect -> HTTP 400 (redirect: Invalid group when creating redirect)"],
+            }],
+            "not_applicable": [],
+        }
+        report = factory.format_factory_report(result)
+        self.assertIn("rule: NOT created -- first error: [known REST] REST "
+                      "/wp-json/redirection/v1/redirect -> HTTP 400 "
+                      "(redirect: Invalid group when creating redirect)",
+                      report)
+        self.assertIn("setup: REST /wp-json/redirection/v1/group -> HTTP 200, id 4",
+                      report)
 
 
 if __name__ == "__main__":
