@@ -161,6 +161,8 @@
   var resultsFilterQuery = "";
   var lastDashboard = null;
   var lastCorpus = null;
+  var lastLab = null;
+  var lastLiveJobSlug = null;
   var lastUpdateDb = null;
   var shortlistPollTimer = null;
   var queuePollTimer = null;
@@ -437,6 +439,49 @@
   $("dashLabChip").addEventListener("click", function () { showView("lab"); });
   $("dashDoctorChip").addEventListener("click", function () { showView("lab"); });
 
+  /* -- shared live-execution rendering ---------------------------------- */
+  function fmtEta(seconds) {
+    if (seconds == null) return "\u2014";
+    var s = Math.max(0, Math.round(seconds));
+    if (s < 60) return s + "s";
+    return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+  }
+  function renderProbesEta(job) {
+    var run = job.probes_run, planned = job.probes_planned;
+    $("probeCounterText").textContent = "Probes: " + (run == null
+      ? (planned == null ? "\u2014" : "0 / " + planned)
+      : run + " / " + (planned == null ? "?" : planned));
+    $("etaCounterText").textContent = "ETA: " + fmtEta(job.eta_seconds);
+  }
+  /* Stage chips: a stage listed in job.skipped_stages renders muted
+     ("skipped"); once the job reaches a terminal status no chip stays
+     "active" — finished stages are done, the rest stay idle. */
+  function renderStageChips(job) {
+    var stage = job.stage || 0;
+    var skipped = job.skipped_stages || [];
+    var terminal = job.status === "done" || job.status === "failed" ||
+      job.status === "cancelled" || job.status === "stopped";
+    for (var i = 1; i <= 4; i++) {
+      var el = $("stg-" + i);
+      var cls = "stage-box";
+      if (skipped.indexOf(i) >= 0) cls += " skipped";
+      else if (terminal) cls += (i <= stage ? " done" : "");
+      else if (i < stage) cls += " done";
+      else if (i === stage) cls += " active";
+      el.className = cls;
+    }
+  }
+  function showVerdictCard(job, resultsSlug) {
+    var card = $("auditVerdictCard");
+    card.style.display = "block";
+    card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div>' +
+      '<div style="font-family:var(--mono);font-weight:800;font-size:13px;color:var(--red);">JOB ' + esc(String(job.status).toUpperCase()) + (job.verdict ? " \u00b7 VERDICT: " + esc(String(job.verdict).toUpperCase()) : "") + "</div>" +
+      (job.error ? '<div class="meta-sub" style="color:var(--text);">' + esc(job.error) + "</div>" : "") + "</div>" +
+      (resultsSlug ? '<button class="btn btn-primary btn-sm" id="openResultsBtn" type="button">' + esc(t("open_results_btn")) + "</button>" : "") + "</div>";
+    var openBtn = $("openResultsBtn");
+    if (openBtn) openBtn.addEventListener("click", function () { openTargetInResults(resultsSlug); });
+  }
+
   /* -- audit runner ----------------------------------------------------- */
   function setSourceMode(mode) {
     sourceMode = mode;
@@ -526,7 +571,8 @@
       preset: preset,
       lab_url: $("labUrlInput").value.trim(),
       dry_run: $("dryRunChk").checked,
-      static_only: $("staticOnlyChk").checked
+      static_only: $("staticOnlyChk").checked,
+      allow_destructive: $("destructiveChk").checked
     };
     if (sourceMode === "slug") {
       payload.slug = $("auditSlugInput").value.trim().toLowerCase();
@@ -565,14 +611,11 @@
   function pollJob() {
     if (!currentJobId) return;
     api("/api/jobs/" + currentJobId + "?tail=200").then(function (job) {
+      if (job.slug) lastLiveJobSlug = job.slug;
+      if (job.current_slug) lastLiveJobSlug = job.current_slug;
       $("jobStatus").textContent = job.status;
-      $("probeCounterText").textContent = "Probes: " + (job.probes_run == null ? "\u2014" : job.probes_run + " / " + (job.probes_planned == null ? "?" : job.probes_planned));
-      $("etaCounterText").textContent = "ETA: " + (job.eta_seconds == null ? "\u2014" : job.eta_seconds + "s");
-      var stage = job.stage || 0;
-      for (var i = 1; i <= 4; i++) {
-        var el = $("stg-" + i);
-        el.className = "stage-box" + (i < stage || (stage === 4 && job.status === "done") ? " done" : (i === stage ? " active" : ""));
-      }
+      renderProbesEta(job);
+      renderStageChips(job);
       var planned = job.probes_planned || 0, run = job.probes_run || 0;
       $("auditProgressFill").style.width = planned ? Math.min(100, Math.round(run / planned * 100)) + "%" : (job.status === "done" ? "100%" : "0%");
       $("auditTerminal").textContent = (job.log || []).join("\n");
@@ -581,14 +624,7 @@
         clearInterval(pollTimer); pollTimer = null;
         $("cancelAuditBtn").disabled = true;
         $("startAuditBtn").disabled = false;
-        var card = $("auditVerdictCard");
-        card.style.display = "block";
-        card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><div>' +
-          '<div style="font-family:var(--mono);font-weight:800;font-size:13px;color:var(--red);">JOB ' + esc(String(job.status).toUpperCase()) + (job.verdict ? " \u00b7 VERDICT: " + esc(String(job.verdict).toUpperCase()) : "") + "</div>" +
-          (job.error ? '<div class="meta-sub" style="color:var(--text);">' + esc(job.error) + "</div>" : "") + "</div>" +
-          (job.slug ? '<button class="btn btn-primary btn-sm" id="openResultsBtn" type="button">' + esc(t("open_results_btn")) + "</button>" : "") + "</div>";
-        var openBtn = $("openResultsBtn");
-        if (openBtn) openBtn.addEventListener("click", function () { openTargetInResults(job.slug); });
+        showVerdictCard(job, job.slug || job.current_slug);
       }
     }).catch(function (e) { $("jobStatus").textContent = "poll error: " + e.message; });
   }
@@ -627,20 +663,19 @@
   function pollQueueJob() {
     if (!queueLiveJobId) return;
     api("/api/jobs/" + queueLiveJobId + "?tail=200").then(function (job) {
+      if (job.current_slug) lastLiveJobSlug = job.current_slug;
+      if (job.slug) lastLiveJobSlug = job.slug;
       setQueuePauseBtn(job.status === "paused");
       $("queueLiveMeta").textContent = "Queue run \u00b7 " + (job.current_slug ? "auditing " + job.current_slug : job.status) + " \u00b7 " + job.status;
       $("jobStatus").textContent = job.status;
-      $("probeCounterText").textContent = "Probes: " + (job.probes_run == null ? "\u2014" : job.probes_run + " / " + (job.probes_planned == null ? "?" : job.probes_planned));
-      var stage = job.stage || 0;
-      for (var i = 1; i <= 4; i++) {
-        var el = $("stg-" + i);
-        el.className = "stage-box" + (i < stage || (stage === 4 && job.status === "done") ? " done" : (i === stage ? " active" : ""));
-      }
+      renderProbesEta(job);
+      renderStageChips(job);
       $("auditTerminal").textContent = (job.log || []).join("\n");
       $("auditTerminal").scrollTop = $("auditTerminal").scrollHeight;
       if (job.status === "done" || job.status === "failed" || job.status === "stopped" || job.status === "cancelled") {
         exitQueueLiveMode();
         $("jobStatus").textContent = job.status;
+        showVerdictCard(job, job.current_slug || job.slug);
       }
     }).catch(function (e) { $("jobStatus").textContent = "poll error: " + e.message; });
   }
@@ -699,7 +734,10 @@
     }
     var emptyEl = $("resultsEmptyState");
     if (emptyEl) {
-      emptyEl.style.display = list.length === 0 ? "block" : "none";
+      /* The "no match" text only applies when a filter is active;
+         with no query the list itself shows the "no results yet"
+         note, so the banner stays hidden. */
+      emptyEl.style.display = (list.length === 0 && q) ? "block" : "none";
       emptyEl.textContent = t("filter_no_match");
     }
     $("resultsTargetList").innerHTML = list.length ? list.map(function (tgt) {
@@ -714,6 +752,10 @@
     });
   }
   function openTarget(slug) {
+    if (!slug) {
+      $("resultsDetailPane").innerHTML = '<p class="error-text">No target selected.</p>';
+      return;
+    }
     selectedTargetSlug = slug;
     selectedDocKey = "poc";
     renderTargets();
@@ -806,11 +848,19 @@
       renderFindingDetail(f);
     }).catch(function () { /* keep the current pane */ });
   }
-  function openTargetInResults(slug) {
-    selectedTargetSlug = slug;
+  function openTargetInResults(slug, fallbackSlug) {
+    /* Queue-run jobs carry the target in current_slug, not slug, so
+       a bare job.slug is empty here — fall back to the slug the live
+       job is actually auditing (passed in, or the last one seen). */
+    var target = slug || fallbackSlug || lastLiveJobSlug;
+    selectedTargetSlug = target || null;
     selectedDocKey = "poc";
     showView("results");
-    openTarget(slug);
+    if (!target) {
+      $("resultsDetailPane").innerHTML = '<p class="error-text">No target to open — no audit is running.</p>';
+      return;
+    }
+    openTarget(target);
   }
 
   /* -- ledger ----------------------------------------------------------- */
@@ -932,6 +982,26 @@
       loadQueue();
     }).catch(function (e) { $("shortlistError").textContent = e.message; });
   });
+  function queueStatusPill(it) {
+    if (it.already_audited) return chip("DEDUPE SKIP", "chip-neutral");
+    var st = String(it.status || "queued").toLowerCase();
+    var map = {
+      queued: ["QUEUED", "chip-blue"],
+      running: ["RUNNING", "chip-amber"],
+      paused: ["PAUSED", "chip-amber"],
+      done: ["DONE", "chip-green"],
+      failed: ["FAILED", "chip-red"],
+      stopped: ["STOPPED", "chip-neutral"],
+      cancelled: ["CANCELLED", "chip-neutral"],
+      skipped: ["SKIPPED", "chip-neutral"]
+    };
+    /* The done map also records "done (resumed — skipped)" and
+       similar suffixed statuses. */
+    var key = (st.indexOf("done") === 0) ? "done" : st;
+    var m = map[key];
+    if (m) return chip(m[0], m[1]);
+    return chip(st.toUpperCase(), "chip-neutral");
+  }
   function loadQueue() {
     api("/api/queue").then(function (q) {
       var items = q.items || [];
@@ -958,7 +1028,7 @@
         return '<div class="audit-row" style="cursor:default;"><div style="min-width:0;flex:1;"><div class="slug-mono">#' + it.position + " " + esc(it.slug) + '</div><div class="meta-sub">' + note + '</div><div style="margin-top:4px;">' +
           (it.profiles || []).map(function (p) { return '<span class="chip chip-neutral">' + esc(p) + "</span>"; }).join("") + '</div></div>' +
           '<div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">' +
-          (it.already_audited ? chip("DEDUPE SKIP", "chip-neutral") : chip("QUEUED", "chip-blue")) +
+          queueStatusPill(it) +
           '<button class="btn btn-sm" type="button" data-move="' + i + '" data-dir="-1"' + (i === 0 ? " disabled" : "") + ">\u2191</button>" +
           '<button class="btn btn-sm" type="button" data-move="' + i + '" data-dir="1"' + (i === items.length - 1 ? " disabled" : "") + ">\u2193</button>" +
           '<button class="btn btn-danger btn-sm" type="button" data-remove="' + esc(it.slug) + '">\u00d7</button></div></div>';
@@ -982,7 +1052,9 @@
   }
   $("runQueueBtn").addEventListener("click", function () {
     $("runQueueBtn").disabled = true;
-    post("/api/queue/run", {}).then(function (job) {
+    /* The queue run reads the same Audit-form toggle as Start Audit:
+       one flag, one place to set it. Default off. */
+    post("/api/queue/run", { allow_destructive: $("destructiveChk").checked }).then(function (job) {
       showToast(currentLang === "id" ? "Antrean berjalan" : "Queue running");
       loadQueue();
     }).catch(function (e) {
@@ -1014,15 +1086,7 @@
   function spinnerHtml(text) {
     return '<div class="spinner-wrap"><span class="spinner"></span><span>' + esc(text || "Loading\u2026") + "</span></div>";
   }
-  function loadLab() {
-    /* Show a spinner in every Lab card immediately; the /api/lab
-       call is slow on the phone (wp-cli + HTTP probes). */
-    $("labStatGrid").innerHTML = spinnerHtml("Loading lab status\u2026");
-    $("labStatus").innerHTML = spinnerHtml("Loading lab status\u2026");
-    $("labProfileSeg").innerHTML = spinnerHtml("Loading profiles\u2026");
-    $("labProfiles").innerHTML = spinnerHtml("Loading profiles\u2026");
-    $("labInfo").innerHTML = spinnerHtml("Loading lab info\u2026");
-    api("/api/lab").then(function (d) {
+  function renderLab(d) {
       var s = d.status || {};
       var port = "";
       try { port = (d.lab_url || "").split(":").pop() || "8080"; } catch (e) { port = "8080"; }
@@ -1059,7 +1123,36 @@
         row("PHP", '<span class="mono">' + esc(info.php_version || "unknown") + "</span>") +
         row("wp-cli", info.wp_cli ? '<span class="health-ok">present</span>' : '<span class="health-warn">missing</span>') +
         (info.errors || []).map(function (e) { return '<p class="error-text">' + esc(e) + "</p>"; }).join("");
-    }).catch(function (e) { $("labStatus").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; });
+  }
+  function loadLab() {
+    /* Render the last good data instantly; spinners only on the very
+       first load, when there is nothing to show yet. The background
+       refresh never wipes populated cards (the /api/lab call is
+       slow — wp-cli + HTTP probes). */
+    if (lastLab) {
+      renderLab(lastLab);
+    } else {
+      $("labStatGrid").innerHTML = spinnerHtml("Loading lab status\u2026");
+      $("labStatus").innerHTML = spinnerHtml("Loading lab status\u2026");
+      $("labProfileSeg").innerHTML = spinnerHtml("Loading profiles\u2026");
+      $("labProfiles").innerHTML = spinnerHtml("Loading profiles\u2026");
+      $("labInfo").innerHTML = spinnerHtml("Loading lab info\u2026");
+    }
+    api("/api/lab").then(function (d) {
+      lastLab = d;
+      renderLab(d);
+    }).catch(function (e) {
+      /* On failure keep the old rendered data and surface the error
+         in labStatus only. With no cached data yet, clear the
+         spinners so no card sits on a spinner forever. */
+      $("labStatus").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>";
+      if (!lastLab) {
+        $("labStatGrid").innerHTML = '<p class="muted">Lab data unavailable.</p>';
+        $("labProfileSeg").innerHTML = "";
+        $("labProfiles").innerHTML = '<p class="muted">Lab data unavailable.</p>';
+        $("labInfo").innerHTML = '<p class="muted">Lab data unavailable.</p>';
+      }
+    });
   }
   $("doctorBtn").addEventListener("click", function () {
     $("doctorOutputBox").textContent = "Running doctor\u2026";
@@ -1117,10 +1210,20 @@
     }).join("");
   }
   function loadCorpus() {
-    $("corpusStatGrid").innerHTML = spinnerHtml("Loading corpus\u2026");
-    $("corpusEngineGrid").innerHTML = spinnerHtml("Loading engine totals\u2026");
+    /* Same keep-old-data pattern as the Lab view: render the cached
+       data instantly and refresh in the background; spinners only
+       on the very first load. */
+    if (!lastCorpus) {
+      $("corpusStatGrid").innerHTML = spinnerHtml("Loading corpus\u2026");
+      $("corpusEngineGrid").innerHTML = spinnerHtml("Loading engine totals\u2026");
+    }
     api("/api/corpus").then(renderCorpus).catch(function (e) {
-      $("corpusStatGrid").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>";
+      if (lastCorpus) {
+        showToast("Corpus refresh failed: " + e.message);
+      } else {
+        $("corpusStatGrid").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>";
+        $("corpusEngineGrid").innerHTML = '<p class="muted">Engine totals unavailable.</p>';
+      }
     });
   }
   $("updateDbBtn").addEventListener("click", function () {

@@ -1583,8 +1583,8 @@ STRINGS = {
         "en": "h1-ready: module h1ready not available yet.",
     },
     "hotspot_score": {
-        "id": "Hotspot: %s (skor %s) — %s",
-        "en": "Hotspot: %s (score %s) — %s",
+        "id": "Hotspot: %s:%s (skor %s) — %s",
+        "en": "Hotspot: %s:%s (score %s) — %s",
     },
     "hotspots_module_hotspots_not_available_y": {
         "id": "hotspots: modul hotspots belum tersedia.",
@@ -2107,8 +2107,8 @@ STRINGS = {
         "en": "Stage 0 done: %s %s, %s installs, Patchstack %s present / %s patched, %d CVE entries, %d freshness warnings.",
     },
     "stage_1_done_files_lines_static_findings": {
-        "id": "Stage 1 selesai: %s file / %s baris, %d temuan statis, tipe=%s, %d probe direncanakan.",
-        "en": "Stage 1 done: %s files / %s lines, %d static findings, type=%s, %d probes planned.",
+        "id": "Stage 1 selesai: %s file / %s baris, %d lead statis, tipe=%s, %d probe direncanakan.",
+        "en": "Stage 1 done: %s files / %s lines, %d static leads, type=%s, %d probes planned.",
     },
     "stage_2_done_probes_closed_confirmed_inc": {
         "id": "Stage 2 selesai: %d probe — %d closed, %d CONFIRMED, %d inconclusive, %d dilewati.",

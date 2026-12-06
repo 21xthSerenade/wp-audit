@@ -216,11 +216,19 @@ def _read_audit_result(slug, audits_dir):
                     "findings": findings_count,
                 }
             decisions = data.get("decisions", [])
+            # One overall verdict: verdict.json's top-level decision
+            # when present, else the first per-finding decision —
+            # never the whole list joined.
+            overall = data.get("decision")
+            if not overall and isinstance(decisions, list):
+                for decision in decisions:
+                    if isinstance(decision, dict) \
+                            and decision.get("decision"):
+                        overall = decision["decision"]
+                        break
             return {
                 "version": names[-1][len(slug) + 1:],
-                "verdict": ("; ".join(
-                    d.get("decision", "?") for d in decisions)
-                    or "no-finding"),
+                "verdict": overall or "no-finding",
                 "findings": len(decisions),
             }
         except (OSError, ValueError):

@@ -123,6 +123,19 @@ def _today():
     return datetime.date.today().isoformat()
 
 
+def _hotspot_log_line(hotspot):
+    """One log line for a hotspot row: file + line + score + reasons.
+
+    rank_hotspots() returns one row per (file, line), so the line
+    number is part of the identity — two hotspots in the same file at
+    different lines with equal scores must not print identically.
+    """
+    return _t("hotspot_score", "Hotspot: %s:%s (score %s) — %s") % (
+        hotspot.get("file"), hotspot.get("line"),
+        hotspot.get("risk_score"),
+        ", ".join((hotspot.get("reasons") or [])[:2]))
+
+
 # ---------------------------------------------------------------------------
 # Validation --lab-url
 # ---------------------------------------------------------------------------
@@ -1597,10 +1610,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         {"hotspots": _hotspots})
             _top = _hotspots[:3] if isinstance(_hotspots, list) else []
             for _h in _top:
-                _log(log_path,
-                     _t("hotspot_score", "Hotspot: %s (score %s) — %s")
-                     % (_h.get("file"), _h.get("risk_score"),
-                        ", ".join((_h.get("reasons") or [])[:2])), quiet)
+                _log(log_path, _hotspot_log_line(_h), quiet)
         except Exception:
             pass
         try:
@@ -1699,7 +1709,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             pass
     static_findings = static_data.get("findings") or []
     _log(log_path,
-         _t("stage_1_done_files_lines_static_findings", "Stage 1 done: %s files / %s lines, %d static findings, "
+         _t("stage_1_done_files_lines_static_findings", "Stage 1 done: %s files / %s lines, %d static leads, "
          "type=%s, %d probes planned.")
          % (static_data.get("files", "?"), static_data.get("lines", "?"),
             len(static_findings),

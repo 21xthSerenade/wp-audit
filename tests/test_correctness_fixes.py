@@ -8,6 +8,9 @@
 3. Dry-run labels: the two probe counts must be labelled so it is clear
    which number is the runnable library probes and which is the total
    plan size (one probe run per tactic).
+4. Hotspot log line: the line must carry the line number, so two
+   hotspots in the same file at different lines with equal scores do
+   not print identically.
 
 SAFE tests only: pure functions with DUMMY data, temp files, and
 loopback sockets owned by the test itself. Nothing here sends a request
@@ -34,7 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from wpaudit import doctor
 from wpaudit import hotspots
-from wpaudit.cli import _dry_run_plan
+from wpaudit.cli import _dry_run_plan, _hotspot_log_line
 
 
 def _free_port():
@@ -220,6 +223,34 @@ class TestHotspotFunctionColumn(unittest.TestCase):
                     slug="dummy", audit_dir=audit_dir, audits_dir=tmp))
             self.assertEqual(rc, 0)
             self.assertEqual(buf.getvalue().count("foo.php:42"), 1)
+
+
+class TestHotspotLogLine(unittest.TestCase):
+    def test_same_file_different_lines_print_distinctly(self):
+        # Same file, different lines, equal score: the old format
+        # ("Hotspot: <file> (score N) — <reasons>") printed both
+        # rows identically. The line number is part of the identity.
+        rows = hotspots.rank_hotspots([
+            {"file": "my-plugin/inc/foo.php", "line": 10,
+             "kind": "sink-echo", "snippet": "echo $_GET['a'];"},
+            {"file": "my-plugin/inc/foo.php", "line": 42,
+             "kind": "sink-echo", "snippet": "echo $_GET['b'];"},
+        ])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["risk_score"], rows[1]["risk_score"])
+        lines = [_hotspot_log_line(r) for r in rows]
+        self.assertNotEqual(lines[0], lines[1])
+        self.assertIn("foo.php:10", lines[0])
+        self.assertIn("foo.php:42", lines[1])
+        self.assertIn("(score ", lines[0])
+
+    def test_log_line_format(self):
+        row = {"file": "my-plugin/inc/foo.php", "line": 7,
+               "risk_score": 30, "reasons": ["raw echo", "no escape"]}
+        self.assertEqual(
+            _hotspot_log_line(row),
+            "Hotspot: my-plugin/inc/foo.php:7 (score 30) — "
+            "raw echo, no escape")
 
 
 class TestDryRunLabels(unittest.TestCase):

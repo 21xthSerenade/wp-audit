@@ -54,8 +54,16 @@ PRESET_NAMES = ("quick", "full", "deep")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]*$")
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-]*$")
 _STAGE_RE = re.compile(r"Stage\s+(\d+)\b", re.IGNORECASE)
+_STAGE_SKIPPED_RE = re.compile(r"Stage\s+(\d+)\s+skipped", re.IGNORECASE)
 _PROBES_RE = re.compile(r"(\d+)\s*/\s*(\d+)\s*probes?", re.IGNORECASE)
 _PROBE_OF_RE = re.compile(r"probe\s+(\d+)\s+of\s+(\d+)", re.IGNORECASE)
+_PROBES_PLANNED_RE = re.compile(r"(\d+)\s+probes planned", re.IGNORECASE)
+_PROBES_PLANNED_AFTER_RE = re.compile(
+    r"probes planned[^0-9]{0,30}(\d+)", re.IGNORECASE)
+# A lab-confirmed finding: the strict gate passed (submit-candidate)
+# or the finding is confirmed but the submission path is closed
+# (disclose to the vendor). PARK / SKIP / NO-FINDING are not hits.
+_CONFIRMED_DECISIONS = ("SUBMIT-CANDIDATE", "DISCLOSE-TO-VENDOR")
 _LOG_CAP = 2000
 
 # Profile keywords for the fallback detector (used only while
@@ -224,6 +232,32 @@ class GuiApp(object):
                      "audits_clean": 0, "audits_with_findings": 0,
                      "ledger_total": 0, "credits_total": 0, "streak": 0,
                      "audits": [], "error": str(exc)}
+        # Hit rate counts only lab-confirmed findings. The scoreboard
+        # module counts every audit with any (static-only) finding as
+        # a hit, so an audit run whose findings are all parked
+        # static-only leads would read as 100% — a success rate it
+        # is not. Redefine it here, at the dashboard, and keep the
+        # raw "audits with findings" count untouched under its own
+        # key so nothing else changes meaning.
+        confirmed = 0
+        for audit in board.get("audits") or []:
+            decisions = audit.get("decisions") or []
+            found = False
+            for decision in decisions:
+                name = decision.get("decision") \
+                    if isinstance(decision, dict) else decision
+                if name in _CONFIRMED_DECISIONS:
+                    found = True
+                    break
+            if found:
+                confirmed += 1
+        total = board.get("audits_total") or 0
+        board["audits_with_confirmed_findings"] = confirmed
+        board["hit_rate"] = (confirmed / total * 100.0) if total else 0.0
+        board["hit_rate_basis"] = (
+            "audits with a lab-confirmed finding "
+            "(SUBMIT-CANDIDATE or DISCLOSE-TO-VENDOR); parked "
+            "static-only leads do not count")
         recent = []
         for row in self.list_audits()[-10:][::-1]:
             recent.append({
@@ -271,14 +305,36 @@ class GuiApp(object):
             slug = plugin.get("slug") or name
             version = plugin.get("version") or audit.get("version") or "?"
             decisions = verdict.get("decisions") or []
-            if isinstance(decisions, list):
-                verdict_text = "; ".join(
-                    str(d.get("decision")) for d in decisions
-                    if isinstance(d, dict) and d.get("decision")) or \
-                    verdict.get("decision") or \
-                    (audit.get("verdict") or {}).get("decision") or "?"
-            else:
-                verdict_text = verdict.get("decision") or "?"
+            if not isinstance(decisions, list):
+                decisions = []
+            # One overall verdict, never the per-finding list joined.
+            # verdict.json carries the overall decision at the top
+            # level ("decision": PARK / SUBMIT-CANDIDATE / ...,
+            # alongside "decisions": [...] per finding); audit.json
+            # carries the same overall decision under verdict.
+            # Only when neither exists do we fall back to the first
+            # per-finding decision. Joining the whole list produced
+            # "PARK; PARK; ..." once per finding.
+            verdict_text = None
+            overall = verdict.get("decision")
+            if isinstance(overall, str) and overall.strip():
+                verdict_text = overall
+            if verdict_text is None:
+                audit_verdict = audit.get("verdict")
+                if isinstance(audit_verdict, dict):
+                    candidate = audit_verdict.get("decision")
+                    if isinstance(candidate, str) and candidate.strip():
+                        verdict_text = candidate
+                elif isinstance(audit_verdict, str) \
+                        and audit_verdict.strip():
+                    verdict_text = audit_verdict
+            if verdict_text is None:
+                for decision in decisions:
+                    if isinstance(decision, dict) \
+                            and decision.get("decision"):
+                        verdict_text = str(decision["decision"])
+                        break
+            verdict_text = verdict_text or "?"
             findings = audit.get("findings") or []
             rows.append({
                 "dir": name, "slug": slug, "version": version,
@@ -486,11 +542,17 @@ class GuiApp(object):
             status = (done.get(slug) or {}).get("status") or "queued"
             if run_job is not None and slug == run_job.current_slug:
                 status = "paused" if run_job.paused else "running"
+            done_version = (done.get(slug) or {}).get("version")
+            # "?" is a placeholder, not a version: fall back to the
+            # version of the finished audit when that is all the
+            # queue state holds.
+            version = done_version \
+                if done_version not in (None, "", "?") \
+                else audited.get(slug)
             items.append({
                 "position": position, "slug": slug,
                 "status": status,
-                "version": (done.get(slug) or {}).get("version")
-                           or audited.get(slug),
+                "version": version,
                 "already_audited": slug in audited,
                 "audited_version": audited.get(slug),
                 "profiles": detect_profiles_for(slug, {}),
@@ -916,7 +978,7 @@ class Job(object):
     """One background audit / update-db job."""
 
     def __init__(self, job_id, kind, slug=None, preset=None, lab_url=None,
-                 dry_run=False, static_only=False):
+                 dry_run=False, static_only=False, allow_destructive=False):
         self.id = job_id
         self.kind = kind  # job kind: "audit", "updatedb", "shortlist"
         # or "queue"
@@ -926,16 +988,19 @@ class Job(object):
         self.lab_url = lab_url
         self.dry_run = dry_run
         self.static_only = static_only
+        self.allow_destructive = allow_destructive
         self.zip_path = None
         self.url = None
         self.status = "queued"  # queued -> running -> done | failed |
         # cancelled | stopped (paused is a running sub-state)
         self.stage = None
         self.stage_label = None
+        self.skipped_stages = set()
         self.probes_run = None
         self.probes_planned = None
         self.eta_seconds = None
         self.started_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+        self._started_mono = time.monotonic()
         self.finished_at = None
         self.verdict = None
         self.audit_dir = None
@@ -965,6 +1030,22 @@ class Job(object):
             except ValueError:
                 pass
             self.stage_label = line.strip()
+        skipped = _STAGE_SKIPPED_RE.search(line)
+        if skipped:
+            try:
+                self.skipped_stages.add(int(skipped.group(1)))
+            except ValueError:
+                pass
+        if self.probes_planned is None:
+            planned = _PROBES_PLANNED_RE.search(line) \
+                or _PROBES_PLANNED_AFTER_RE.search(line)
+            if planned:
+                try:
+                    value = int(planned.group(1))
+                    if value > 0:
+                        self.probes_planned = value
+                except ValueError:
+                    pass
         probes = _PROBES_RE.search(line) or _PROBE_OF_RE.search(line)
         if probes:
             try:
@@ -972,6 +1053,28 @@ class Job(object):
                 self.probes_planned = int(probes.group(2))
             except ValueError:
                 pass
+        self._update_eta()
+
+    def _update_eta(self):
+        """Remaining-time estimate while probes are running.
+
+        Linear projection from the elapsed run time: when R of P
+        probes have run in E seconds, the remaining P - R probes
+        take about E * (P - R) / R. Only while the job is running;
+        otherwise (queued / done / failed / stopped) there is
+        nothing to wait for and the ETA stays unset.
+        """
+        if self.status not in ("running", "paused"):
+            self.eta_seconds = None
+            return
+        run = self.probes_run
+        planned = self.probes_planned
+        if not run or not planned or run <= 0 or planned <= run:
+            self.eta_seconds = None
+            return
+        elapsed = time.monotonic() - self._started_mono
+        eta = elapsed * (planned - run) / run
+        self.eta_seconds = max(0, int(round(eta)))
 
     def to_dict(self, log_tail=200):
         return {
@@ -979,8 +1082,10 @@ class Job(object):
             "target_kind": self.target_kind,
             "preset": self.preset, "lab_url": self.lab_url,
             "dry_run": self.dry_run, "static_only": self.static_only,
+            "allow_destructive": self.allow_destructive,
             "status": self.status, "stage": self.stage,
             "stage_label": self.stage_label,
+            "skipped_stages": sorted(self.skipped_stages),
             "probes_run": self.probes_run,
             "probes_planned": self.probes_planned,
             "eta_seconds": self.eta_seconds,
@@ -1012,6 +1117,8 @@ def _audit_argv(app, job):
         argv.append("--dry-run")
     if job.static_only:
         argv.append("--static-only")
+    if getattr(job, "allow_destructive", False):
+        argv.append("--allow-destructive")
     return argv
 
 
@@ -1081,6 +1188,7 @@ def start_job(app, payload):
     lab_url = _cli_mod.validate_lab_url(lab_url, allow_remote=False)
     dry_run = bool(payload.get("dry_run"))
     static_only = bool(payload.get("static_only"))
+    allow_destructive = bool(payload.get("allow_destructive"))
     zip_path = payload.get("zip")
     url = payload.get("url")
     if zip_path and not os.path.isfile(str(zip_path)):
@@ -1088,7 +1196,8 @@ def start_job(app, payload):
     if url and not str(url).startswith(("http://", "https://")):
         raise ValueError("url must start with http:// or https://")
     job = Job(uuid.uuid4().hex[:12], "audit", slug=slug, preset=preset,
-              lab_url=lab_url, dry_run=dry_run, static_only=static_only)
+              lab_url=lab_url, dry_run=dry_run, static_only=static_only,
+              allow_destructive=allow_destructive)
     job.target_kind = kind
     job.zip_path = zip_path
     job.url = url
@@ -1118,6 +1227,7 @@ def _job_thread(app, job):
             _finish_audit_job(app, job)
         except Exception:
             pass
+    job.eta_seconds = None
     job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
@@ -1167,6 +1277,7 @@ def cancel_job(app, job_id):
             except Exception:
                 pass
         job.status = "cancelled"
+        job.eta_seconds = None
         job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
     return job
 
@@ -1261,20 +1372,25 @@ def _shortlist_job_thread(app, job):
     job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def start_queue_run_job(app):
+def start_queue_run_job(app, payload=None):
     """Start a background queue run (B6).
 
     One target at a time, resumable via queue-state.json (targets
     already "done" are skipped). Raises ValueError when the queue
     is empty; the HTTP layer rejects a second run while one is
-    active with 409 before calling this.
+    active with 409 before calling this. ``payload`` carries the
+    run options (currently ``allow_destructive``); the queue job
+    itself is the job the audit subprocesses run under, so its
+    flags reach every target through _audit_argv.
     """
     state = app.queue_state()
     if not state.get("slugs"):
         raise ValueError("queue is empty — add a target first")
     if app._active_queue_job() is not None:
         raise ValueError("a queue run is already active")
-    job = Job(uuid.uuid4().hex[:12], "queue")
+    allow_destructive = bool((payload or {}).get("allow_destructive"))
+    job = Job(uuid.uuid4().hex[:12], "queue",
+              allow_destructive=allow_destructive)
     with app._jobs_lock:
         app._jobs[job.id] = job
         app._queue_job_id = job.id
@@ -1283,6 +1399,27 @@ def start_queue_run_job(app):
     job.thread = thread
     thread.start()
     return job
+
+
+def _audit_result_exists(slug, audits_dir):
+    """True when the latest audit dir for a slug holds a result file.
+
+    An audit only counts as finished once it wrote audit.json or
+    verdict.json; a directory left behind by a killed run (or a
+    run that never got that far) is not a result.
+    """
+    try:
+        names = sorted(
+            d for d in os.listdir(audits_dir)
+            if d.startswith(slug + "-")
+            and os.path.isdir(os.path.join(audits_dir, d)))
+    except OSError:
+        return False
+    if not names:
+        return False
+    latest = os.path.join(audits_dir, names[-1])
+    return os.path.isfile(os.path.join(latest, "audit.json")) or \
+        os.path.isfile(os.path.join(latest, "verdict.json"))
 
 
 def _default_queue_runner(app, job):
@@ -1332,6 +1469,26 @@ def _default_queue_runner(app, job):
             app.audits_dir, {"slugs": [p["slug"] for p in plan],
                              "done": done})
         code = runner(app, job)
+        # Read the result FIRST: when the audit completed, its real
+        # version/verdict/findings stand even if a stop was requested
+        # while it was finishing — the stop only prevents the NEXT
+        # target from starting. "stopped" is only for an audit that
+        # was actually killed before it wrote a result.
+        completed = _audit_result_exists(slug, app.audits_dir)
+        if completed:
+            res = _queue_mod._read_audit_result(slug, app.audits_dir)
+            entry = {"slug": slug,
+                     "version": res.get("version", "?"),
+                     "verdict": res.get("verdict", "?"),
+                     "findings": res.get("findings", "?"),
+                     "status": "done" if code == 0 else "failed"}
+            done[slug] = entry
+            _queue_mod.save_queue_state(
+                app.audits_dir, {"slugs": [p["slug"] for p in plan],
+                                 "done": done})
+            job.append_log("queue: %s %s" % (slug, entry["status"]))
+            results.append(entry)
+            continue
         if job.stop_requested:
             done[slug] = {"slug": slug, "version": "?",
                           "verdict": "?", "findings": "?",
@@ -1371,6 +1528,7 @@ def _queue_job_thread(app, job):
         job.status = "failed"
         job.error = traceback.format_exc(limit=3)
     job.current_slug = None
+    job.eta_seconds = None
     job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
@@ -1585,6 +1743,11 @@ class GuiHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/results/"):
                 parts = [p for p in path[len("/api/results/"):].split("/")
                          if p]
+                if not parts:
+                    # /api/results/ (empty path) is the results index,
+                    # same as /api/results.
+                    return self._send_json(
+                        200, {"targets": app.results_index()})
                 if len(parts) == 1 and _SLUG_RE.match(parts[0]):
                     target = app.results_target(parts[0])
                     if target is None:
@@ -1663,7 +1826,7 @@ class GuiHandler(BaseHTTPRequestHandler):
                 if app._active_queue_job() is not None:
                     return self._send_json(
                         409, {"error": "a queue run is already active"})
-                job = start_queue_run_job(app)
+                job = start_queue_run_job(app, payload)
                 return self._send_json(201, job.to_dict(log_tail=0))
             if path == "/api/queue/run/pause":
                 job = pause_queue_job(app, payload.get("job_id"))

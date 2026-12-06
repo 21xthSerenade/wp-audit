@@ -161,6 +161,10 @@
                 <div><div class="slug-mono">Static-only</div><div class="meta-sub">No lab, code audit only</div></div>
                 <label class="switch"><input type="checkbox" id="staticOnlyChk" /><span class="slider"></span></label>
               </div>
+              <div class="toggle-row">
+                <div><div class="slug-mono">Allow destructive probes</div><div class="meta-sub">Delete / overwrite probes (lab only)</div></div>
+                <label class="switch"><input type="checkbox" id="destructiveChk" /><span class="slider"></span></label>
+              </div>
 
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
                 <button class="btn btn-primary" style="flex:1;" id="startAuditBtn" type="button" data-i18n="start_audit">Start Audit</button>
@@ -347,6 +351,7 @@
                 <span class="card-title" data-i18n="queue_order_title">Execution Order</span>
                 <button class="btn btn-primary btn-sm" id="runQueueBtn" type="button">Run!</button>
               </div>
+              <div class="meta-sub" style="margin-bottom:8px;">Queue runs use the Audit form's "Allow destructive probes" toggle.</div>
               <div class="audit-list" id="huntQueueList"></div>
             </div>
           </div>
