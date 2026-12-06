@@ -2,8 +2,9 @@
 # install-tools.sh — install supporting tools for Kali-Linux-style WP bounty hunting
 # for wp-audit. Bash + standard utilities only.
 #
-# MAIN RUNTIME: Linux (Ubuntu/Debian); also usable inside proot/Termux environments.
-# This script's main target is Ubuntu/Debian apt. Plain Termux and
+# MAIN RUNTIME: Linux (Debian family, incl. Kali/Ubuntu); also usable inside
+# a proot Linux container or the Android terminal app.
+# This script's main target is Debian-family apt. The Android terminal app and
 # Debian/Ubuntu VMs remain supported as fallbacks (auto-detected below).
 #
 # IMPORTANT — NO KALI REPO: this script NEVER adds the Kali repo
@@ -20,9 +21,9 @@
 # phones home to a server with real credentials.
 #
 # Behavior:
-#   - Environment detection: proot Ubuntu (main), Termux (Android),
-#     other Debian/Ubuntu/Kali/VMs (fallback). Inside proot Ubuntu,
-#     /etc/os-release = Ubuntu and $PREFIX is absent, so it is detected
+#   - Environment detection: proot Linux container (main), Android terminal app,
+#     other Debian/Ubuntu/Kali/VMs (fallback). Inside a proot container,
+#     /etc/os-release names the distro and $PREFIX is absent, so it is detected
 #     as "debian" (apt) — which is correct.
 #   - IDEMPOTENT: tools already present are skipped and printed as "<tool> ... OK!".
 #   - If one tool fails to install, it is recorded as failed and the script moves on to
@@ -38,7 +39,7 @@
 #
 # The tool list mirrors data/tools.json — when adding a tool, update
 # BOTH files. Some install methods below are still ESTIMATES (not yet
-# tested in proot Ubuntu/Termux); see scripts/README.md.
+# tested in proot Linux containers / the Android terminal app); see scripts/README.md.
 #
 # PASSWORD NOTE (LAB-ONLY): hashcat, john, and hydra are ONLY used
 # against your own WordPress lab (dummy user hashes in wp_users, and
@@ -85,11 +86,11 @@ set -u
 ALL_TOOLS="curl jq python3 go git unzip ffuf gobuster dirsearch arjun hakrawler katana httpx gau waybackurls wpscan nuclei nikto nmap whatweb wafw00f cmsmap sqlmap commix xsstrike dalfox trufflehog gitleaks hashcat john hydra semgrep phpstan psalm seclists wp-cli"
 
 # ---------------------------------------------------------------------------
-# Binary & clone destination directories — Termux differs from a regular system.
+# Binary & clone destination directories — the Android terminal app differs from a regular system.
 BIN_DIR="/usr/local/bin"
 TOOLS_DIR="$HOME/.local/share/wp-audit-tools"
 if [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ]; then
-    BIN_DIR="$PREFIX/bin"          # Termux: $PREFIX/bin
+    BIN_DIR="$PREFIX/bin"          # $PREFIX/bin inside the Android terminal app
 fi
 # TOOLS_DIR is deliberately NOT created here: the directory is only created during a
 # real install (install mode), so --check/--dry-run have no side effects.
@@ -153,7 +154,7 @@ catat_hasil() {
 # Environment detection
 # ---------------------------------------------------------------------------
 deteksi_env() {
-    # Termux on Android: `uname -o` = Android, or $PREFIX contains com.termux.
+    # Android terminal app: `uname -o` = Android, or $PREFIX points into the app's private files.
     if [ "$(uname -o 2>/dev/null)" = "Android" ] || [[ "${PREFIX:-}" == *com.termux* ]]; then
         ENV="termux"
         return
@@ -168,7 +169,7 @@ deteksi_env() {
     fi
     log "Environment detected: $ENV"
     if [ "$ENV" = "termux" ]; then
-        log "  Termux (Android) — using pkg, gem, go, and binary releases."
+        log "  Android terminal — using pkg, gem, go, and binary releases."
     elif [ "$ENV" = "debian" ]; then
         log "  Debian/Ubuntu/Kali — using apt, gem, go, pip, and binary releases."
     else
@@ -199,7 +200,7 @@ apt_update_sekali() {
     fi
 }
 
-# apt_install <package...> — install an apt package (debian) or pkg package (termux).
+# apt_install <package...> — install an apt package (debian) or pkg package (Android terminal).
 paket_install() {
     if [ "$ENV" = "termux" ]; then
         jalan "pkg install -y $*" pkg install -y "$@"
@@ -249,7 +250,7 @@ gem_install() {
 # (dirsearch, wafw00f, arjun, semgrep, CMSmap, XSStrike, ...) is reported
 # FAILED — even though python3 itself is present.
 # The fix is the distro package (apt: python3-pip / pkg: python, which
-# ships pip on Termux). NEVER `pip install pip` or `pip3 install pip`:
+# ships pip on Android). NEVER `pip install pip` or `pip3 install pip`:
 # installing pip with pip overwrites the distro-managed pip and can break
 # python3-pip itself. As a last resort, `python3 -m ensurepip --user`
 # bootstraps pip into ~/.local only, without touching the system.
@@ -281,13 +282,13 @@ ensure_pip() {
     fi
     log "  FAILED: pip is not available. Install it by hand, then run again:"
     log "    Debian/Kali: sudo apt-get install -y python3-pip"
-    log "    Termux:      pkg install -y python   # ships pip"
+    log "    Android terminal: pkg install -y python   # ships pip"
     return 1
 }
 
 # pip_install <package> — pip user install (no sudo, no venv).
 # --break-system-packages is needed on Debian 12+ / Ubuntu 24.04+ (PEP 668:
-# pip refuses to install to the system without this flag); on Termux this flag is accepted
+# pip refuses to install to the system without this flag); on the Android terminal this flag is accepted
 # and has no harmful effect.
 pip_install() {
     ada python3 || { log "  FAILED: python3 not available for pip install $1"; return 1; }
@@ -669,7 +670,7 @@ instal_tool() {
             paket_install hydra ;;
         # --- Static ---------------------------------------------------------
         semgrep)
-            log "  NOTE: semgrep via pip (heavy); on Termux the manylinux wheel may fail — if it fails, use proot Ubuntu."
+            log "  NOTE: semgrep via pip (heavy); on the Android terminal the manylinux wheel may fail — if it fails, use a proot Linux container."
             pip_install semgrep ;;
         phpstan)
             pastikan_php || return 1
