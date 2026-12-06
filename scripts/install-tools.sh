@@ -106,6 +106,7 @@ MODE="install"        # install | check | dry-run
 ONLY_TOOLS=""         # comma-separated list from --tools
 ENV="unknown"         # termux | debian | unknown
 APT_UPDATED=0
+PIP_READY=0           # set to 1 once `python3 -m pip` is verified working
 
 INSTALLED=""          # tool names, space-separated
 SKIPPED=""
@@ -242,12 +243,55 @@ gem_install() {
     jalan "gem install $1" gem install "$1"
 }
 
+# ensure_pip — make sure `python3 -m pip` works before any pip install.
+# On a minimal Kali/Debian the `python3-pip` package is NOT installed, so
+# `python3 -m pip` fails with "No module named pip" and every pip tool
+# (dirsearch, wafw00f, arjun, semgrep, CMSmap, XSStrike, ...) is reported
+# FAILED — even though python3 itself is present.
+# The fix is the distro package (apt: python3-pip / pkg: python, which
+# ships pip on Termux). NEVER `pip install pip` or `pip3 install pip`:
+# installing pip with pip overwrites the distro-managed pip and can break
+# python3-pip itself. As a last resort, `python3 -m ensurepip --user`
+# bootstraps pip into ~/.local only, without touching the system.
+# Cached per run via PIP_READY (idempotent).
+ensure_pip() {
+    [ "$PIP_READY" = 1 ] && return 0
+    ada python3 || { log "  FAILED: python3 not available, cannot ensure pip"; return 1; }
+    if python3 -m pip --version >/dev/null 2>&1; then
+        PIP_READY=1
+        return 0
+    fi
+    if [ "$MODE" = "dry-run" ]; then
+        log "  [DRY-RUN] ensure pip: python3 -m pip --version, else install python3-pip (apt) / ensurepip --user"
+        PIP_READY=1
+        return 0
+    fi
+    log "  pip module missing — installing the distro pip package (never 'pip install pip')..."
+    if [ "$ENV" = "debian" ]; then
+        paket_install python3-pip || log "  (apt install python3-pip failed — will try ensurepip)"
+    fi
+    if python3 -m pip --version >/dev/null 2>&1; then
+        PIP_READY=1
+        return 0
+    fi
+    log "  trying python3 -m ensurepip --user (user-local bootstrap, no system files touched)..."
+    if python3 -m ensurepip --user >/dev/null 2>&1 && python3 -m pip --version >/dev/null 2>&1; then
+        PIP_READY=1
+        return 0
+    fi
+    log "  FAILED: pip is not available. Install it by hand, then run again:"
+    log "    Debian/Kali: sudo apt-get install -y python3-pip"
+    log "    Termux:      pkg install -y python   # ships pip"
+    return 1
+}
+
 # pip_install <package> — pip user install (no sudo, no venv).
 # --break-system-packages is needed on Debian 12+ / Ubuntu 24.04+ (PEP 668:
 # pip refuses to install to the system without this flag); on Termux this flag is accepted
 # and has no harmful effect.
 pip_install() {
     ada python3 || { log "  FAILED: python3 not available for pip install $1"; return 1; }
+    ensure_pip || return 1
     jalan "pip install --user $1" python3 -m pip install --user --break-system-packages "$1"
 }
 
@@ -335,6 +379,7 @@ git_clone_tool() {
 pip_requirements() {
     local dir="$1"
     ada python3 || { log "  FAILED: python3 not available for pip install -r $dir/requirements.txt"; return 1; }
+    ensure_pip || return 1
     # In dry-run the repo has not actually been cloned yet, so the file check is skipped
     # (the plan is still shown); in a real install the file must exist.
     if [ "$MODE" != "dry-run" ] && [ ! -f "$TOOLS_DIR/$dir/requirements.txt" ]; then
@@ -349,6 +394,7 @@ pip_requirements() {
 git_clone_pip_install() {
     local url="$1" dir="$2"
     git_clone_tool "$url" "$dir" "" || return 1
+    ensure_pip || return 1
     if [ "$MODE" = "dry-run" ]; then
         log "  [DRY-RUN] pip install --user $TOOLS_DIR/$dir (install console script)"
         return 0
