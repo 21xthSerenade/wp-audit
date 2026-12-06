@@ -872,6 +872,19 @@ Rules: data files may use a `"_notes"` field for comments. Never put any secret 
 - [x] **Threat-model card, learn mode, target comparison, dependency graph, skill-gap analyzer, TODO queue, PDF export** — all real (`wpaudit/threatmodel.py`, `learn.py`, `compare.py`, `depgraph.py`, `skillgap.py`, `todo.py`, `pdf_export.py` — the PDF writer is pure stdlib, hand-built PDF objects).
 - [x] **License: Apache 2.0 from v1.1 onward** — v0.1.0 was MIT; from v1.1 the project is Apache License 2.0 (forward-only — already-published MIT versions stay MIT).
 
+### v1.2 — planned
+
+- [ ] **Auto lab profiles (P0)** — the lab shapes itself to the target instead of the operator picking a profile by hand.
+  - **Detection (fetch / Stage 1, no lab needed):** plugin-type profiler (480 types) + `Requires Plugins:` header + wordpress.org tags. `woocommerce` in any of those → `woocommerce` profile; `learnpress` / `lifterlms` / `tutor` → `lms` profile; multisite plugins → `multisite` profile.
+  - **Selective auto-apply (before dynamic probes):** reuses the compat pre-check installer (wp-cli, lab-only). Only the detected profile(s) are applied, never all of them: a kitchen-sink lab wastes setup time on every audit and changes what the probes measure. The lab is stateful — once a profile is installed it stays for the next target that needs it.
+  - **Bulk hunts / queue:** targets are grouped by detected profile so the lab is set up once per group instead of once per target.
+  - **Multisite is gated, never silent:** converting the lab into a network is semi-permanent (going back needs a snapshot restore) and changes role/user handling and activation scope, so it applies only when the target genuinely needs it and only with an explicit confirmation (or `--allow-multisite-auto`). A snapshot is taken before converting. The confirmation appears once per lab conversion, not once per audit — once the lab is a network it stays one, and the prompt only returns if the lab was restored to single-site and another multisite target comes up. A GUI "always allow" checkbox (stored in settings) suppresses it entirely.
+  - **Profile interaction rules:** WooCommerce + LMS coexist (only two LMS plugins conflict with each other — overlapping course types and roles). Multisite + WooCommerce/LMS still runs, but on a network: per-site roles and activation scope differ from single-site, so results are read as network results, not single-site results.
+  - **Off switch:** `lab.auto_profiles` setting (default ON) + `--skip-profile-auto` per run. Detection misses (undeclared dependencies) are still caught by the compat pre-check and recorded in the coverage statement — never silently skipped.
+  - **GUI surfacing:** the Lab screen shows "Detected profile: WooCommerce (auto)" with the auto-apply toggle, and queue runs show an "Applying <profile> profile…" step.
+- [ ] **Web GUI implementation (P0)** — the local-only GUI from the concept (dashboard, audit runner with live log, results browser, ledger, hunt queue, lab, corpus, settings), stdlib-only server on `127.0.0.1`, CLI stays the brain and source of truth. Milestones M1 prototype → M2 full → M3 polish.
+- [ ] **v1.2 candidates (P1)** — the three design-only vectors (`abilities-mcp`, `multisite-tenant-isolation`, `business-logic-workflow`) and watch mode. Multi-device sync stays out of scope: it genuinely needs a server, and none exists.
+
 ### Honestly still stub / planned (not done)
 
 - [ ] **Multi-device sync** (`wpaudit/sync.py`) — honest stub: it genuinely needs a server, and none exists. Answers with a clear message, exit 2, never fake results.
