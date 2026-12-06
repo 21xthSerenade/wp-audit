@@ -435,7 +435,9 @@ def _unpack_snapshot(db_path, target):
 
     Tries data/cve_corpus.sqlite3.gz first, then the base64-encoded
     snapshot data/cve_corpus.sqlite3.gz.b64 — the form the repo ships,
-    because the push path only accepts UTF-8 text files.
+    because the push path only accepts UTF-8 text files — either as one
+    file or as numbered chunks (.part00, .part01, ...) that are
+    concatenated in order.
     """
     tmp_path = target + ".tmp"
     try:
@@ -445,9 +447,22 @@ def _unpack_snapshot(db_path, target):
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with gzip.open(gz_path, "rb") as src, open(tmp_path, "wb") as dst:
                 shutil.copyfileobj(src, dst)
-        elif os.path.exists(b64_path):
-            with open(b64_path, "r", encoding="ascii") as fh:
-                gz_bytes = base64.b64decode(fh.read())
+        elif os.path.exists(b64_path) or os.path.exists(b64_path + ".part00"):
+            if os.path.exists(b64_path):
+                with open(b64_path, "r", encoding="ascii") as fh:
+                    b64_text = fh.read()
+            else:
+                chunks = []
+                index = 0
+                while True:
+                    part = "%s.part%02d" % (b64_path, index)
+                    if not os.path.exists(part):
+                        break
+                    with open(part, "r", encoding="ascii") as fh:
+                        chunks.append(fh.read())
+                    index += 1
+                b64_text = "".join(chunks)
+            gz_bytes = base64.b64decode(b64_text)
             plain = gzip.decompress(gz_bytes)
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(tmp_path, "wb") as dst:
@@ -478,7 +493,8 @@ def _ensure_db(db_path):
     if os.path.exists(db_path):
         return db_path
     if not (os.path.exists(db_path + ".gz")
-            or os.path.exists(db_path + ".gz.b64")):
+            or os.path.exists(db_path + ".gz.b64")
+            or os.path.exists(db_path + ".gz.b64.part00")):
         return db_path
     for target in (db_path, _cache_db_path(db_path)):
         if os.path.exists(target):

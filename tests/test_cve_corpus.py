@@ -288,6 +288,27 @@ class TestGzipSnapshot(unittest.TestCase):
             rows = list(cve_corpus.iter_records(db_path))
             self.assertEqual([r["id"] for r in rows], ["CVE-2026-0002"])
 
+    def test_counts_unpack_chunked_b64_parts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = self._build_tiny_db(tmp)
+            gz_path = db_path + ".gz"
+            with open(db_path, "rb") as src, gzip.open(gz_path, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            b64_path = gz_path + ".b64"
+            with open(gz_path, "rb") as src:
+                b64_text = base64.b64encode(src.read()).decode("ascii")
+            half = len(b64_text) // 2
+            for index, chunk in enumerate((b64_text[:half], b64_text[half:])):
+                with open("%s.part%02d" % (b64_path, index), "w",
+                          encoding="ascii") as dst:
+                    dst.write(chunk)
+            os.remove(db_path)
+            os.remove(gz_path)
+            counts = cve_corpus.corpus_counts(db_path)
+            self.assertTrue(counts["exists"])
+            self.assertEqual(counts["total"], 1)
+            self.assertTrue(os.path.exists(db_path))
+
     def test_missing_db_and_gz_reports_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = os.path.join(tmp, "cve_corpus.sqlite3")

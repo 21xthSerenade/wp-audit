@@ -25,6 +25,9 @@ lab/*.log
 # Build report INTERNAL (catatan build + larangan test VM — buat ingetan
 # asisten aja, JANGAN di-commit ke repo public)
 BUILD-REPORT.md
-# Generated CVE corpus (unpacked on first use from the shipped .b64 — do not commit)
+# Generated data (unpacked on first use from the shipped .b64 snapshots — do not commit)
 data/cve_corpus.sqlite3
 data/cve_corpus.sqlite3.gz
+data/cve_corpus.sqlite3.gz.b64
+data/probe_library.json
+data/probe_library.json.gz

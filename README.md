@@ -152,7 +152,7 @@ Severity levels: `low/`, `medium/`, `high/`, `critical/` from the CVSS score, an
 
 The goal is to mine **every public WordPress CVE** and encode each one as probes + payloads + exploits, with the CVE ID kept as provenance, so audits test real historical bug classes instead of only hand-written patterns:
 
-- **Sources merged:** NVD API 2.0 (keywordSearch=wordpress, 23,528 records) and WPVulnerability (1,541 records across 28 audited-target slugs), deduplicated by CVE ID into the shipped snapshot `data/cve_corpus.sqlite3.gz.b64` (7.8 MB base64 of the gzipped SQLite corpus, decoded + unpacked automatically on first use) — **23,612 records, 23,287 real CVE IDs**. WPScan, Patchstack DB, Wordfence, ExploitDB and GitHub Advisory DB are recorded as sources on the merged rows; see `data/cve_sources.json`.
+- **Sources merged:** NVD API 2.0 (keywordSearch=wordpress, 23,528 records) and WPVulnerability (1,541 records across 28 audited-target slugs), deduplicated by CVE ID into the shipped snapshot `data/cve_corpus.sqlite3.gz.b64` (4 chunk files `.part00`–`.part03`, decoded + unpacked automatically on first use) — **23,612 records, 23,287 real CVE IDs**. WPScan, Patchstack DB, Wordfence, ExploitDB and GitHub Advisory DB are recorded as sources on the merged rows; see `data/cve_sources.json`.
 - **Tiered by detail quality:** Tier A (857 — a public proof of concept exists) become full probes; Tier B (1,741 — bug class + endpoint/parameter known) become template probes; Tier C (21,014 — minimal description only) are checklist entries, never fabricated probes.
 - **Refresh:** `wp-audit update-db --refresh` is real — it fetches fresh NVD pages (API key from env `NVD_API_KEY` raises the rate limit), rebuilds the corpus in a temp file, carries over WPVuln rows, and swaps it in only on success. `wp-audit update-db` without flags reports data-file ages + corpus counts; `--refresh --offline` verifies the shipped snapshot with no network.
 - **Scale reached:** the corpus is stored in SQLite and streamed (never all in RAM), so a low-memory machine can still run it. The merged libraries are **4,163 probes, 1,517 distinct payloads, 50,400 exploits** (see the counts table above — all computed live from the data files).
@@ -645,7 +645,7 @@ Rules: data files may use a `"_notes"` field for comments. Never put any secret 
 
 ### v1.1 — upcoming
 
-- [x] **CVE mining** — mine every public WordPress CVE (NVD, WPScan, Patchstack, ExploitDB, Wordfence, WPVulnerability) into probes + payloads + exploits, CVE ID kept as provenance. Corpus merged: 23,612 records / 23,287 real CVE IDs in the shipped snapshot `data/cve_corpus.sqlite3.gz.b64`; real `wp-audit update-db` command built.
+- [x] **CVE mining** — mine every public WordPress CVE (NVD, WPScan, Patchstack, ExploitDB, Wordfence, WPVulnerability) into probes + payloads + exploits, CVE ID kept as provenance. Corpus merged: 23,612 records / 23,287 real CVE IDs in the shipped snapshot `data/cve_corpus.sqlite3.gz.b64` (4 chunk files); real `wp-audit update-db` command built.
 - [x] **Thousands-scale probe/payload/exploit libraries** — the CVE corpus merged into `data/`, stored in SQLite and streamed: 4,163 probes, 1,517 distinct payloads, 50,400 exploits.
 - [ ] **Systematic fuzzing** (`wpaudit/fuzz.py`) — real `plan_fuzz` execution on top of the mutation engine + massprobe.
 - [ ] **Guard database auto-learning** — learn false positives from audit results automatically (today: manual via `guard learn`).

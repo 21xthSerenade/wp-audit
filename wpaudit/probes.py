@@ -17,7 +17,9 @@ run_plan by default (verdict "skipped") except when include_out_of_scope
 requested explicit, and the result always labelled scope/scope_reason.
 """
 
+import base64
 import datetime
+import gzip
 import json
 import os
 import re
@@ -193,11 +195,41 @@ def _library_path():
     return os.path.join(here, "..", "data", "probe_library.json")
 
 
+def _ensure_library():
+    """Unpack the shipped probe library snapshot if the plain file is missing.
+
+    The repo ships data/probe_library.json.gz.b64 (base64 of the gzipped
+    library) because the plain file is too large for the push path; the
+    plain file is generated on first use and never committed.
+    """
+    path = _library_path()
+    if os.path.exists(path):
+        return
+    b64_path = path + ".gz.b64"
+    if not os.path.exists(b64_path):
+        return
+    tmp_path = path + ".tmp"
+    try:
+        with open(b64_path, "r", encoding="ascii") as fh:
+            gz_bytes = base64.b64decode(fh.read())
+        plain = gzip.decompress(gz_bytes)
+        with open(tmp_path, "wb") as dst:
+            dst.write(plain)
+        os.replace(tmp_path, path)
+    except (OSError, ValueError, EOFError):
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+
+
 def load_library():
     """Read data/probe_library.json. Return a dict {id: probe}."""
     global _LIBRARY_CACHE
     if _LIBRARY_CACHE is not None:
         return _LIBRARY_CACHE
+    _ensure_library()
     with open(_library_path(), "r", encoding="utf-8") as handle:
         raw = json.load(handle)
     library = {}
