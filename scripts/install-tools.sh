@@ -87,11 +87,12 @@ ALL_TOOLS="curl jq python3 go git unzip ffuf gobuster dirsearch arjun hakrawler 
 
 # ---------------------------------------------------------------------------
 # Binary & clone destination directories — the Android terminal app differs from a regular system.
+# BIN_DIR defaults to /usr/local/bin; the $PREFIX/bin override for the
+# terminal app itself is applied after environment detection in main
+# (inside a proot container $PREFIX leaks in from the host, but the
+# container's binaries belong in /usr/local/bin).
 BIN_DIR="/usr/local/bin"
 TOOLS_DIR="$HOME/.local/share/wp-audit-tools"
-if [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ]; then
-    BIN_DIR="$PREFIX/bin"          # $PREFIX/bin inside the Android terminal app
-fi
 # TOOLS_DIR is deliberately NOT created here: the directory is only created during a
 # real install (install mode), so --check/--dry-run have no side effects.
 
@@ -154,8 +155,22 @@ catat_hasil() {
 # Environment detection
 # ---------------------------------------------------------------------------
 deteksi_env() {
+    # Proot containers leak the host's Android markers (uname -o =
+    # Android, $PREFIX into the terminal app's files), so check proot
+    # FIRST: terminal-app home readable + HOME=/root + a distro
+    # os-release means we are inside a proot container, not in the
+    # terminal app itself — fall through to the os-release branch.
+    local in_proot=0
+    if [ -d /data/data/com.termux/files/home ] && [ "${HOME:-}" = "/root" ] \
+        && [ -f /etc/os-release ]; then
+        in_proot=1
+    fi
     # Android terminal app: `uname -o` = Android, or $PREFIX points into the app's private files.
-    if [ "$(uname -o 2>/dev/null)" = "Android" ] || [[ "${PREFIX:-}" == *com.termux* ]]; then
+    if [ "$in_proot" -eq 0 ] && [ "$(uname -o 2>/dev/null)" = "Android" ]; then
+        ENV="termux"
+        return
+    fi
+    if [ "$in_proot" -eq 0 ] && [[ "${PREFIX:-}" == *com.termux* ]]; then
         ENV="termux"
         return
     fi
@@ -747,6 +762,14 @@ main() {
     done
 
     deteksi_env
+
+    # Binary destination: only the Android terminal app itself uses
+    # $PREFIX/bin — inside a proot container $PREFIX leaks in from the
+    # host, but the container's binaries belong in /usr/local/bin
+    # (on the container's PATH; $PREFIX/bin is not).
+    if [ "$ENV" = "termux" ] && [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ]; then
+        BIN_DIR="$PREFIX/bin"          # $PREFIX/bin inside the Android terminal app
+    fi
 
     # Build the list of tools to process.
     if [ -n "$ONLY_TOOLS" ]; then
