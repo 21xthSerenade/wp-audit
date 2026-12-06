@@ -1,9 +1,9 @@
 """wp-audit — CLI self-test: `wp-audit doctor` (spec #12 + #13).
 
 Headless/DRY-RUN only: renders EVERY menu (main + lab + settings +
-results + stats + clean) at 80x24, 120x40 and 40x10 — including the
-banner + info block, with FAKE lab data (no network, no lab
-touches) — and asserts:
+results + stats + clean) at 80x24, 120x40, 60x10, 50x10 and 40x10 —
+including the banner + info block, with FAKE lab data (no network,
+no lab touches) — and asserts:
 
 * no exceptions while rendering,
 * no line exceeds the terminal width (visible length, ANSI excluded),
@@ -13,12 +13,16 @@ touches) — and asserts:
   in ``menu.ALL_MENUS``; ``{"menu": "audit"}``; ``{"help": True}``;
   ``{"quit": True}`` / ``{"back": True}``),
 * the banner uses the correct font per width band (large >= 120,
-  medium 80–119, compact 60–79, plain below 60), fits inside the
-  4-space margins on both sides, and never overflows,
+  medium 80–119, compact 60–79, mini 40–59, plain below 40), fits
+  inside the 4-space margins on both sides, never overflows, and
+  renders intact (stripped art rows equal the font's lines, no
+  overlap / wrap mid-art),
 * every info-block count equals the LIVE count recomputed from its
   source file in this test (this is what catches hardcoded counts),
 * the info block is SINGLE COLUMN with all ``:`` separators at the
-  SAME column index (spec #15) at 80, 120 and 40 columns,
+  SAME column index (spec #15) at 80, 120, 60, 50 and 40 columns,
+  one line per item (long values truncate with an ellipsis, never
+  wrap mid-value onto column 0),
 * the key parser handles arrows, Enter, Esc, q, digits, Ctrl+C and
   pasted multi-key sequences.
 
@@ -123,9 +127,11 @@ def validate_action(value):
 # ---------------------------------------------------------------------------
 
 def _check_banner(failures):
-    from .banner import BANNER_MARGIN, select_banner_variant
-    # Font band boundaries (spec #14).
-    expected = {40: "plain", 55: "plain", 59: "plain", 60: "compact",
+    from .banner import (BANNER_MARGIN, COMPACT_LINES, LARGE_LINES,
+                         MEDIUM_LINES, MINI_LINES, select_banner_variant)
+    # Font band boundaries (spec #14 + narrow mini band).
+    expected = {30: "plain", 39: "plain", 40: "mini", 50: "mini",
+                55: "mini", 59: "mini", 60: "compact",
                 79: "compact", 80: "medium", 100: "medium",
                 119: "medium", 120: "large", 160: "large"}
     for width, want in sorted(expected.items()):
@@ -133,8 +139,10 @@ def _check_banner(failures):
         if got != want:
             failures.append("banner variant at %d cols is %r, expected %r"
                             % (width, got, want))
-    art_rows = {"large": 5, "medium": 10, "compact": 3}
-    for width in (60, 80, 120, 40):
+    art_rows = {"large": 5, "medium": 10, "compact": 3, "mini": 3}
+    expected_lines = {"large": LARGE_LINES, "medium": MEDIUM_LINES,
+                      "compact": COMPACT_LINES, "mini": MINI_LINES}
+    for width in (40, 50, 60, 80, 120):
         for color in (False, True):
             try:
                 text = banner_text(width, color=color)
@@ -164,6 +172,23 @@ def _check_banner(failures):
                 failures.append(
                     "banner %d (%s) has %d art rows, expected %d"
                     % (width, variant, len(art), art_rows[variant]))
+            # Art integrity (no overlap / wrap mid-art): the stripped
+            # art rows must equal the font's own lines, in order, and
+            # no two rows may be identical (a wrapped render would
+            # duplicate fragments across rows).
+            stripped = [line.strip() for line in art]
+            want_lines = [line.strip()
+                          for line in expected_lines[variant]]
+            if stripped != want_lines:
+                failures.append(
+                    "banner %d (%s) art does not match the %s font "
+                    "(overlap or wrap mid-art): %r"
+                    % (width, variant, variant, art[0][:40]
+                       if art else ""))
+            if len(set(stripped)) != len(stripped):
+                failures.append(
+                    "banner %d (%s) has duplicate art rows (overlap)"
+                    % (width, variant))
             for line in art:
                 # Margin rule: art starts >= 4 spaces in and ends
                 # >= 4 spaces before the edge (line <= width - 4).
@@ -218,7 +243,8 @@ def _check_menus(failures):
             if not ok:
                 failures.append("menu %r button %r: %s"
                                 % (name, item.label, reason))
-        for width, height in ((80, 24), (120, 40), (40, 10)):
+        for width, height in ((80, 24), (120, 40), (60, 10), (50, 10),
+                              (40, 10)):
             for color in ((False, True) if name == "main" else (False,)):
                 try:
                     title = _menu_title(name, width, color=color)
@@ -263,7 +289,8 @@ def _check_menus(failures):
         except Exception as exc:
             failures.append("menu %r end-selection render raised: %s"
                             % (name, exc))
-    return "all %d menus render at 80x24/120x40/40x10, buttons map to real actions" % len(ALL_MENUS)
+    return ("all %d menus render at 80x24/120x40/60x10/50x10/40x10, "
+            "buttons map to real actions" % len(ALL_MENUS))
 
 
 def _check_info_block_counts(failures):
@@ -311,7 +338,7 @@ def _check_info_block_counts(failures):
                                                  value))
     # The rendered block itself must fit; key presence is asserted
     # by _check_info_block_format (colon alignment included).
-    for width in (80, 120, 40):
+    for width in (40, 50, 60, 80, 120):
         try:
             text = render_info_block(width, color=False,
                                      lab_status=FAKE_LAB_STATUS)
@@ -337,7 +364,7 @@ def _check_info_block_format(failures):
     expected_keys = ("Version", "Author", "Repo", "Tools", "Probes",
                      "Exploits", "Payloads", "Tactics", "Vectors",
                      "Lab", "Audits", "Focus", "Telegram")
-    for width in (80, 120, 40):
+    for width in (40, 50, 60, 80, 120):
         try:
             text = render_info_block(width, color=False,
                                      lab_status=FAKE_LAB_STATUS)
@@ -346,6 +373,16 @@ def _check_info_block_format(failures):
                             % (width, exc))
             continue
         lines = text.split("\n")
+        # 0. One line per item: long values truncate with an
+        # ellipsis, they never wrap onto a continuation line (a
+        # continuation is what a narrow terminal re-wraps onto
+        # column 0, mid-value).
+        for line in lines:
+            if not re.match(r"^  [A-Za-z ]+ : ", line):
+                failures.append(
+                    "info-block %d: unexpected continuation line "
+                    "(value wrapped instead of truncating): %r"
+                    % (width, line[:60]))
         # 1. All colons at exactly one column.
         cols = set()
         for line in lines:
@@ -380,7 +417,87 @@ def _check_info_block_format(failures):
         if [key for key in seen if key in expected_keys] != order:
             failures.append("info-block %d: keys out of group order: %r"
                             % (width, seen))
-    return "info-block format: single column, colons aligned at 80/120/40"
+    return ("info-block format: single column, colons aligned, one "
+            "line per item at 80/120/60/50/40")
+
+
+def _check_narrow(failures):
+    """Narrow terminals (40/50/60 cols): the full main-menu screen —
+    banner + info block + menu — must render clean.
+
+    Asserts per width: no rendered line exceeds the width, the banner
+    art renders intact (stripped art rows equal the mini/compact
+    font's lines — no overlap, no wrap mid-art), and the info block
+    keeps its colons aligned on exactly one column with one line per
+    item (long values truncated with an ellipsis, never wrapped
+    mid-value onto column 0).
+    """
+    from .banner import (COMPACT_LINES, MINI_LINES,
+                         select_banner_variant)
+    expected_art = {"mini": MINI_LINES, "compact": COMPACT_LINES}
+    for width in (40, 50, 60):
+        try:
+            title = _menu_title("main", width, color=False)
+            text = render_menu(ALL_MENUS["main"](), 0, width, 10,
+                               title=title)
+        except Exception as exc:
+            failures.append("narrow %d full-screen render raised: %s"
+                            % (width, exc))
+            continue
+        plain = _strip_ansi(text)
+        bad = _check_lines_fit(plain, width)
+        if bad:
+            failures.append("narrow %d full screen overflows: %r"
+                            % (width, bad[0][:60]))
+        lines = plain.split("\n")
+        # Banner art integrity: art rows (before the version line)
+        # stripped must equal the font's lines, in order, with no
+        # duplicate rows (overlap would duplicate fragments).
+        variant = select_banner_variant(width)
+        art = []
+        for line in lines:
+            if line.startswith("wp-audit "):
+                break
+            if line.strip() == "" or line.startswith("\x1b"):
+                continue
+            art.append(line)
+        # The clear sequence is the first line; drop it if present.
+        art = [line for line in art if "\x1b" not in line]
+        want = [line.strip() for line in expected_art.get(variant, [])]
+        got = [line.strip() for line in art]
+        if variant in expected_art and got != want:
+            failures.append(
+                "narrow %d (%s) banner art is not intact "
+                "(overlap or wrap mid-art): %r"
+                % (width, variant, got[0][:40] if got else ""))
+        if len(set(got)) != len(got):
+            failures.append("narrow %d banner art has duplicate rows "
+                            "(overlap)" % width)
+        # Info block: colons at exactly one column, one line per item.
+        block = render_info_block(width, color=False,
+                                  lab_status=FAKE_LAB_STATUS)
+        block_lines = block.split("\n")
+        cols = set()
+        for line in block_lines:
+            for index, char in enumerate(line):
+                if char == ":":
+                    cols.add(index)
+        if len(cols) != 1:
+            failures.append(
+                "narrow %d info-block colons at columns %s — must be "
+                "exactly one column" % (width, sorted(cols)))
+        for line in block_lines:
+            if not re.match(r"^  [A-Za-z ]+ : ", line):
+                failures.append(
+                    "narrow %d info-block continuation line (value "
+                    "wrapped instead of truncating): %r"
+                    % (width, line[:60]))
+            if line.count(":") > 1:
+                failures.append(
+                    "narrow %d info-block line has %d colons: %r"
+                    % (width, line.count(":"), line[:60]))
+    return ("narrow widths 40/50/60: banner + menus + info block fit, "
+            "no overlap, colons aligned")
 
 
 _KEY_CASES = [
@@ -477,6 +594,7 @@ CHECKS = [
     ("menus", _check_menus),
     ("info-block counts", _check_info_block_counts),
     ("info-block format", _check_info_block_format),
+    ("narrow widths", _check_narrow),
     ("key parser", _check_keys),
     ("ui helpers", _check_ui_helpers),
     ("windowing", _check_windowing),

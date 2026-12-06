@@ -1,0 +1,371 @@
+"""Unit tests for wpaudit/factory.py (v1.1 Task 3b).
+
+SAFE tests only: pure functions with DUMMY data and temp dirs.
+Nothing here sends a request to any lab, downloads anything, or runs
+an audit/probe/exploit. Lab-touching functions (_try_rest_create,
+_try_ajax_create, ensure_type_fixtures) are NOT exercised here — they
+are verified end-to-end on the lab by the user.
+
+Run:  python3 -m unittest tests.test_factory -v   (from repo root)
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from wpaudit import factory
+from wpaudit.factory import (
+    TYPE_SPECS,
+    _ajax_success,
+    _candidate_score,
+    _cpt_candidates,
+    _extract_created_id,
+    _ranked_entries,
+    cache_key,
+    canary_for,
+    discover_ajax_actions,
+    discover_post_types,
+    dummy_value,
+    fields_payload,
+    format_factory_report,
+    format_manual_instruction,
+    infer_fields,
+    render_manual_instruction,
+    type_spec,
+)
+
+
+class TestCanaryAndCacheKey(unittest.TestCase):
+    def test_canary_for(self):
+        self.assertEqual(canary_for("form"), "WP-AUDIT-FACTORY-FORM")
+        self.assertEqual(canary_for("shop_order"),
+                         "WP-AUDIT-FACTORY-SHOP-ORDER")
+        self.assertTrue(canary_for("form").startswith("WP-AUDIT-FACTORY-"))
+
+    def test_cache_key(self):
+        self.assertEqual(cache_key("my-plugin", "form", "form"),
+                         "factory:my-plugin:form:form")
+        self.assertNotEqual(cache_key("a", "form", "form"),
+                            cache_key("b", "form", "form"))
+
+
+class TestDummyValue(unittest.TestCase):
+    def test_email(self):
+        self.assertEqual(dummy_value("user_email"), "dummy@lab.local")
+        self.assertEqual(dummy_value("email"), "dummy@lab.local")
+
+    def test_price(self):
+        self.assertEqual(dummy_value("regular_price"), "9.99")
+        self.assertEqual(dummy_value("amount"), "9.99")
+
+    def test_int_fields(self):
+        self.assertEqual(dummy_value("product_id"), 1)
+        self.assertEqual(dummy_value("quantity"), 1)
+        self.assertEqual(dummy_value("count"), 1)
+
+    def test_url(self):
+        self.assertEqual(dummy_value("redirect_url"),
+                         "https://lab.local/test")
+        self.assertEqual(dummy_value("website"), "https://lab.local/test")
+
+    def test_title_uses_canary(self):
+        value = dummy_value("form_title", "WP-AUDIT-FACTORY-FORM")
+        self.assertIn("WP-AUDIT-FACTORY-FORM", value)
+
+    def test_fallback(self):
+        self.assertEqual(dummy_value("whatever"), "test")
+        self.assertEqual(dummy_value(""), "test")
+
+    def test_no_real_data(self):
+        # Every dummy value must be lab-only: no real-looking domain.
+        for name in ("email", "url", "title", "name", "price", "phone"):
+            value = str(dummy_value(name))
+            self.assertNotIn("gmail", value)
+            self.assertNotIn("example.com", value)
+
+
+class TestInferFields(unittest.TestCase):
+    HANDLER = """function save_my_form() {
+        $title = sanitize_text_field($_POST['form_title']);
+        $email = sanitize_email($_POST['notify_email']);
+        $price = floatval($_POST['regular_price']);
+        $count = intval($_REQUEST['quantity']);
+        if (isset($_FILES['attachment'])) {
+            $file = $_FILES['attachment'];
+        }
+        $other = $request->get_param('course_id');
+        $data = json_decode(file_get_contents('php://input'), true);
+        $label = $data['label'];
+        $when = filter_input(INPUT_POST, 'start_date');
+    }"""
+
+    def test_post_and_request_keys(self):
+        fields = infer_fields(self.HANDLER)
+        names = [f["name"] for f in fields]
+        for expected in ("form_title", "notify_email", "regular_price",
+                         "quantity", "course_id", "label", "start_date"):
+            self.assertIn(expected, names)
+
+    def test_file_field(self):
+        fields = infer_fields(self.HANDLER)
+        by_name = {f["name"]: f for f in fields}
+        self.assertEqual(by_name["attachment"]["kind"], "file")
+        self.assertEqual(by_name["attachment"]["source"], "file")
+
+    def test_kinds(self):
+        fields = infer_fields(self.HANDLER)
+        by_name = {f["name"]: f for f in fields}
+        self.assertEqual(by_name["notify_email"]["kind"], "email")
+        self.assertEqual(by_name["regular_price"]["kind"], "string")
+        self.assertEqual(by_name["course_id"]["kind"], "int")
+        self.assertEqual(by_name["quantity"]["kind"], "int")
+
+    def test_no_duplicates(self):
+        code = "$a = $_POST['x']; $b = $_POST['x']; $c = $_GET['x'];"
+        self.assertEqual(len(infer_fields(code)), 1)
+
+    def test_empty(self):
+        self.assertEqual(infer_fields(""), [])
+        self.assertEqual(infer_fields(None), [])
+
+    def test_fields_payload_skips_files(self):
+        fields = infer_fields(self.HANDLER)
+        payload, skipped = fields_payload(fields, "WP-AUDIT-FACTORY-FORM")
+        self.assertNotIn("attachment", payload)
+        self.assertIn("attachment", skipped)
+        self.assertEqual(payload["notify_email"], "dummy@lab.local")
+        self.assertEqual(payload["course_id"], 1)
+
+
+class TestCandidateScoring(unittest.TestCase):
+    def test_create_plus_object(self):
+        self.assertEqual(
+            _candidate_score("create_form", ("form",)), 4)
+        self.assertEqual(
+            _candidate_score("save_product", ("product",)), 4)
+
+    def test_create_only(self):
+        self.assertEqual(_candidate_score("save_settings", ("form",)), 2)
+
+    def test_no_create_keyword(self):
+        self.assertEqual(_candidate_score("list_forms", ("form",)), 0)
+        self.assertEqual(_candidate_score("get_form", ("form",)), 0)
+
+    def test_cpt_no_create_needed(self):
+        self.assertEqual(
+            _candidate_score("lp_course", ("course",),
+                             require_create=False), 2)
+        self.assertEqual(
+            _candidate_score("unrelated", ("course",),
+                             require_create=False), 0)
+
+    def test_ranked_entries(self):
+        entries = [
+            {"type": "rest", "name": "/my/v1/forms",
+             "callback": "list_forms"},
+            {"type": "rest", "name": "/my/v1/create-form",
+             "callback": "create_form"},
+            {"type": "ajax-auth", "name": "save_form",
+             "callback": "save_form"},
+            {"type": "shortcode", "name": "my_form",
+             "callback": "render"},
+        ]
+        spec = {"keywords": ("form",)}
+        ranked = _ranked_entries(entries, spec, ("rest",))
+        self.assertEqual(len(ranked), 1)
+        self.assertEqual(ranked[0]["name"], "/my/v1/create-form")
+        ranked_ajax = _ranked_entries(entries, spec, ("ajax-auth",))
+        self.assertEqual(len(ranked_ajax), 1)
+        self.assertEqual(ranked_ajax[0]["name"], "save_form")
+
+
+class TestDiscovery(unittest.TestCase):
+    def _write_plugin(self, tmpdir, files):
+        for rel, content in files.items():
+            path = os.path.join(tmpdir, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(content)
+
+    def test_discover_post_types(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_plugin(tmp, {
+                "includes/cpt.php": (
+                    "register_post_type('my_form', array());\n"
+                    "register_post_type( \"my_course\" , array());\n"
+                    "// register_post_type('commented_out', array());\n"),
+                "readme.txt": "register_post_type('not_php', array());\n",
+            })
+            found = discover_post_types(tmp)
+            self.assertIn("my_form", found)
+            self.assertIn("my_course", found)
+            # A commented-out call still matches the regex (source scan
+            # is a heuristic); a non-PHP file must not match.
+            self.assertNotIn("not_php", found)
+
+    def test_discover_post_types_missing_dir(self):
+        self.assertEqual(discover_post_types("/nonexistent/dir"), [])
+        self.assertEqual(discover_post_types(None), [])
+
+    def test_discover_ajax_actions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_plugin(tmp, {
+                "admin.php": (
+                    "add_action('wp_ajax_create_form', "
+                    "'my_create_form');\n"
+                    "add_action('wp_ajax_nopriv_submit', 'x');\n"
+                    "add_action('wp_ajax_save_form', "
+                    "array($this, 'save_form'));\n"),
+            })
+            found = discover_ajax_actions(tmp)
+            actions = {f["action"]: f for f in found}
+            self.assertIn("create_form", actions)
+            self.assertIn("save_form", actions)
+            # nopriv actions are not creation handlers for the factory.
+            self.assertNotIn("submit", actions)
+
+    def test_cpt_candidates_order(self):
+        spec = {"keywords": ("form",),
+                "cpt_candidates": ["wpcf7_contact_form", "wpforms"]}
+        ordered = _cpt_candidates(spec, ["my_form", "unrelated_type"])
+        self.assertEqual(ordered[0], "my_form")
+        self.assertIn("wpcf7_contact_form", ordered)
+        self.assertNotIn("unrelated_type", ordered)
+
+
+class TestTypeSpecs(unittest.TestCase):
+    def test_all_16_profile_types_covered(self):
+        import json
+        profiles_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "data", "plugin_profiles.json")
+        with open(profiles_path, encoding="utf-8") as handle:
+            profiles = json.load(handle)["profiles"]
+        for profile_type in profiles:
+            self.assertIn(profile_type, TYPE_SPECS,
+                          "factory has no spec for type %r" % profile_type)
+
+    def test_no_forbidden_strings(self):
+        # Public-tool rule: English only, no personal names, no
+        # phone-runtime mentions in user-facing content.
+        import re as _re
+        blob = open(os.path.abspath(factory.__file__),
+                    encoding="utf-8").read()
+        lowered = blob.lower()
+        self.assertNotIn("arief", lowered)
+        for word in ("termux", "proot", "android"):
+            self.assertNotIn(word, lowered,
+                             "factory.py mentions %r" % word)
+        # Non-ASCII (Indonesian) strings must not appear.
+        non_ascii = [c for c in blob if ord(c) > 127]
+        self.assertEqual(non_ascii, [], "non-ASCII chars in factory.py")
+
+    def test_not_applicable_types_have_no_objects(self):
+        for ptype in ("analytics", "cache", "duplicate-clone", "security",
+                      "seo", "smtp-mail"):
+            spec = type_spec(ptype)
+            self.assertEqual(spec["objects"], [])
+            self.assertTrue(spec.get("not_applicable_reason"))
+
+    def test_builder_types_have_objects(self):
+        for ptype in ("form", "ecommerce", "lms", "membership",
+                      "gallery-media", "page-builder", "redirect",
+                      "social-feed"):
+            self.assertTrue(type_spec(ptype)["objects"],
+                            "%s should have a builder" % ptype)
+
+    def test_manual_only_types(self):
+        for ptype in ("backup-migration", "other"):
+            objects = type_spec(ptype)["objects"]
+            self.assertTrue(objects)
+            self.assertTrue(all(o.get("automation") == "none"
+                                for o in objects))
+
+    def test_unknown_type_falls_back_to_other(self):
+        self.assertIs(type_spec("nonsense"), TYPE_SPECS["other"])
+        self.assertIs(type_spec(None), TYPE_SPECS["other"])
+
+    def test_every_object_has_manual_fields(self):
+        for ptype, spec in TYPE_SPECS.items():
+            for obj in spec["objects"]:
+                self.assertTrue(obj.get("admin_screen"),
+                                "%s/%s needs admin_screen"
+                                % (ptype, obj.get("key")))
+                self.assertTrue(obj.get("manual_fields"),
+                                "%s/%s needs manual_fields"
+                                % (ptype, obj.get("key")))
+                self.assertTrue(obj.get("label"))
+
+
+class TestManualInstruction(unittest.TestCase):
+    def test_render_and_format(self):
+        spec = type_spec("form")["objects"][0]
+        instr = render_manual_instruction(
+            "contact-form-7", "form", spec,
+            attempts=["REST /wp-json/wp/v2/wpcf7_contact_form -> HTTP 404"])
+        self.assertEqual(instr["resume_command"],
+                         "wp-audit retest contact-form-7")
+        self.assertIn("WP-AUDIT-FACTORY-FORM", instr["canary"])
+        self.assertIn("Forms", instr["admin_screen"])
+        text = format_manual_instruction(instr)
+        self.assertIn("wp-audit retest contact-form-7", text)
+        self.assertIn("HTTP 404", text)
+        self.assertIn("WP-AUDIT-FACTORY-FORM", text)
+
+    def test_format_factory_report(self):
+        result = {
+            "plugin_type": "form",
+            "objects": {
+                "form": {"key": "form", "label": "form",
+                         "id": 12, "created": True, "reused": False,
+                         "method": "rest-cpt"},
+            },
+            "manual": [],
+            "not_applicable": [],
+        }
+        text = format_factory_report(result)
+        self.assertIn("id 12", text)
+        self.assertIn("rest-cpt", text)
+        empty = {"plugin_type": "seo", "objects": {},
+                 "manual": [],
+                 "not_applicable": [{"reason": "no object needed"}]}
+        self.assertIn("no object needed",
+                      format_factory_report(empty))
+
+
+class TestAjaxAndRestAnswers(unittest.TestCase):
+    def test_extract_created_id(self):
+        self.assertEqual(_extract_created_id({"id": 5}), 5)
+        self.assertEqual(_extract_created_id({"data": {"id": 7}}), 7)
+        self.assertEqual(_extract_created_id({"data": {"form_id": 9}}), 9)
+        self.assertIsNone(_extract_created_id({"code": "rest_no_route"}))
+        self.assertIsNone(_extract_created_id({}))
+        self.assertIsNone(_extract_created_id("not a dict"))
+
+    def test_ajax_success(self):
+        self.assertEqual(_ajax_success('{"success":true,"data":{"id":3}}'),
+                         (True, 3))
+        self.assertEqual(_ajax_success('{"success":true,"data":{}}'),
+                         (True, None))
+        self.assertEqual(_ajax_success('{"success":false}'), (False, None))
+        self.assertEqual(_ajax_success("0"), (False, None))
+        self.assertEqual(_ajax_success("-1"), (False, None))
+        self.assertEqual(_ajax_success(""), (False, None))
+        self.assertEqual(_ajax_success("42"), (True, 42))
+        self.assertEqual(_ajax_success("<html>not json</html>"),
+                         (False, None))
+
+
+class TestDummyPng(unittest.TestCase):
+    def test_png_header(self):
+        self.assertTrue(factory.DUMMY_PNG_BYTES.startswith(
+            b"\x89PNG\r\n\x1a\n"))
+        self.assertTrue(len(factory.DUMMY_PNG_BYTES) > 0)
+        self.assertTrue(factory.DUMMY_PNG_BYTES.endswith(b"\xaeB`\x82"))
+
+
+if __name__ == "__main__":
+    unittest.main()

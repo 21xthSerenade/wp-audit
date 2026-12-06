@@ -210,17 +210,21 @@ def _execute_one(lab_url, probe, cookies, context, output_dir, timeout):
     return result
 
 
-def _checkpoint(audit_dir, state):
+def _checkpoint(audit_dir, state, checkpoint_name="checkpoint.json"):
     """Write a checkpoint via checkpoint.py, or straight to
-    checkpoint.json when that module is unavailable. Never raises:
-    a failed checkpoint must not kill the run."""
+    ``checkpoint_name`` when that module is unavailable. Never raises:
+    a failed checkpoint must not kill the run. ``checkpoint_name``
+    lets a caller keep its own checkpoint file (the binder writes
+    binder-checkpoint.json so it never clobbers the CLI's stage
+    checkpoint)."""
     if not audit_dir:
         return None
     try:
-        if _write_checkpoint is not None:
+        if _write_checkpoint is not None and checkpoint_name == \
+                "checkpoint.json":
             return _write_checkpoint(audit_dir, state)
         os.makedirs(audit_dir, exist_ok=True)
-        path = os.path.join(audit_dir, "checkpoint.json")
+        path = os.path.join(audit_dir, checkpoint_name)
         tmp = path + ".tmp"
         payload = dict(state)
         payload["checkpoint_version"] = 1
@@ -236,7 +240,8 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
                     audit_dir=None, checkpoint_every=100, timeout=10,
                     workers=10, progress=None, refresh_session=None,
                     session_store=None, credentials=None, max_probes=None,
-                    max_time=None):
+                    max_time=None, checkpoint_name="checkpoint.json",
+                    stage="mass-probe"):
     """Run MANY probes (streaming) against the lab.
 
     ``plan``: a list of probe dicts OR a generator/iterable of them
@@ -255,6 +260,11 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
     does the same via the store's ensure_role() — TODO for the
     coordinator: wire lab DUMMY_USERS credentials here so refresh
     works without a caller-supplied callable.
+
+    ``checkpoint_name`` / ``stage`` let a caller keep its own
+    checkpoint file and stage label (the binder writes
+    binder-checkpoint.json with stage "binder-screen" so its
+    per-100 checkpoints never clobber the CLI's stage checkpoint).
 
     Returns {total, completed, timed_out, timebox_exceeded,
     summary, interesting, results, checkpoint_path}. Results keep
@@ -393,13 +403,13 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
                 done += 1
                 if checkpoint_every and done % checkpoint_every == 0:
                     checkpoint_path = _checkpoint(audit_dir, {
-                        "stage": "mass-probe",
+                        "stage": stage,
                         "slug": os.path.basename(audit_dir or ""),
                         "completed": done,
                         "total": total,
                         "done_ids": done_ids,
                         "started_at": datetime.now(timezone.utc).isoformat(),
-                    })
+                    }, checkpoint_name)
                 elapsed = time.monotonic() - started
                 rate = done / elapsed if elapsed > 0 else 0
                 eta = None
@@ -419,14 +429,14 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
         pool.shutdown(wait=False)
     if audit_dir:
         checkpoint_path = _checkpoint(audit_dir, {
-            "stage": "mass-probe",
+            "stage": stage,
             "slug": os.path.basename(audit_dir or ""),
             "completed": done,
             "total": total,
             "done_ids": done_ids,
             "timebox_exceeded": timebox_exceeded,
             "started_at": datetime.now(timezone.utc).isoformat(),
-        })
+        }, checkpoint_name)
     interesting = triage(results)
     # Bound memory: full bodies were only needed for triage.
     for result in results:

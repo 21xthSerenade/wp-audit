@@ -59,10 +59,11 @@ count reads: format is SINGLE COLUMN ONLY, one item per line (spec
 #15 — the two-column fallback from spec #14 is cancelled).  Every
 line is ``"  "`` + key padded to the longest key + ``" : "`` +
 value, so all ``:`` separators align vertically in exactly one
-column; long values wrap onto continuation lines indented under the
-value column.  Every line fits within ``width``, and colours are
-only added when ``color=True`` (the cached/plain form used by tests
-never contains escape codes).
+column; a long value is TRUNCATED with an ellipsis so the item
+stays on exactly one line — it never wraps mid-value onto column 0
+on a narrow terminal.  Every line fits within ``width``, and colours
+are only added when ``color=True`` (the cached/plain form used by
+tests never contains escape codes).
 """
 
 import json
@@ -407,10 +408,11 @@ def render_info_block(width=80, color=False, lab_status=None,
     separators (``132,125``).
 
     ``lab_status``: dict / no-arg callable / None (live probe, TTL
-    cached).  Every line fits within ``width`` (long values wrap
-    onto continuation lines indented under the value column).
-    Colours are added only when ``color=True``; the default plain
-    form contains no escape codes.
+    cached).  Every line fits within ``width``: a long value is
+    truncated with an ellipsis (``overflow="truncate"``) so each
+    item stays on exactly one line — nothing wraps mid-value onto
+    column 0.  Colours are added only when ``color=True``; the
+    default plain form contains no escape codes.
     """
     width = max(10, int(width))
     counts, _from_cache = get_cached_counts()
@@ -434,6 +436,6 @@ def render_info_block(width=80, color=False, lab_status=None,
     if session:
         pairs.append(session)
     lines = []
-    for plain in format_kv_lines(pairs, width):
+    for plain in format_kv_lines(pairs, width, overflow="truncate"):
         lines.append(_colorize_line(plain) if color else plain)
     return "\n".join(lines)

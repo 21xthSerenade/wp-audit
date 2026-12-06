@@ -23,7 +23,7 @@ CONFIG_PATH = os.path.expanduser("~/.config/wp-audit/config.yaml")
 # `severity_focus` repo default (spec #9): ALL ON. The personal config
 # turns Low off (not in the repo).
 # `language` is the tool language (en default | id); the old `lang` is
-# still read as an alias. `no_rate_limit` true = no throttling (local
+# still read as an alias. `no_rate_limit` true = rate limit OFF (local
 # lab); `telegram_autodelete_seconds` 60 = non-finding notifications
 # auto-delete after 60 seconds.
 DEFAULT_CONFIG = {
@@ -351,9 +351,11 @@ def ensure_config_file(path=None):
         "#   English. \"id\" = ONLY the verbose log + menu + manual-test.md\n"
         "#   become Indonesian; report/documentation/PoC/technique and\n"
         "#   finding messages stay English.\n"
-        "# no_rate_limit: true = no throttling (default; local\n"
-        "#   lab). false = rate limit on. Forced false when\n"
-        "#   --allow-remote-lab is used.\n"
+        "# no_rate_limit: true = rate limit OFF (default; local\n"
+        "#   lab). false = rate limit ON. Forced false when\n"
+        "#   --allow-remote-lab is used (safety override). Set it\n"
+        "#   with `settings set rate_limit <on|off>` (positive\n"
+        "#   polarity) or the settings menu.\n"
         "# telegram_autodelete_seconds: non-finding Telegram notifications\n"
         "#   (test, queue summary, digest) auto-delete after N seconds\n"
         "#   (default 60; 0 = do not delete). Findings are PERMANENT.\n"

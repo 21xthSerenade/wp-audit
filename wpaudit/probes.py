@@ -342,6 +342,20 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
     jar role control. Return dict {role, expected_status, status_code,
     passed, note, raw_request}. NEVER raises — failure recorded
     as passed=False so that the main verdict is not kept silently.
+
+    Optional control keys (used by the mass-tactic binder; ignored
+    by library probes that do not set them):
+    - "params": dict of request parameters that REPLACE the probe's
+      own params for this control run (benign baseline: same
+      endpoint, harmless value). For GET probes the query string
+      is rebuilt; for other methods the form body is rebuilt.
+    - "expected_marker_absent": string that must NOT appear in the
+      response body (the marker must only fire with the payload,
+      never on a normal response).
+    - "expected_marker_present": string that MUST appear in the
+      response body.
+    A status mismatch or a failed marker check sets passed=False
+    and records which check failed in the note.
     """
     role = str(control.get("role") or "unauthenticated").strip().lower()
     expected = control.get("expected_status")
@@ -355,8 +369,22 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
                              "control cannot run" % role),
                     "raw_request": ""}
         auth = "cookie:%s" % role
+    # Benign-baseline override: same endpoint, different params.
+    eff_probe = dict(probe)
+    override = control.get("params")
+    if isinstance(override, dict):
+        method = (eff_probe.get("method") or "GET").upper()
+        if method == "GET":
+            template = eff_probe.get("url_template", "")
+            base = template.split("?", 1)[0]
+            query = urllib.parse.urlencode(override, doseq=True)
+            eff_probe["url_template"] = base + ("?" + query if query
+                                                else "")
+        else:
+            eff_probe["data"] = urllib.parse.urlencode(override,
+                                                       doseq=True)
     try:
-        result = _execute_request(lab_url, probe, cookies, context,
+        result = _execute_request(lab_url, eff_probe, cookies, context,
                                   output_dir, auth_override=auth)
     except Exception as exc:  # lab dead / URL not valid
         return {"role": role, "expected_status": expected,
@@ -364,9 +392,26 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
                 "note": "control failed executed: %s" % exc,
                 "raw_request": ""}
     status = result["status_code"]
+    body = result["body"]
+    passed = status == expected
+    fail_reasons = []
+    if not passed:
+        fail_reasons.append("status %s != expected %s"
+                            % (status, expected))
+    marker_absent = control.get("expected_marker_absent")
+    if marker_absent and marker_absent in body:
+        passed = False
+        fail_reasons.append("marker %r present in body but must be "
+                            "absent" % marker_absent)
+    marker_present = control.get("expected_marker_present")
+    if marker_present and marker_present not in body:
+        passed = False
+        fail_reasons.append("marker %r absent from body but must be "
+                            "present" % marker_present)
     return {"role": role, "expected_status": expected,
-            "status_code": status, "passed": status == expected,
-            "note": "", "raw_request": result["raw_request"]}
+            "status_code": status, "passed": passed,
+            "note": ("; ".join(fail_reasons) if fail_reasons else ""),
+            "raw_request": result["raw_request"]}
 
 
 def run_differential(lab_url, probe, cookies, context=None, keep_body=False):

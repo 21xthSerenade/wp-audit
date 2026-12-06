@@ -1,20 +1,164 @@
 # wp-audit
 
-Audit WordPress plugins / themes in a way that is **deterministic, with no AI, no mandatory API key** — all audit knowledge is embedded as code + local data files. Built so audits can run any time, without depending on an AI assistant — all audit knowledge is embedded as code + local data files.
+[![Version](https://img.shields.io/badge/version-0.1.0-blue)](https://github.com/21xthSerenade/wp-audit/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Platform: Linux](https://img.shields.io/badge/platform-Linux-lightgrey)](https://github.com/21xthSerenade/wp-audit)
+[![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-yellow)](https://www.python.org/)
+[![No dependencies](https://img.shields.io/badge/deps-stdlib%20only-brightgreen)](https://github.com/21xthSerenade/wp-audit)
 
-One command runs the full flow:
+**Deterministic WordPress plugin & theme security auditing — no AI, no mandatory API key, no guesswork.**
+
+`wp-audit <slug>` runs the full flow — **fetch → static → dynamic (lab) → verdict → report** — with every piece of audit knowledge embedded as code + local data files. It runs any time, on any Linux machine, without depending on an AI assistant. A finding only becomes a submission candidate when it is **lab-confirmed, substantive, and passes a strict gate** — the tool never submits anything on its own, never contacts vendors, and never touches a live site.
 
 ```
-wp-audit <slug>   # fetch → static → dynamic (lab) → verdict → report
+wp-audit redirection
 ```
 
-The result: `fetch.json`, `static.json`, `dynamic.json`, `verdict.json`, `report.md`, and `audit.json` in `audits/<slug>-<version>/`. If there are findings, per-finding results are written to `results-<slug>/` (see [Result folder structure](#result-folder-structure)). Findings that pass the strict gate get a **draft** Patchstack report — a draft only: submission stays manual and must be approved manually. This tool **never submits on its own**, never contacts vendors, and never touches live sites.
+The result: `fetch.json`, `static.json`, `dynamic.json`, `verdict.json`, `report.md`, and `audit.json` in `audits/<slug>-<version>/`. When there are findings, per-finding evidence lands in `results-<slug>/` (see [Result folder structure](#result-folder-structure)). Findings that pass the strict gate get a **draft** Patchstack report — a draft only. Submission stays manual and must be approved by a human.
 
-This repo is **PUBLIC**.
+> **Scope:** this tool audits **your own local WordPress lab only**. Probes run against `localhost` and are rejected anywhere else unless you explicitly opt in with `--allow-remote-lab`. There is no support for auditing live sites, and there must not be.
 
-## Runtime: regular Linux
+---
 
-wp-audit is a **regular Linux CLI** — any Linux machine works: Ubuntu, Debian, Kali, a VM, or a server. Requirements: **Python 3.8+ (stdlib only, no external dependencies)**, MariaDB/MySQL + PHP for the local WordPress lab, and `git` + `curl` for setup. The lab lives at `~/wordpress` (or `/var/www/html` if you prefer), and the stack runs with `mysqld_safe` + `php -S 127.0.0.1:8080` — systemd is optional, not required. The scripts detect the Linux distribution and adjust paths/commands automatically.
+## Quickstart
+
+Three commands from a fresh machine to your first audit:
+
+```sh
+# 1. Install (detects your distro, clones the repo, links wp-audit into ~/bin)
+curl -fsSL https://raw.githubusercontent.com/21xthSerenade/wp-audit/master/scripts/install.sh | bash
+
+# 2. First-time setup wizard (lab, notifications, severity focus, WPScan token)
+wp-audit init
+
+# 3. Start the lab, then audit
+wp-audit lab up          # check → install → verify → start; prints OK! if already running
+wp-audit redirection     # full audit: fetch → static → dynamic → verdict → report
+```
+
+Prefer manual setup? See [Installation](#installation). No lab yet? `--static-only`, `--dry-run`, `doctor`, and `settings` all work without one.
+
+---
+
+## What makes it different
+
+| | wp-audit | A scanner |
+|---|---|---|
+| **Brain** | 35 bug-bounty skills codified as data (1,941 checklist items) + 74 hypothesis-first attack vectors | Signature list |
+| **Proof** | One curl per probe, control pairs, lab-confirmed findings only | Scanner output |
+| **Scale** | 132,125 unique tactics from a mutation engine, 4,770 exploits, 80 payloads | Fixed probe set |
+| **Verdict** | Strict gate (CVSS ≥ 6.5, role check, same-day duplicate check) before anything is a candidate | Raw severity |
+| **Honesty** | Scanner leads are **leads, not findings** — every lead must be probe-confirmed | — |
+| **Footprint** | Python 3.8+ stdlib only. No dependencies to install, no API key required | — |
+
+**Live counts** (computed from the data files at startup, never hardcoded — `wp-audit doctor` verifies them):
+
+| Knowledge | Count |
+|---|---|
+| External tools (Stage 3) | 36 |
+| Dynamic probes (one curl each) | 39 |
+| Exploit templates | 4,770 |
+| Distinct payloads | 80 |
+| Unique tactics (mutation engine) | 132,125 |
+| Attack vectors | 74 |
+| Skills codified as data | 35 (1,941 checklist items) |
+
+---
+
+## Feature highlights
+
+- **4-stage audit** — static analysis, lab probes, external-tool leads, retest. Each stage records its own time and counts; the report carries a per-stage summary.
+- **Hypothesis-first attack vectors** — every vector is *hypothesis → guard → missing condition → variant*, ordered per plugin type by the attack-vector matrix (`data/attack_matrix.json`).
+- **Mutation engine** (`wpaudit/mutations.py`) — base tactic templates per CWE × mutation operators (case flip, single/double URL-encoding, Unicode, null byte, whitespace/separator variants, numeric ID shifts, param-name variants, order permutations, quote variants), chained to depth 3. Total unique tactic space: **132,125**; per-run budget `--tactics N` / `--tactics max` (1–99,999, default 50,000). Streaming generation — never all in RAM.
+- **Mass probing** (`wpaudit/massprobe.py`) — thousands of probes per audit with progress + ETA, checkpoints, per-probe timeouts, parallel execution on localhost, and triage that condenses thousands of responses into an "interesting" list via canaries + anomaly detection.
+- **Mass-tactic binder** (`wpaudit/binder.py`, wired into Stage 2) — binds generated tactics to the target's real endpoints instead of firing them blindly: tactic families are matched to discovered routes/params, screen probes confirm reachability, and only bound tactics run in full.
+- **Per-type object factory** (`wpaudit/factory.py`, wired into Stage 2) — builds the plugin-specific objects a probe needs (forms, products, courses, …) from the plugin-type profile, so dynamic probes don't fail for lack of a fixture.
+- **Context-aware exploits** (`wpaudit/exploits.py`) — exploit template library parameterized by target context (endpoint, param, role, sink). Payloads differ by sink context: HTML attribute, JS string, SQL, shell, and header contexts each get their own payload set.
+- **Second-order canary tracking** — every stored payload gets a unique canary ID, so the tool knows exactly which payload fired and where.
+- **Lab-local OOB detection** — a listener on 127.0.0.1 only, for blind SSRF/XSS/XXE.
+- **Strict gate** — lab CONFIRMED + substantive impact + CVSS ≥ 6.5 with AC:L (or Zero Day) + in-scope role + latest version + same-day duplicate check + not a never-submit pattern + manual approval. One failure = no submission. Decisions: `SUBMIT-CANDIDATE`, `PARK`, `DISCLOSE-TO-VENDOR`, `SKIP`.
+- **Patch-diff & variant hunter** — compare two versions to spotlight security changes, then hunt the same pattern across every endpoint.
+- **CVE re-test** — verify historical CVE fixes in code and re-probe them.
+- **Resume & checkpoints** — a checkpoint is written at every stage/step inside the audit folder, so an interrupted audit continues with `wp-audit resume <slug>` instead of restarting.
+- **Hunt shortlist** — `wp-audit hunt` builds COLD targets (no disclosure in 30+ days, no security-fix release in 30 days) ranked by installs, CVE history, changelog traps, and VDP status.
+- **HackerOne readiness** — trial-report tracker (3 pooled trial reports, refill on Triaged/Resolved, 90-day pause) and `h1-ready` checks before a draft is written.
+- **Telegram notifications** — every lab-confirmed finding arrives with its evidence files; test and summary messages auto-delete after a configurable delay. A notification failure never fails an audit.
+- **Terminal-friendly CLI** — interactive menu with an adaptive banner (large/medium/compact by width, mini banner + ellipsis truncation on narrow terminals), live info block, color-coded output, and `wp-audit doctor` — an 8-check headless self-test that renders every menu at 80×24, 120×40, and narrow widths without executing anything.
+- **Settings & severity focus** — toggle Low/Medium/High/Critical/Zero Day, language (`en`/`id`), rate limit, and auto-delete from `wp-audit settings`. See [Settings](#settings).
+
+---
+
+## Architecture: the 4-stage audit
+
+```mermaid
+flowchart LR
+    A["fetch\nwordpress.org\n+ Patchstack\n+ CVE metadata"] --> B["Stage 1 — Static\npatch-diff · code audit\nattack-vector matrix\nexploit hypotheses · probe plan"]
+    B --> C["Stage 2 — Dynamic\nlab probes · one curl each\nbinder + factory\nmutation engine · massprobe"]
+    C --> D["Stage 3 — External tools\nwpscan · nuclei · ffuf\nsqlmap · semgrep\nLEADS ONLY, never findings"]
+    D --> E["Stage 4 — Retest\nonly if findings exist\nre-run finding probes\nconfirm reproducibility"]
+    E --> F["Verdict\nstrict gate\nduplicate check\nPatchstack draft"]
+    F --> G["Report\nreport.md · audit.json\nresults-<slug>/"]
+```
+
+Every audit runs the four stages in order; each stage records its own time + counts, and the final report has a per-stage summary. Stage 3 results are **leads, not findings** — every lead must be confirmed with a Stage 2-style probe before it can become a finding (Patchstack rejects scanner-only reports). Stage 4 runs only when there are findings.
+
+### Flow & files between stages
+
+```
+audits/<slug>-<version>/
+  fetch.json      # wordpress.org + Patchstack + CVE metadata
+  static.json     # static findings
+  dynamic.json    # probe results (one curl per probe, lab-only)
+  stage3.json     # external-tool leads (NOT findings)
+  verdict.json    # strict gate evaluation (+ warnings + duplicate check)
+  report.md       # final report
+  audit-report-<version>.md  # version-named copy of the report
+  audit.json      # complete audit summary (built by render_report)
+  checkpoint.json # resume checkpoint (written at every stage/step)
+  probes.log      # probe commands exactly as executed
+  progress.log    # step-by-step verbose log (simple English)
+```
+
+### Result folder structure
+
+**`results-<slug>/` is NOT created when an audit starts.** It is created ONLY after the audit finishes AND only when there is at least one finding — so **no folder means 0 findings (clean)**. The audit report itself ALWAYS exists in the audit directory (`audits/<slug>-<version>/`), whether or not there are findings.
+
+```
+results-duplicate-post/
+  low/
+    W1/
+      poc.md              # executable PoC, single-curl steps
+      documentation.md    # description, root cause, impact, file:line
+      manual-test.md      # manual test guide
+      technique.md        # provenance: vector/probe/technique/finding tool
+      patchstack-draft.md # draft ONLY — the tool never submits
+  critical/
+    S1/
+      poc.md
+      documentation.md
+      manual-test.md
+      technique.md
+      patchstack-draft.md
+```
+
+Severity levels: `low/`, `medium/`, `high/`, `critical/` from the CVSS score, and `zero-day/` for findings with the Zero Day flag (not from the score). Each deduped finding (the same bug class from several vectors merged into ONE finding) records all its vectors in `technique.md`. Relevant verbose-log excerpts are embedded in `documentation.md` / `technique.md`, so each level folder is self-contained evidence.
+
+---
+
+## CVE mining & `update-db`
+
+**Status: upcoming — sources verified, pipeline not yet built.**
+
+The goal is to mine **every public WordPress CVE** and encode each one as probes + payloads + exploits, with the CVE ID kept as provenance, so audits test real historical bug classes instead of only hand-written patterns:
+
+- **Sources verified:** NVD, WPScan, Patchstack DB, ExploitDB, Wordfence, WPVulnerability. A raw corpus fetch from NVD and WPVulnerability has already been done and is kept as reference material; it has **not** been merged into the repo's data files.
+- **Tiered by detail quality:** CVEs with a public PoC become full probes; class + parameter known becomes a template; minimal entries become a checklist item.
+- **Refresh:** the real `wp-audit update-db` command is still to be built. Today `wpaudit/updatedb.py` is an honest stub — it reports data-file ages and refuses to pretend a refresh happened. `wp-audit cve-probes <slug>` and `wp-audit cve-retest <slug>` already work against the historical CVE data the fetcher records.
+- **Scale target:** thousands-scale probe/payload/exploit libraries, stored in SQLite and streamed (not all in RAM), so a low-memory machine can still run them.
+
+Until the pipeline lands, the live counts in the table above are the honest numbers: **39 probes, 80 payloads, 4,770 exploits, 0 CVEs mined into the repo**. The README will be updated when the corpus merges — no CVE-mining numbers are claimed before then.
+
+---
 
 ## Installation
 
@@ -31,7 +175,7 @@ wp-audit init     # first-time setup wizard (lab, Telegram, severity, WPScan)
 wp-audit lab up   # start the lab (OK! if already running)
 ```
 
-### Regular Linux (manual)
+### Manual install (any Linux)
 
 ```sh
 # 1. Base packages (Debian/Ubuntu/Kali)
@@ -55,6 +199,8 @@ bash lab/lab-up.sh
 wp-audit lab up
 ```
 
+wp-audit is a **regular Linux CLI** — any Linux machine works: Ubuntu, Debian, Kali, a VM, or a server. Requirements: **Python 3.8+ (stdlib only, no external dependencies)**, MariaDB/MySQL + PHP for the local WordPress lab, and `git` + `curl` for setup. The lab lives at `~/wordpress` (or `/var/www/html` if you prefer), and the stack runs with `mysqld_safe` + `php -S 127.0.0.1:8080` — systemd is optional, not required. The scripts detect the Linux distribution and adjust paths/commands automatically.
+
 On a Linux machine without a local lab, run only commands that don't need a lab (`--help`, `--version`, `--dry-run`, `doctor`, `settings`). Dynamic audits need a local WordPress lab — run `lab/lab-up.sh` or `wp-audit lab up` on the same machine as the lab.
 
 ### External tools (optional, Stage 3)
@@ -65,14 +211,16 @@ bash scripts/install-tools.sh
 
 Installs Kali-style tools that support WP hunting: ffuf, sqlmap, wpscan, nuclei (+ templates), nikto, dirsearch, nmap, whatweb, wafw00f, gobuster, and more. The script detects the Linux distribution, uses apt on Debian/Ubuntu, is idempotent (skips tools already present, prints `OK!` per tool), and summarizes what was installed / skipped / failed. **No Kali repos are added to Ubuntu** (that breaks dependencies) — tools only available in Kali are skipped with the reason noted. All tools are lab-only.
 
+---
+
 ## Lab: check → install → verify → start
 
 `lab/lab-up.sh` (also `wp-audit lab up` / `wp-audit lab setup`) is a full bootstrap, not just a starter:
 
-1. **CHECK** — check each component and print its status: PHP (version + curl, mysqli, zip, mbstring, xml, gd extensions), MariaDB/MySQL server (in this lab MySQL = MariaDB server 13.x; mariadb-server provides the mysql command — treated as one component, but reported under both names), WordPress (~/wordpress exists + wp-config.php + HTTP 200), wp-cli (optional). A missing component is printed as `Not installed` — **never** printed as OK!.
-2. **INSTALL** — install everything missing (apt per distribution: php + extensions, mariadb-server, wp-cli phar, then WordPress itself — download the latest WP, create the database + DB user, write wp-config.php, run core install with dummy admin credentials clearly marked lab-only). Idempotent: what's already there is skipped.
+1. **CHECK** — check each component and print its status: PHP (version + curl, mysqli, zip, mbstring, xml, gd extensions), MariaDB/MySQL server, WordPress (`~/wordpress` exists + `wp-config.php` + HTTP 200), wp-cli (optional). A missing component is printed as `Not installed` — **never** printed as OK!.
+2. **INSTALL** — install everything missing (apt per distribution: php + extensions, mariadb-server, wp-cli phar, then WordPress itself — download the latest WP, create the database + DB user, write `wp-config.php`, run core install with dummy admin credentials clearly marked lab-only). Idempotent: what's already there is skipped.
 3. **VERIFY** — re-check all components after installation; only when EVERYTHING is installed AND running, print `OK!` per component and `Lab ready OK!`. If anything still fails, print exactly which component failed and which command/log to check — never print OK! for a failed component.
-4. **START** — run the stack (mysqld_safe + `php -S 127.0.0.1:8080` — works with or without systemd), with `OK!` per service if already running.
+4. **START** — run the stack (`mysqld_safe` + `php -S 127.0.0.1:8080` — works with or without systemd), with `OK!` per service if already running.
 
 ```sh
 wp-audit lab up        # check → install → verify → start
@@ -85,7 +233,9 @@ wp-audit lab snapshot  # snapshot lab DB + uploads before an audit
 wp-audit lab restore   # restore the lab to the snapshot (lab stays clean)
 ```
 
-## Usage examples
+---
+
+## Usage
 
 ### Interactive menu (no arguments)
 
@@ -104,10 +254,12 @@ Run `wp-audit` with no arguments in an interactive terminal to open the menu (AS
 ```
 
 - Navigation: `↑`/`↓` to move, `Enter` to select, `←`/`Backspace`/`Esc` to go back, `q` to quit, number keys 1–9 as shortcuts.
-- The terminal is fully cleared (screen + scrollback) on every menu change. The banner adapts to terminal width (large font ≥120 columns, medium 80–119, compact <80) with a 4-space margin on the left and right.
+- The terminal is fully cleared (screen + scrollback) on every menu change. The banner adapts to terminal width (large font ≥120 columns, medium 80–119, compact <80) with a 4-space margin on the left and right. On narrow terminals a mini banner + ellipsis truncation keeps everything fitting.
 - **Info block** below the banner shows complete tool info (version, tool/probe/exploit/payload/tactic/vector counts, author, repo, lab status, audits + findings, settings, Telegram status, active session) — all numbers computed LIVE from the data files at startup (not hardcoded), single column, `Key : Value` with all `:` vertically aligned.
 - Color palette: white (text), green (OK!/clean), yellow (warnings), red (errors/High–Critical), teal (accents + selected-item highlight).
-- Not a tty (piped/scripted)? The menu refuses with a message — use the subcommands below. Headless CLI self-test (renders all menus at 80x24 + 120x40, without executing): `wp-audit doctor`.
+- Not a tty (piped/scripted)? The menu refuses with a message — use the subcommands below. Headless CLI self-test (renders all menus at 80×24 + 120×40, without executing): `wp-audit doctor`.
+
+### Audits
 
 ```sh
 # Full plugin audit (fetch + static + dynamic + verdict + report)
@@ -125,10 +277,8 @@ wp-audit --dry-run redirection
 # Quiet mode (log to file only, not to screen)
 wp-audit --quiet redirection
 
-# See all audits ever run
+# See all audits ever run / all past audits for one plugin
 wp-audit list
-
-# All past audits for one plugin (verdict + date)
 wp-audit history redirection
 
 # Re-check a past audit: freshness + duplicate check, then update the verdict
@@ -141,6 +291,32 @@ wp-audit resume redirection
 wp-audit queue redirection,tablepress,duplicate-post --static-only
 wp-audit queue plan redirection,tablepress   # see the plan only
 
+# Offline mode (cached data only, no network) + time limit
+wp-audit --offline akismet
+wp-audit --max-time 30m akismet
+
+# Tactic budget (mutation engine, range 1-99,999; default 50,000)
+wp-audit --tactics 20000 akismet
+wp-audit --tactics max akismet
+
+# Destructive probes (delete/overwrite) are blocked by default;
+# they only run in the lab with an explicit flag:
+wp-audit --allow-destructive akismet
+
+# Common options
+wp-audit redirection --out audits/redirection-5.10.1/
+wp-audit redirection --lab-url http://127.0.0.1:8080
+wp-audit redirection --severity medium+
+wp-audit redirection --lang id
+wp-audit --version
+wp-audit --help
+```
+
+`--lab-url` **must be localhost** (`127.0.0.1`, `localhost`, `::1`) — other URLs are rejected by default. A non-localhost host needs the explicit `--allow-remote-lab` flag **and** interactive confirmation — a safety lock so no probe ever strays to a live site.
+
+### Analysis & re-testing
+
+```sh
 # Patch-diff: compare two versions, highlight security changes
 wp-audit diff hello-dolly 1.6 1.7.2
 
@@ -148,15 +324,45 @@ wp-audit diff hello-dolly 1.6 1.7.2
 wp-audit cvss --vector "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
 wp-audit cvss   # interactive
 
-# Retest: re-run a past audit's probes against a new version (URE F1+B-5 pattern)
+# Retest: re-run a past audit's probes against a new version
 wp-audit retest redirection audits/redirection-5.10.1
 
 # CVE re-test: verify historical CVE fixes in code + re-probe
 wp-audit cve-retest redirection
 
+# CVE-to-probe: probes derived from historical CVEs
+wp-audit cve-probes akismet
+
 # Replay: re-run the PoC commands from a finding folder
 wp-audit replay audits/results-akismet/low/S1
 
+# Bisection: find the version where a bug was introduced
+wp-audit bisect akismet S3
+
+# Hotspot map (riskiest files/functions, hottest first)
+wp-audit hotspots akismet
+
+# Audit-diff: compare two audits of the same plugin (what's fixed/new)
+wp-audit diff-audit akismet 5.7.2 5.7.3
+
+# Changelog mining + silent-fix hunter
+wp-audit changelog akismet
+
+# Cross-plugin learning: plugin DNA profile + priority tactic families
+wp-audit dna akismet
+
+# Evidence vault: raw evidence (raw probe response, gzip) per finding
+wp-audit vault list akismet
+wp-audit vault list akismet --finding S1
+
+# Massive results (SQLite): only "interesting" responses are stored
+wp-audit results --show interesting
+wp-audit results --show interesting --slug akismet
+```
+
+### Ledger, hunt & scoreboard
+
+```sh
 # Ledger (parked findings)
 wp-audit ledger
 wp-audit ledger show 6
@@ -170,28 +376,56 @@ wp-audit stats
 # Portfolio: all lab-confirmed findings + changelog credits in one file
 wp-audit portfolio
 
-# Vendor disclosure draft (Zephyr path: email, fix suggestion, 90 days, credit)
+# Vendor disclosure draft (email, fix suggestion, 90 days, credit)
 wp-audit disclose redirection audits/redirection-5.10.1
 
+# Changelog credit (vendor disclosure / changelog credit)
+wp-audit credit add user-role-editor 4.68.1 "B-5 fixed, credited 21xthSerenade"
+wp-audit credit list
+
+# Watchlist of weak candidates (re-test when a new version is released)
+wp-audit watchlist add duplicate-post "W1: check-changes diff"
+wp-audit watchlist check
+wp-audit watchlist list
+
+# Guard DB: mark false positives so re-audits skip them
+wp-audit guard learn akismet S1 "false positive: $wpdb->prepare() is safe"
+wp-audit guard list akismet
+
+# Named audit sessions (group many targets + notes, resumable)
+wp-audit session start round-7 google-site-kit duplicate-post
+wp-audit session list
+wp-audit session resume round-7
+wp-audit note akismet "W1 weak, re-test when 5.7.3 is released"
+wp-audit note --list
+
+# Autopilot: hunt -> queue -> 4-stage audit -> retest -> notify
+wp-audit autopilot --category high --count 5
+
+# Daily digest (hunt summary — can be scheduled via cron)
+wp-audit digest
+```
+
+### HackerOne & bounty helpers
+
+```sh
+# HackerOne readiness: check readiness before drafting an H1 report
+wp-audit h1-ready audits/results-akismet/low/S1
+wp-audit h1-ready akismet S1 --program automattic
+
+# Bounty estimator (ESTIMATE only, not a payout promise)
+wp-audit bounty automattic medium
+wp-audit bounty gitlab critical --cvss 9.8
+```
+
+### Maintenance
+
+```sh
 # Self-check: installation, dependencies, tools, lab, telegram
 wp-audit selftest
 
 # Notifications: test sending a Telegram message (test message auto-deletes)
 wp-audit telegram test
-
-# Lab
-wp-audit lab up        # start the lab (idempotent, prints OK! if already running)
-wp-audit lab status    # check the lab without starting anything
-wp-audit lab doctor    # diagnosis + fix-it list
-
-# Settings (severity focus, language, rate limit, auto-delete)
-wp-audit settings            # interactive menu
-wp-audit settings show       # view active settings
-wp-audit settings set low off
-wp-audit settings set language id
-wp-audit settings set no_rate_limit on
-wp-audit settings set autodelete 60
-wp-audit settings reset      # back to repo defaults (all severities ON)
 
 # First-time setup (interactive wizard)
 wp-audit init
@@ -208,146 +442,18 @@ wp-audit clean --dry-run
 wp-audit clean --older-than 30
 wp-audit backup
 
-# Watchlist of weak candidates (re-test when a new version is released)
-wp-audit watchlist add duplicate-post "W1: check-changes diff"
-wp-audit watchlist check
-wp-audit watchlist list
-
-# Bisection: find the version where a bug was introduced
-wp-audit bisect akismet S3
-
-# CVE-to-probe: probes derived from historical CVEs
-wp-audit cve-probes akismet
-
-# Autopilot: hunt -> queue -> 4-stage audit -> retest -> notify
-wp-audit autopilot --category high --count 5
-
-# Daily digest (hunt summary — can be scheduled via cron)
-wp-audit digest
-
-# Guard DB: mark false positives so re-audits skip them
-wp-audit guard learn akismet S1 "false positive: $wpdb->prepare() is safe"
-wp-audit guard list akismet
-
-# Changelog credit (vendor disclosure / changelog credit)
-wp-audit credit add user-role-editor 4.68.1 "B-5 fixed, credited 21xthSerenade"
-wp-audit credit list
-
-# Massive results (SQLite): only "interesting" responses are stored
-wp-audit results --show interesting
-wp-audit results --show interesting --slug akismet
-
-# Offline mode (cached data only, no network) + time limit
-wp-audit --offline akismet
-wp-audit --max-time 30m akismet
-
-# Tactic budget (mutation engine, range 1-99,999; default 50,000)
-wp-audit --tactics 20000 akismet
-wp-audit --tactics max akismet
-
-# Hotspot map (riskiest files/functions, hottest first)
-wp-audit hotspots akismet
-
-# Audit-diff: compare two audits of the same plugin (what's fixed/new)
-wp-audit diff-audit akismet 5.7.2 5.7.3
-
-# Evidence vault: raw evidence (raw probe response, gzip) per finding
-wp-audit vault list akismet
-wp-audit vault list akismet --finding S1
-
-# HackerOne readiness: check readiness before drafting an H1 report
-wp-audit h1-ready audits/results-akismet/low/S1
-wp-audit h1-ready akismet S1 --program automattic
-
-# Bounty estimator (ESTIMATE only, not a payout promise)
-wp-audit bounty automattic medium
-wp-audit bounty gitlab critical --cvss 9.8
-
-# Hotspot map is above; changelog mining + silent-fix hunter:
-wp-audit changelog akismet
-
-# Cross-plugin learning: plugin DNA profile + priority tactic families
-wp-audit dna akismet
-
-# Named audit sessions (group many targets + notes, resumable)
-wp-audit session start round-7 google-site-kit duplicate-post
-wp-audit session list
-wp-audit session resume round-7
-wp-audit note akismet "W1 weak, re-test when 5.7.3 is released"
-wp-audit note --list
-
 # P2 (v1.1 stubs — commands answer with the design, not fake results):
 wp-audit todo
 wp-audit sync export wp-audit-state.tar.gz
 wp-audit skillgap akismet
 wp-audit pdf report audits/results-akismet/low/S1
-
-# Destructive probes (delete/overwrite) are blocked by default;
-# they only run in the lab with an explicit flag:
-wp-audit --allow-destructive akismet
-
-# Common options
-wp-audit redirection --out audits/redirection-5.10.1/
-wp-audit redirection --lab-url http://127.0.0.1:8080
-wp-audit redirection --severity medium+
-wp-audit redirection --lang id
-wp-audit --version
-wp-audit --help
 ```
 
-`--lab-url` **must be localhost** (`127.0.0.1`, `localhost`, `::1`) — other URLs are rejected by default. A non-localhost host needs the explicit `--allow-remote-lab` flag **and** interactive confirmation (type YA) — a safety lock so no probe ever strays to a live site.
+The full command reference lives in the [wiki](docs/wiki/Commands.md).
 
-### Flow & files between stages
+---
 
-```
-audits/<slug>-<version>/
-  fetch.json      # wordpress.org + Patchstack + CVE metadata
-  static.json     # static findings
-  dynamic.json    # probe results (one curl per probe, lab-only)
-  stage3.json     # external-tool leads (NOT findings)
-  verdict.json    # strict gate evaluation (+ warnings + duplicate check)
-  report.md       # final report
-  audit-report-<version>.md  # version-named copy of the report
-  audit.json      # complete audit summary (built by render_report)
-  checkpoint.json # resume checkpoint (written at every stage/step)
-  probes.log      # probe commands exactly as executed
-  progress.log    # step-by-step verbose log (simple English)
-```
-
-### Four audit stages
-
-Every audit runs in 4 sequential stages; each stage records its own time + counts, and the final report has a per-stage summary:
-
-1. **Stage 1 — Static:** patch-diff, code audit, attack-vector matrix, exploit hypotheses, probe plan.
-2. **Stage 2 — Dynamic:** lab probes, one curl per run.
-3. **Stage 3 — External tools:** wpscan, nuclei, ffuf, sqlmap (when an injection point is suspected), semgrep — **against the LAB only**, and the results are **leads, not findings**. Every lead must be confirmed with a Stage 2-style probe before becoming a finding (Patchstack rejects scanner-only reports).
-4. **Stage 4 — Retest:** only when there are findings — re-run the finding probes to confirm reproducibility, then final verdict + draft.
-
-### Result folder structure
-
-**`results-<slug>/` is NOT created when an audit starts.** It is created ONLY after the audit finishes AND only when there is at least one finding — so **no folder means 0 findings (clean)**. The audit report itself ALWAYS exists in the audit directory (`audits/<slug>-<version>/`), whether or not there are findings.
-
-```
-results-duplicate-post/
-  low/
-    W1/
-      poc.md              # executable PoC, single-curl steps
-      documentation.md    # description, root cause, impact, file:line
-      manual-test.md      # manual test guide (Indonesian)
-      technique.md        # provenance: vector/probe/technique/finding tool
-      patchstack-draft.md # draft ONLY — the tool never submits
-  critical/
-    S1/
-      poc.md
-      documentation.md
-      manual-test.md
-      technique.md
-      patchstack-draft.md
-```
-
-Severity levels: `low/`, `medium/`, `high/`, `critical/` from the CVSS score, and `zero-day/` for findings with the Zero Day flag (not from the score). Built by `report.render_finding_folders(audit_dir, findings)`. Each deduped finding (the same bug class from several vectors merged into ONE finding) records all its vectors in technique.md. Relevant verbose-log excerpts are embedded in documentation.md / technique.md, so each level folder is self-contained evidence.
-
-### Role-scope enforcement
+## Role-scope enforcement
 
 The role rules are enforced in three places, not just in documentation:
 
@@ -356,6 +462,8 @@ The role rules are enforced in three places, not just in documentation:
 - **Same-day duplicate check** (`verdict.duplicate_check`) re-queries the Patchstack DB + CVE feed on the finalization date; if the result is `possible-duplicate`, the decision **must drop to PARK** + a warning.
 
 Beyond that: lab-only (localhost only), one curl per probe, one finding per plugin, and no submission without manual approval.
+
+---
 
 ## Telegram notifications
 
@@ -382,53 +490,40 @@ Telegram is the reliable notification channel; a system notification is only a b
    You can also use the environment variables `WP_AUDIT_TG_TOKEN` / `WP_AUDIT_TG_CHAT_ID`. **Never** hardcode a token, commit it to the repo, or print it in logs.
 5. Test: `wp-audit notify test` — a test message should arrive on Telegram.
 
-**What's sent:** every lab-CONFIRMED finding → a message with a fixed neat template (target, version, finding title, severity + CVSS, one impact line, strict-gate decision, confidence, file list) + the finding files (poc.md, documentation.md, manual-test.md, technique.md) as documents via sendDocument + verbose log excerpts. Queue completion → a summary (audited targets, findings per level, clean targets). Bot API limits are respected (4096 message length, 50 MB max file, rate limit); a failed send is retried once, then logged and the audit continues — **a notification failure never fails an audit**.
+**What's sent:** every lab-CONFIRMED finding → a message with a fixed neat template (target, version, finding title, severity + CVSS, one impact line, strict-gate decision, confidence, file list) + the finding files (`poc.md`, `documentation.md`, `manual-test.md`, `technique.md`) as documents via sendDocument + verbose log excerpts. Queue completion → a summary (audited targets, findings per level, clean targets). Bot API limits are respected (4096 message length, 50 MB max file, rate limit); a failed send is retried once, then logged and the audit continues — **a notification failure never fails an audit**.
 
 **Message lifecycle:**
 
 - **Findings + their files are PERMANENT** — never deleted.
 - **Test messages + all non-finding notifications** (queue summary, digest, "audit all" notice) **auto-disappear**: the tool deletes them via the Bot API `deleteMessage` after a configurable delay (`telegram_autodelete_seconds`, default 60 seconds; 0 = don't delete). Deletion runs in a background process — the sender is not blocked during the delay. If deletion fails, it's logged and the audit continues.
 
+---
+
 ## Settings (`wp-audit settings`)
 
 `wp-audit settings` (interactive menu), `settings show`, `settings reset`, `settings set <key> <value>`. Settings live in `~/.config/wp-audit/config.yaml`.
 
+```sh
+wp-audit settings            # interactive menu
+wp-audit settings show       # view active settings
+wp-audit settings set low off
+wp-audit settings set language id
+wp-audit settings set rate_limit on
+wp-audit settings set autodelete 60
+wp-audit settings reset      # back to repo defaults (all severities ON)
+```
+
 **Severity focus (Low/Medium/High/Critical/Zero Day):** repo default is **ALL ON**. This repo is public — the default must make sense for everyone. Example personal setup: **Low OFF, Medium+ ON** — set it in your own config file (not in the repo). Focus controls hunt ranking, probe order, and in-focus vs parked labels — **not blocking**: findings are still recorded and strict-gate evaluated as usual. Per-run override: `--severity medium+` (or `low,high`, `all`).
 
-**Rate limit (`no_rate_limit`):** default **ON** = no throttling, because the default lab is localhost (there is no rate limit on localhost). OFF = rate limiting on. **Safety override:** with `--allow-remote-lab`, this toggle is **forced OFF** (rate limiting on) whatever the settings say, with a printed note.
+**Rate limit:** default **OFF** = no throttling, because the default lab is localhost. **ON = rate limiting on (throttling active).** **Safety override:** with `--allow-remote-lab`, rate limiting is **forced ON** whatever the settings say, with a printed note. The setting is stored in the config file as `no_rate_limit` (`true` = OFF, `false` = ON); use `settings set rate_limit on|off` or the settings menu — both use the positive form, ON means throttling.
 
 **Language (`language`):** default **`en`**. `en` = everything in English. `id` = **ONLY** three things become Indonesian: the verbose log language, the menu language, and `manual-test.md`. Everything else (audit report, documentation, PoC, technique, Telegram finding messages) stays English. The `--lang id|en` flag overrides per run.
 
 **Telegram auto-delete (`telegram_autodelete_seconds`):** default **60** seconds for non-finding notifications (see the lifecycle above).
 
-## Hunt: automatic shortlist (`wp-audit hunt`)
+**Tactic budget (`tactics_budget`):** default **50,000** (range 1–99,999; `--tactics max` = 99,999).
 
-`wp-audit hunt` (interactive) or `wp-audit hunt --category <low|medium|high|critical> --count <n>`. Categories are based on active installs: **Low 1K–10K, Medium 10K–50K, High 50K–500K, Critical 500K+**. The chosen count (5/10/15/20/Custom) = **total targets in the shortlist**, not the number of shortlists.
-
-Each candidate is filtered **before** entering the shortlist: CVE history + count, last disclosure date, total historical bugs, patched count, last updated, changelog check (a security-fix release <30 days = HOT → dropped to fallback), VDP status, and fresh/hot/cold classification — **COLD** (no disclosure in 30+ days, no security-fix release in 30 days, low patched count) ranks best.
-
-**Two pools per category:** primary (passed the filter) and fallback (dropped, with the reason listed). When the primary is exhausted, the next shortlist is built from the fallback (clearly marked + reason). When both pools have been fully audited → the `all targets have been audited` notification (print + Telegram) — informative only, not a block; the user may still generate again.
-
-**Tracking:** every slug is recorded with category + status (queued / shortlisted / audited / clean / finding + severity) in per-category folders (`hunt/low/`, `hunt/medium/`, `hunt/high/`, `hunt/critical/` — shortlist files + status ledger) and the state file `hunt/state.json` (machine-readable mirror). Targets below 100K installs are clearly marked in the shortlist (⚠ BELOW 100K) — the 100K+ audit preference applies as guidance only, not a block in the tool (rules relaxed, see "Strict gate").
-
-## Massive generation: mutation engine, thousands of probes, thousands of exploits
-
-Audits are no longer limited to hand-written probes. This tool deterministically generates thousands of tactics/probes/exploits (audit duration is not a concern — "however long one audit takes, so be it"):
-
-- **Mutation engine (`wpaudit/mutations.py`):** base tactic templates per CWE/bug class × mutation operators = **tens of thousands of tactics — range 10,000–99,999, not a 10k cap** (100k = hundreds of thousands). Operators: case flip, single/double URL-encoding, Unicode/overlong encoding, null byte, whitespace variants (space/tab/newline/`%0a`), separator variants (`,` `;` `|` `&` `:` `/`), numeric ID shift (±1, 0, -1, large), param-name variants (case, prefix/suffix, plural), value-order permutations, quote/backtick variants, comment/whitespace injection — applied as **mutation chains up to depth 3** (singles + pairs + triples), so the unique tactic space totals ~132k (per plugin type 15k–99k after budget cuts). Results are deduped; each tactic records its base template + full mutation chain (provenance for technique.md).
-- **Streaming + tactic budget:** tactics are generated on the fly (a generator — never all in RAM, important on memory-constrained machines), deduped via a hash set (budget ≤10k) or a Bloom filter (above that). The budget is adjustable: `--tactics N` / `--tactics max` (1–99,999) or the `tactics_budget` setting (default 50,000).
-- **Thousands of probes per audit (`wpaudit/massprobe.py`):** progress display (`probe 1,247/3,000` + ETA), checkpoint every N probes (resume mid-run), per-probe timeout (a hanging probe never stops a run), parallel execution on localhost (10 curls at once — safe, no rate limit on localhost), automatic session refresh/rotation, and result triage: thousands of responses are condensed into a short "interesting" list via canary markers + status/body anomaly detection.
-- **Hundreds–thousands of exploits (`wpaudit/exploits.py`):** exploit template library per bug class, parameterized by target context (endpoint, param, role, sink context) — **scale 1,000–10,000 types** (not a 100 cap). Context-aware payload selection: HTML attribute vs JS string vs SQL vs shell vs header contexts get different payload sets.
-- **Smart ordering:** highest-probability tactics run first (scored from plugin-type profile + historical data), so hits land early even inside a 10k run.
-- **Time-boxing (`--max-time 30m|2h|90s`):** time cap per audit; when it expires, the audit checkpoints + stops cleanly, resumable later (`wp-audit resume <slug>`).
-- **Dry-run counts:** `--dry-run` prints exact counts (X tactics, Y probes, Z exploits) before executing anything — and dry-run is now truly execution-free (no fetch, no download, no lab; data from the last audit cache if available).
-- **Resource guard (`wpaudit/resources.py`):** monitors RAM/disk during massive runs; pauses + checkpoints when low. The guard assumes a low-memory machine (~3.5 GB RAM) — that limit is recorded in the code (`LOW_RAM_MB = 3584`).
-- **Result database (`wpaudit/results_db.py`):** SQLite holding everything run (tactics/probes/exploits + target + result + timestamp), queryable (`wp-audit results --show interesting`); identical results are merged (dedup), only unique "interesting" responses are stored.
-- **Second-order canary tracking (`wpaudit/canaries.py`):** each stored payload gets a unique canary ID, so the tool knows exactly which payload fired and where.
-- **OOB detection (`wpaudit/oob.py`):** lab-local listener for blind SSRF/XSS/XXE detection (127.0.0.1 only, ephemeral port).
-- **Attack narrative:** reports tell the chain as a story (tactic → probe → exploit → impact) in each finding's documentation.md.
-
-## Tool configuration file
+### Tool configuration file
 
 `~/.config/wp-audit/config.yaml` (created automatically with `wp-audit config`, mode 0600 when it contains a token):
 
@@ -445,6 +540,7 @@ severity_focus:
   critical: true
   zero-day: true
 language: en
+# rate limit OFF (stored as no_rate_limit: true = no throttling)
 no_rate_limit: true
 telegram_autodelete_seconds: 60
 tactics_budget: 50000
@@ -453,6 +549,33 @@ queue:
 ```
 
 CLI flags always win over the config file; environment variables win over both for tokens (`WPSCAN_TOKEN`, `WP_AUDIT_TG_TOKEN`, `WP_AUDIT_TG_CHAT_ID`).
+
+---
+
+## Hunt: automatic shortlist (`wp-audit hunt`)
+
+`wp-audit hunt` (interactive) or `wp-audit hunt --category <low|medium|high|critical> --count <n>`. Categories are based on active installs: **Low 1K–10K, Medium 10K–50K, High 50K–500K, Critical 500K+**. The chosen count (5/10/15/20/Custom) = **total targets in the shortlist**, not the number of shortlists.
+
+Each candidate is filtered **before** entering the shortlist: CVE history + count, last disclosure date, total historical bugs, patched count, last updated, changelog check (a security-fix release <30 days = HOT → dropped to fallback), VDP status, and fresh/hot/cold classification — **COLD** (no disclosure in 30+ days, no security-fix release in 30 days, low patched count) ranks best.
+
+**Two pools per category:** primary (passed the filter) and fallback (dropped, with the reason listed). When the primary is exhausted, the next shortlist is built from the fallback (clearly marked + reason). When both pools have been fully audited → the `all targets have been audited` notification (print + Telegram) — informative only, not a block; the user may still generate again.
+
+**Tracking:** every slug is recorded with category + status (queued / shortlisted / audited / clean / finding + severity) in per-category folders (`hunt/low/`, `hunt/medium/`, `hunt/high/`, `hunt/critical/` — shortlist files + status ledger) and the state file `hunt/state.json` (machine-readable mirror). Targets below 100K installs are clearly marked in the shortlist — the 100K+ audit preference applies as guidance only, not a block in the tool (rules relaxed, see "Strict gate").
+
+---
+
+## Strict gate (summary)
+
+A new finding may become a Patchstack submission candidate only when **all** of these are true: lab **CONFIRMED** (not static-only), **substantive** impact, **CVSS ≥ 6.5 with AC:L** (or Zero Day), role **Unauthenticated / Subscriber / Customer** (Contributor only when the plugin is mVDP), plugin on the **latest version, ≥100 installs** (Patchstack minimum — the tool rule has been RELAXED: the 100K+ preference is info only, not a block), **same-day duplicate check passed**, **not a never-submit pattern**, **clean freshness**, and **manual approval of the draft**. One failure = no submission. Verdict decisions:
+
+- `SUBMIT-CANDIDATE` — all technical gates passed (the draft stays a DRAFT).
+- `PARK` — parked in the ledger, to be discussed again later.
+- `DISCLOSE-TO-VENDOR` — genuine + lab-CONFIRMED, but the Patchstack path is closed; the direct vendor disclosure path.
+- `SKIP` — duplicate / dead chain.
+
+Full details: `data/strict_gate.json`.
+
+---
 
 ## Architecture overview
 
@@ -465,6 +588,7 @@ CLI flags always win over the config file; environment variables win over both f
 | `wpaudit/profiler.py`, `wpaudit/matrix.py` | Plugin type → priority attack vectors (attack-vector matrix) |
 | `wpaudit/enum.py`, `wpaudit/second_order.py`, `wpaudit/collaborator.py` | Nonce harvest, REST method×role matrix, AJAX enumeration, mass assignment, second-order tracker, SSRF collaborator |
 | `wpaudit/lab.py`, `wpaudit/probes.py` | Local lab, dummy users/fixtures, single-curl probes (chaining DSL, control-pair, differential probing, probe recorder) |
+| `wpaudit/binder.py`, `wpaudit/factory.py` | Mass-tactic binder (tactics → real endpoints, Stage 2), per-type object factory (fixtures per plugin type, Stage 2) |
 | `wpaudit/sessions.py`, `wpaudit/replay.py`, `wpaudit/chains.py` | Per-role cookie jar + auto re-login, replay PoC from a finding folder, exploit-chain builder + impact prover |
 | `wpaudit/stage3.py`, `wpaudit/wordlists.py`, `wpaudit/deps.py` | External-tool runner (leads only), wordlist harvesting from plugin code, JS dep audit via OSV API |
 | `wpaudit/cvss.py`, `wpaudit/cvss_builder.py` | CVSS 3.1 base score calculator (Decimal, Roundup spec FIRST), interactive CVSS builder |
@@ -488,16 +612,7 @@ CLI flags always win over the config file; environment variables win over both f
 
 Python **3.8+ stdlib only** — no external dependencies, runs on any Linux with Python 3.8+ (tested with Python 3.12 and 3.14). Code comments are in English so the tactics can be learned from the code. The verbose log uses **simple English** (short sentences, no unexplained jargon) so it's easy to follow while watching live.
 
-## Strict gate (summary)
-
-A new finding may become a Patchstack submission candidate only when **all** of these are true: lab **CONFIRMED** (not static-only), **substantive** impact, **CVSS ≥ 6.5 with AC:L** (or Zero Day), role **Unauthenticated / Subscriber / Customer** (Contributor only when the plugin is mVDP), plugin on the **latest version, ≥100 installs** (Patchstack minimum — the tool rule has been RELAXED since spec #8: the 100K+ preference is info only, not a block), **same-day duplicate check passed**, **not a never-submit pattern**, **clean freshness**, and **manual approval of the draft**. One failure = no submission. Verdict decisions:
-
-- `SUBMIT-CANDIDATE` — all technical gates passed (the draft stays a DRAFT).
-- `PARK` — parked in the ledger, to be discussed again later.
-- `DISCLOSE-TO-VENDOR` — genuine + lab-CONFIRMED, but the Patchstack path is closed; the Zephyr path (direct vendor disclosure).
-- `SKIP` — duplicate / dead chain.
-
-Full details: `data/strict_gate.json` and `~/workspace/custom-skills/patchstack-bug-bounty/references/strict-mode.md`.
+---
 
 ## Data file guide
 
@@ -507,13 +622,35 @@ All audit knowledge lives in `data/` as JSON — add knowledge without changing 
 - **`data/attack_matrix.json`** — attack-vector matrix (74 vectors, 17 categories): each vector holds a hypothesis, the guard to look for, and the missing condition (hypothesis → guard → missing condition → variant). Used by `matrix.py` to order vectors per plugin type. P2 vectors are marked `"status": "planned"` (design only).
 - **`data/plugin_profiles.json`** — plugin-type profiles (e.g. form, SEO, e-commerce) → priority vectors.
 - **`data/probe_library.json`** — dynamic probe templates (39 probes): one probe = one curl (method, path, role, expected, control). Probes can declare `depends_on` (chaining DSL: nonce from step 1 → step 2), `positive_control` + `negative_control` (control-pair enforcement — a finding is not CONFIRMED if either control fails), and `extract` (grab variables from a response for the next step). Add a new probe by filling in the same fields; don't write multi-payload scripts.
-- **`data/canaries.json`** — payload/canary library: curated payloads per class with lab-safe markers (the `PRIVATE-CANARY-789` pattern) for reliable detection.
+- **`data/canaries.json`** — payload/canary library: curated payloads per class with lab-safe markers for reliable detection.
 - **`data/probe_chains.json`** — probe chains (exploit-chain builder): two weak findings that chain into one bigger impact.
 - **`data/semgrep-wp.yml`** — custom PHP/WP semgrep ruleset (missing cap check, missing nonce, echo superglobal, unserialize without allowed_classes, etc.) for Stage 3.
 - **`data/strict_gate.json`** — thresholds (CVSS 6.5, AC:L, 50,000 installs), the never-submit list, rejected CVSS patterns, in-scope roles, and the gate item list. Change gate numbers here, not in `verdict.py` code.
 - **`data/skills/`** — all 35 bug bounty/hunting skills codified as JSON (1,941 checklist items) + `skills_index.json`. Used by `skills.py` to map bug classes / vectors to the relevant skill.
 
 Rules: data files may use a `"_notes"` field for comments. Never put any secret in the repo — the dummy lab password only exists in `config.py` with a clear LAB-ONLY comment, and is never used against a non-local host.
+
+---
+
+## Roadmap
+
+### v1.1 — done in this round
+
+- [x] **Mass-tactic binder** (`wpaudit/binder.py`) wired into Stage 2 — tactics bind to real endpoints before running.
+- [x] **Per-type object factory** (`wpaudit/factory.py`) wired into Stage 2 — plugin-specific fixtures for dynamic probes.
+- [x] **Narrow-terminal CLI fix** — mini banner + ellipsis truncation; `wp-audit doctor` now runs **8 checks** (banner, menus, info-block counts, info-block format, narrow widths, key parser, ui helpers, windowing).
+- [x] **Rate-limit positive polarity** — the setting reads "Rate limit ON = throttling active" everywhere; stored key `no_rate_limit` kept as an alias.
+- [x] **Test suite green** — the previously failing mutation-count test fixed; run `python3 -m unittest discover -s tests` to verify.
+
+### v1.1 — upcoming
+
+- [ ] **CVE mining** — mine every public WordPress CVE (NVD, WPScan, Patchstack, ExploitDB, Wordfence, WPVulnerability) into probes + payloads + exploits, CVE ID kept as provenance. Sources verified; raw corpus fetch done; pipeline + real `wp-audit update-db` still to build.
+- [ ] **Thousands-scale probe/payload/exploit libraries** — the CVE corpus merged into `data/`, stored in SQLite and streamed.
+- [ ] **Systematic fuzzing** (`wpaudit/fuzz.py`) — real `plan_fuzz` execution on top of the mutation engine + massprobe.
+- [ ] **Guard database auto-learning** — learn false positives from audit results automatically (today: manual via `guard learn`).
+- [ ] **Watch mode, HackerOne mode, PDF export, multi-device sync, skill-gap analyzer, TODO queue** — designs exist as honest stubs; commands return a v1.1 message, not fake results.
+
+---
 
 ## Testing
 
@@ -522,10 +659,10 @@ Test this tool **only in your own local lab** (local WordPress with dummy data).
 Safe checks you can run any time (no lab, no execution):
 
 - Syntax check: `bash -n`, `python3 -m py_compile`.
-- Pure-function unit tests with dummy data (CVSS calculation, parser, template rendering).
+- Pure-function unit tests with dummy data (CVSS calculation, parser, template rendering): `python3 -m unittest discover -s tests`.
 - Inspect `--help` / `--version` / `--dry-run` output (dry-run only prints the plan — it executes nothing).
 - Config parsing (`wp-audit config`).
-- Headless CLI self-test: `wp-audit doctor` (renders all menus at 80x24 + 120x40, without executing probes).
+- Headless CLI self-test: `wp-audit doctor` (renders all menus at 80×24 + 120×40, without executing probes).
 
 **How to test end-to-end (needs a local lab):**
 
@@ -538,13 +675,15 @@ wp-audit lab up                    # start the lab (OK! if already running)
 ./wp-audit hello-dolly             # first full audit (lab-only)
 ```
 
+---
+
 ## Limitations
 
 - **The Patchstack scraper is fragile.** The Patchstack DB page can change shape at any time; if the scrape fails, `fetch.py` records the failure in `fetch.json` and the audit continues with the data it has — check Patchstack manually before a submission decision.
 - **Dynamic is lab-only.** Probes only run against localhost. There is no support for auditing live sites, and there must not be.
 - **Manual approval for submission.** The tool only creates drafts. Submission, vendor disclosure, and adding entries to the ledger remain your decisions.
-- **Automatic `install_plugin` is still experimental.** Installing plugins into the lab via the tool is not yet stable across all WP versions; if it fails, install manually from the zip (the same way as in previous audits) then re-run the dynamic phase.
-- **Systematic fuzzing = massprobe.** `wpaudit/fuzz.py` is still an honest stub (real plan_fuzz, execution not yet) — but systematic fuzzing already lives via the mutation engine + massprobe (thousands of parallel probes + triage). ffuf + wordlists enter Stage 3 gradually. The probe library holds hand-written probes per pattern.
+- **Automatic `install_plugin` is still experimental.** Installing plugins into the lab via the tool is not yet stable across all WP versions; if it fails, install manually from the zip then re-run the dynamic phase.
+- **Systematic fuzzing = massprobe.** `wpaudit/fuzz.py` is still an honest stub (real `plan_fuzz`, execution not yet) — but systematic fuzzing already lives via the mutation engine + massprobe (thousands of parallel probes + triage). ffuf + wordlists enter Stage 3 gradually. The probe library holds hand-written probes per pattern.
 - **The guard database is already real.** `wpaudit/guarddb.py` stores guards/false positives per plugin and Stage 1 skips static findings already marked (`guard learn` / `guard list`); what's not there yet: automatic learning from audit results (still manual via `guard learn`).
 - **Watch / update-db / HackerOne mode / learn / compare / threat-model / depgraph / todo / sync / skillgap / PDF (v1.1).** Stubs + designs exist — commands return a clear v1.1 message, not fake results. The HackerOne trial-report tracker (`wpaudit/hackerone.py`) is already real: 3 allowance, refill on Triaged/Resolved, 90-day pause — but the initial state must be verified against the HackerOne banner. `h1-ready` checks H1 draft readiness (trial budget, scope, duplicates, evidence) — PARK findings (static-only) do NOT count as lab-confirmed.
 - **The duplicate check cannot prove there are no private duplicates.** Public checks only rule out duplicates already published — speed (proof → draft in the same session) remains its main defense.
@@ -552,6 +691,45 @@ wp-audit lab up                    # start the lab (OK! if already running)
 - **The dynamic phase has only been tested against the local lab.** Snapshot/restore has not been tested against a real MariaDB in all environments. Doctor can false-positive "MariaDB running" if another process is listening on port 3306.
 - **Resilient to restarts.** The tool never relies on `/tmp` for state — checkpoints are written inside the audit folder, so an interrupted audit is continued via `wp-audit resume <slug>`, not restarted from scratch.
 - **Hotspot map: the function column still uses file:line.** When the static engine doesn't give a function/handler name, the hotspot row shows `file:line` twice (file + function) — cosmetic, the scores and ranking are still correct.
+
+---
+
+## Contributing
+
+The most valuable contribution is **new audit knowledge as data files** — you don't need to know Python to add a vector, probe, or plugin profile. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [wiki Contributing page](docs/wiki/Contributing.md).
+
+Quick rules:
+
+- One vector = one JSON object in `data/attack_matrix.json` (unique kebab-case `id`, in-scope roles only, `never_submit: true` for always-rejected classes, `"status": "planned"` for designs not yet implemented).
+- One probe = one curl in `data/probe_library.json` (method, path, role, expected, control). Don't write multi-payload scripts.
+- Never put a secret in the repo. Never claim a stub is done — stubs return a v1.1 message, not fake results.
+
+---
+
+## FAQ
+
+**Do I need an API key?**
+No. Everything works without one. A WPScan token is optional (Stage 3 CVE enrichment); without it, WPScan is auto-skipped with a one-line note, never an error.
+
+**Does it submit findings to Patchstack or HackerOne?**
+Never. It writes a draft Patchstack report per finding that passes the strict gate. Submission, vendor disclosure, and ledger entries are your decisions.
+
+**Can I audit a live site?**
+No. Probes run against localhost only. `--allow-remote-lab` exists for a remote lab you own, and it forces rate limiting ON and asks for interactive confirmation.
+
+**Why did my audit find nothing?**
+No `results-<slug>/` folder means 0 findings — the audit was clean for the strict gate. The report in `audits/<slug>-<version>/` still explains what was checked. Weak signals are parked in the ledger, not inflated into findings.
+
+**How long does an audit take?**
+As long as it takes — the mutation engine can run thousands of tactics and probes per audit, with checkpoints so you can resume. Use `--max-time 30m` to time-box, or `--tactics 20000` for a smaller budget.
+
+**What is `wp-audit update-db`?**
+The upcoming CVE-corpus refresh command. Today it is an honest stub: it reports data-file ages and refuses to pretend a refresh happened. See [CVE mining & `update-db`](#cve-mining--update-db).
+
+**Where do I learn more?**
+The [wiki](docs/wiki/Home.md) has a quickstart, a full command reference, and per-stage guides. The verbose log (`progress.log` in each audit folder) is written in simple English so you can follow an audit live.
+
+---
 
 ## License
 

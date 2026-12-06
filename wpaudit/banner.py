@@ -17,13 +17,14 @@ narrows, never overflowing and never wrapping mid-art:
 * LARGE   (>= 120 cols): "WP-AUDIT" on one line, 67 cols wide.
 * MEDIUM  (80–119 cols): "WP-" stacked over "AUDIT", 40 cols wide.
 * COMPACT (< 80 cols, down to 60): 3-row mini font, 52 cols wide.
-* PLAIN   (below 60 cols): the text "wp-audit".
+* MINI    (< 60 cols, down to 40): 3-row micro font, 31 cols wide.
+* PLAIN   (below 40 cols): the text "wp-audit".
 
 Margin rule (spec #14): the banner is ``terminal width MINUS 4
 spaces margin on the LEFT edge and 4 spaces on the RIGHT edge``
 — the art starts 4 spaces in, ends 4 spaces before the edge,
 centred within those margins.  The compact submenu header follows
-the same rule.  If even the compact font does not fit inside the
+the same rule.  If even the mini font does not fit inside the
 margins, the plain text is used instead.
 
 ``banner_text(width, variant="auto", color=False)`` returns PLAIN
@@ -154,16 +155,42 @@ COMPACT_LINES = [
 COMPACT_WP_PART = (len(_CW[0]) + 1 + len(_CP[0]) + 1
                    + len(_CH[0]) + 1)  # 20
 
+# --- MINI: 3-row micro font (narrow band, < 60 cols) -------------------
+# W (4) + " " + P (3) + " " + "-" (1) + " " + A (4) + " " + U (4)
+# + " " + D (3) + " " + I (1) + " " + T (3) = 31 columns, so it fits
+# inside the 4-space margins even on a 40-column terminal
+# (40 - 8 = 32 usable columns).  The hyphen is a real 1-column "-"
+# on the middle row, so the art still reads "WP-AUDIT".
+_MW = ["\\/\\/", " \\/ ", " \\/ "]
+_MP = ["|\\ ", "|_/ ", "|   "]
+_MH = [" ", "-", " "]
+_MA = [" /\\ ", "/__\\", "|  |"]
+_MU = ["|  |", "|  |", "\\__/"]
+_MD = ["|\\ ", "| | ", "|/  "]
+_MI = ["|", "|", "|"]
+_MT = ["---", " | ", " | "]
+
+MINI_LINES = [
+    " ".join(segments[row] for segments in
+             (_MW, _MP, _MH, _MA, _MU, _MD, _MI, _MT))
+    for row in range(3)
+]
+# Teal covers the "WP-" part plus the gap column (11 columns).
+MINI_WP_PART = (len(_MW[0]) + 1 + len(_MP[0]) + 1
+                + len(_MH[0]) + 1)  # 11
+
 PLAIN_BANNER = "wp-audit"
 
 LARGE_BANNER_WIDTH = max(len(line) for line in LARGE_LINES)  # 67
 MEDIUM_BANNER_WIDTH = max(len(line) for line in MEDIUM_LINES)  # 40
 COMPACT_BANNER_WIDTH = max(len(line) for line in COMPACT_LINES)  # 52
+MINI_BANNER_WIDTH = max(len(line.rstrip()) for line in MINI_LINES)  # 31
 
 # Width bands for the font choice (spec #14).
 LARGE_BANNER_MIN_COLUMNS = 120
 MEDIUM_BANNER_MIN_COLUMNS = 80
 COMPACT_BANNER_MIN_COLUMNS = 60
+MINI_BANNER_MIN_COLUMNS = 40
 
 # Margin on each side of the banner (spec #14).
 BANNER_MARGIN = 4
@@ -171,8 +198,11 @@ BANNER_MARGIN = 4
 
 def select_banner_variant(width):
     """Which font a terminal ``width`` gets: large / medium / compact
-    / plain.  The font steps down when the art would not fit inside
-    the margins (``width - 2 * BANNER_MARGIN`` usable columns)."""
+    / mini / plain.  The font steps down when the art would not fit
+    inside the margins (``width - 2 * BANNER_MARGIN`` usable
+    columns).  The mini band covers narrow terminals (40–59 cols);
+    below 40 cols even the mini font does not fit, so plain text is
+    used."""
     width = max(10, int(width))
     usable = width - 2 * BANNER_MARGIN
     if width >= LARGE_BANNER_MIN_COLUMNS \
@@ -181,8 +211,12 @@ def select_banner_variant(width):
     if width >= MEDIUM_BANNER_MIN_COLUMNS \
             and MEDIUM_BANNER_WIDTH <= usable:
         return "medium"
-    if COMPACT_BANNER_WIDTH <= usable:
+    if width >= COMPACT_BANNER_MIN_COLUMNS \
+            and COMPACT_BANNER_WIDTH <= usable:
         return "compact"
+    if width >= MINI_BANNER_MIN_COLUMNS \
+            and MINI_BANNER_WIDTH <= usable:
+        return "mini"
     return "plain"
 
 
@@ -193,13 +227,15 @@ def _variant_lines(variant):
         return MEDIUM_LINES
     if variant == "compact":
         return COMPACT_LINES
+    if variant == "mini":
+        return MINI_LINES
     return [PLAIN_BANNER]
 
 
 def _resolve_variant(variant, width):
     """Resolve a requested variant, stepping DOWN while the art does
     not fit inside the margins (never overflow, never wrap mid-art)."""
-    order = ["large", "medium", "compact", "plain"]
+    order = ["large", "medium", "compact", "mini", "plain"]
     if variant == "auto":
         return select_banner_variant(width)
     if variant not in order:
@@ -273,8 +309,9 @@ def banner_text(width=80, variant="auto", color=False):
     """Full banner text for a terminal ``width`` columns wide.
 
     ``variant``: ``"auto"`` (pick by width band), ``"large"``,
-    ``"medium"``, ``"compact"`` or ``"plain"`` — an explicit variant
-    still steps down when it does not fit inside the margins.
+    ``"medium"``, ``"compact"``, ``"mini"`` or ``"plain"`` — an
+    explicit variant still steps down when it does not fit inside
+    the margins.
     ``color`` adds the teal/white treatment (only when stdout is a
     tty — callers pass ``color=sys.stdout.isatty()``); the default
     plain form has no escape codes and is what headless tests use.
@@ -307,6 +344,12 @@ def banner_text(width=80, variant="auto", color=False):
             pad = BANNER_MARGIN + max(
                 0, (usable - COMPACT_BANNER_WIDTH) // 2)
             lines = [_colorize_split_line(line, pad, COMPACT_WP_PART)
+                     for line in lines]
+        elif resolved == "mini":
+            usable = width - 2 * BANNER_MARGIN
+            pad = BANNER_MARGIN + max(
+                0, (usable - MINI_BANNER_WIDTH) // 2)
+            lines = [_colorize_split_line(line, pad, MINI_WP_PART)
                      for line in lines]
         else:
             lines = ["%s%s%s" % (TEAL, PLAIN_BANNER, RESET)]

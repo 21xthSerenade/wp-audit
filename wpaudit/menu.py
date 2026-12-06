@@ -651,11 +651,14 @@ def build_settings_menu():
     config file / via ``wp-audit config --init``.
     """
     focus = {}
+    rate_limit = None
     try:
         from . import settings as settings_mod
         focus = settings_mod.load_focus() or {}
+        rate_limit = settings_mod.load_rate_limit()
     except Exception:
         focus = {}
+        rate_limit = None
     items = []
     for severity in ("low", "medium", "high", "critical", "zero-day"):
         state = focus.get(severity)
@@ -669,10 +672,12 @@ def build_settings_menu():
                           {"command": "settings",
                            "args": ["set", "language", "__prompt__"],
                            "_prompt_value": "language"}))
-    items.append(MenuItem("No rate limit (on/off)",
+    items.append(MenuItem("Rate limit (on/off)",
                           {"command": "settings",
-                           "args": ["set", "no_rate_limit", "__prompt__"],
-                           "_prompt_value": "no_rate_limit"}))
+                           "args": ["set", "rate_limit", "__prompt__"],
+                           "_prompt_value": "rate_limit"},
+                          hint=("ON" if rate_limit else "OFF")
+                          if rate_limit is not None else None))
     items.append(MenuItem("Telegram test",
                           action("telegram", "test"),
                           hint="send a test notification"))

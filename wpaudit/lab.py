@@ -477,6 +477,93 @@ def install_plugin(lab_url, admin_cookies, zip_path):
         return False
 
 
+def admin_nonce_from_page(lab_url, jar_path, page_path, action):
+    """Public wrapper for _admin_nonce_from_page (used by the factory).
+
+    Harvest a ``_wpnonce`` for one admin action from a wp-admin page.
+    Return the nonce string or None when the page carries no such nonce.
+    """
+    return _admin_nonce_from_page(lab_url, jar_path, page_path, action)
+
+
+def _rest_raw(lab_url, jar_path, method, path, data_bytes, extra_headers=None):
+    """One REST WP call with a raw (non-JSON) body + cookie + nonce.
+
+    Used for endpoints that do not take JSON, e.g. media upload.
+    Return (status, parsed_json_or_dict).
+    """
+    _require_local(lab_url)
+    base = lab_url.rstrip("/")
+    nonce = _rest_nonce(lab_url, jar_path)
+    opener, _jar = _opener_with_jar(jar_path)
+    headers = {"X-WP-Nonce": nonce}
+    headers.update(extra_headers or {})
+    req = urllib.request.Request(base + path, data=data_bytes, method=method)
+    for key, value in headers.items():
+        req.add_header(key, value)
+    try:
+        with opener.open(req, timeout=60) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+            return resp.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        try:
+            raw = exc.read().decode("utf-8", "replace")
+            return exc.code, json.loads(raw) if raw else {}
+        except Exception:
+            return exc.code, {}
+    except Exception:
+        return 0, {}
+
+
+def rest_upload_media(lab_url, jar_path, filename, file_bytes,
+                      mime="image/png", title=None):
+    """Upload one file to the media library via REST. Return (status, item).
+
+    ``item`` is the parsed media object on success (it carries ``id`` and
+    ``source_url``); on failure it is the parsed error body (often a dict
+    with a ``code`` key). The caller decides what counts as success.
+    """
+    _require_local(lab_url)
+    headers = {
+        "Content-Type": mime,
+        "Content-Disposition": (
+            'attachment; filename="%s"' % filename.replace('"', "")),
+    }
+    status, item = _rest_raw(lab_url, jar_path, "POST", "/wp-json/wp/v2/media",
+                             file_bytes, headers)
+    if (status in (200, 201) and isinstance(item, dict)
+            and "id" in item and title):
+        # Set a canary title so the upload can be found again later.
+        _rest(lab_url, jar_path, "POST",
+              "/wp-json/wp/v2/media/%s" % item["id"], {"title": title})
+    return status, item
+
+
+def admin_ajax(lab_url, jar_path, action, fields=None, nonce=None,
+               nonce_field="_ajax_nonce"):
+    """One POST to /wp-admin/admin-ajax.php as the admin. Return (status, body).
+
+    ``fields`` is a dict of form fields (values are converted to str).
+    When ``nonce`` is given it is sent both as ``nonce_field`` (default
+    ``_ajax_nonce``, what check_ajax_referer reads) and as ``_wpnonce``.
+    The body is returned as text — AJAX handlers answer JSON, "0", "-1"
+    or plain HTML depending on the plugin, so the caller parses it.
+    """
+    _require_local(lab_url)
+    base = lab_url.rstrip("/")
+    payload = {"action": action}
+    for key, value in (fields or {}).items():
+        payload[key] = value if isinstance(value, str) else str(value)
+    if nonce:
+        payload[nonce_field] = nonce
+        payload["_wpnonce"] = nonce
+    data = urllib.parse.urlencode(payload).encode("utf-8")
+    opener, _jar = _opener_with_jar(jar_path)
+    return _http(opener, base + "/wp-admin/admin-ajax.php", data=data,
+                 headers={"Content-Type":
+                          "application/x-www-form-urlencoded"}, timeout=30)
+
+
 if __name__ == "__main__":
     import sys
     url = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8080"

@@ -664,11 +664,30 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
     print("  Tactics (mutation engine): %d (budget: %d)"
           % (counts["tactics"], tactics_budget or 0))
     print("  Exploits (template library): %d" % counts["exploits"])
+    # Binder counts (v1.1): (target, param, bug-class) bindings from
+    # the cached static analysis — pure, no execution.
+    binder_counts = None
+    try:
+        from . import binder as _binder_mod
+        binder_counts = _binder_mod.estimate_binder_counts(
+            static, plugin_type, budget=tactics_budget)
+    except Exception:
+        binder_counts = None
+    if binder_counts:
+        print("  Binder (mass tactics bound to endpoints): "
+              "%d bindings across %d targets — %d screen probes "
+              "planned, %d deferred, %d unbound sinks, %d skipped "
+              "entry points"
+              % (binder_counts["bindings"], binder_counts["targets"],
+                 binder_counts["screen_probes"],
+                 binder_counts["deferred_bindings"],
+                 binder_counts["unbound_sinks"],
+                 binder_counts["skipped_entries"]))
     print("  TOTAL probes to run: %d" % counts["probes"])
-    print("  NOTE: mass-probe execution (tactics bound to target "
-          "endpoints) is v1.1 — the mutation engine, triage, and "
-          "results DB are ready, the tactic-to-endpoint binder is "
-          "not yet wired into Stage 2 (see BUILD-REPORT §8).")
+    print("  NOTE: binder mass probes run in Stage 2 within the "
+          "tactics budget (library probes first, then binder screen "
+          "probes; screen hits are confirmed with a control pair "
+          "before they count as findings).")
     if max_time_seconds:
         print("  Max time: %d seconds" % max_time_seconds)
     print("  Lab: %s (not touched in dry-run)"
@@ -1060,6 +1079,10 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     "probes": [], "status": "skipped", "reason": ""}
     cookies = {}
     context = {}
+    factory_result = None
+    _factory_state = {}
+    if isinstance(resume_from, dict) and resume_from.get("factory"):
+        _factory_state = {"factory": resume_from.get("factory")}
     if static_only:
         dynamic_data["reason"] = "--static-only: dynamic phase skipped."
         _log(log_path, "Stage 2 skipped: --static-only.", quiet)
@@ -1131,6 +1154,34 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     except Exception as exc:
                         _log(log_path, "Install plugin failed: %s" % exc,
                              quiet)
+                # Object factory (v1.1): create the plugin type's key
+                # objects (form/product/course/...) in the lab so the
+                # probes for those flows have something to target.
+                # Never fails the audit: objects that cannot be created
+                # become guided-manual instructions instead.
+                try:
+                    from . import factory as _factory_mod
+                    _static_root = os.path.join(
+                        out_dir, static_data.get("root_dir") or "source")
+                    factory_result = _factory_mod.ensure_type_fixtures(
+                        lab_url, admin_jar,
+                        matrix_data.get("plugin_type") or "other", slug,
+                        static_data=static_data,
+                        static_root=_static_root,
+                        state=_factory_state)
+                    for _key, _obj in (
+                            factory_result.get("objects") or {}).items():
+                        if isinstance(_obj, dict) and \
+                                _obj.get("id") is not None:
+                            context["%s_id" % _key] = _obj.get("id")
+                    _write_json(os.path.join(out_dir, "factory.json"),
+                                factory_result)
+                    _log(log_path,
+                         _factory_mod.format_factory_report(factory_result),
+                         quiet)
+                except Exception as exc:
+                    _log(log_path, "Object factory skipped: %s" % exc,
+                         quiet)
                 mvdp = False
                 try:
                     from . import scope as scope_mod
@@ -1166,12 +1217,113 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     _log(log_path, "CVE re-test done.", quiet)
                 except Exception as exc:
                     _log(log_path, "CVE re-test skipped: %s" % exc, quiet)
+                # Binder (v1.1): mass tactics bound to the static
+                # endpoints. Library probes first, then binder mass
+                # probes within the REMAINING tactics budget.
+                try:
+                    from . import binder as _binder_mod
+                    from . import sessions as _sessions_mod
+                    _remaining_budget = max(
+                        0, tactics_budget - summary.get("total", 0))
+                    _remaining_time = (
+                        _deadline - time.time()) if _deadline else None
+                    if _remaining_budget <= 0:
+                        _log(log_path,
+                             "Binder skipped: no tactics budget left "
+                             "after the library probes.", quiet)
+                    elif _remaining_time is not None and \
+                            _remaining_time <= 0:
+                        _log(log_path,
+                             "Binder skipped: time-box already "
+                             "exceeded.", quiet)
+                    else:
+                        _store = _sessions_mod.SessionStore(
+                            lab_url, cookie_dir)
+                        _store.set_admin_jar(admin_jar)
+                        _creds = {}
+                        for _key in ("labsub", "labcust"):
+                            _role, _pwd = config.DUMMY_USERS[_key]
+                            _creds[_role] = (_key, _pwd)
+
+                        def _binder_progress(done, total, eta, _result):
+                            if done % 500 == 0:
+                                _log(log_path,
+                                     "Binder screen: %d probes done%s."
+                                     % (done,
+                                        " (ETA %ds)" % int(eta)
+                                        if eta else ""), quiet)
+
+                        _binder = _binder_mod.run_binder(
+                            static_data, lab_url, cookies=cookies,
+                            context=context, audit_dir=out_dir,
+                            plugin_type=matrix_data.get("plugin_type")
+                            or "other", slug=slug,
+                            budget=_remaining_budget,
+                            max_time=_remaining_time,
+                            progress=_binder_progress,
+                            session_store=_store, credentials=_creds)
+                        # Merge binder results into dynamic.json:
+                        # full results only for interesting +
+                        # confirmed probes (the short list); totals
+                        # still count every binder probe run.
+                        _binder_results = _binder.get("results") or []
+                        if _binder_results:
+                            dynamic_data.setdefault("probes", []).extend(
+                                _binder_results)
+                            _merged = dynamic_data.get("summary") or {}
+                            _merged["total"] = _merged.get("total", 0) + \
+                                (_binder.get("screen") or {}).get(
+                                    "completed", 0) + \
+                                (_binder.get("expanded") or {}).get(
+                                    "completed", 0)
+                            _merged["confirmed"] = _merged.get(
+                                "confirmed", 0) + len(
+                                    _binder.get("confirmed") or [])
+                            _merged["inconclusive"] = _merged.get(
+                                "inconclusive", 0) + sum(
+                                    1 for r in _binder_results
+                                    if r.get("verdict") == "inconclusive")
+                            dynamic_data["summary"] = _merged
+                        dynamic_data["binder"] = {
+                            k: _binder.get(k) for k in
+                            ("status", "reason", "budget", "budget_used",
+                             "targets", "bindings", "executable_bindings",
+                             "deferred_bindings", "unbound_sinks",
+                             "skipped_entries", "uncovered_sinks",
+                             "screen", "confirmed", "expanded")
+                        }
+                        _write_json(os.path.join(out_dir, "dynamic.json"),
+                                    dynamic_data)
+                        _log(log_path,
+                             "Binder done: %s — %d bindings, %d screen "
+                             "probes, %d confirmed with control pair, "
+                             "budget used %d/%d."
+                             % (_binder.get("status"),
+                                _binder.get("bindings", 0),
+                                (_binder.get("screen") or {}).get(
+                                    "completed", 0),
+                                len(_binder.get("confirmed") or []),
+                                _binder.get("budget_used", 0),
+                                _binder.get("budget", 0)), quiet)
+                except Exception as exc:
+                    _log(log_path, "Binder skipped: %s" % exc, quiet)
+    if factory_result is not None:
+        dynamic_data["factory"] = {
+            k: factory_result.get(k) for k in
+            ("plugin_type", "slug", "objects", "manual",
+             "not_applicable", "errors")
+        }
+        _write_json(os.path.join(out_dir, "dynamic.json"), dynamic_data)
     if dynamic_data.get("status") == "done":
         completed.add("dynamic")
     stages.append({"stage": "dynamic", "seconds": time.time() - t0,
                    "counts": dict(dynamic_data.get("summary") or {})})
+    _factory_extra = None
+    if _factory_state.get("factory"):
+        _factory_extra = {"factory": _factory_state.get("factory")}
     _save_checkpoint(out_dir, slug, kind, version, completed,
-                     "dynamic" if "dynamic" in completed else "static")
+                     "dynamic" if "dynamic" in completed else "static",
+                     extra=_factory_extra)
     if _timebox_hit(_deadline, out_dir, slug, kind, version, completed,
                     "dynamic"):
         return 2
@@ -1465,6 +1617,15 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     except OSError:
         pass
     _append_stage_summary(report_path, stages, tool_versions)
+    if factory_result is not None:
+        try:
+            from . import factory as _factory_mod
+            with open(report_path, "a", encoding="utf-8") as fh:
+                fh.write("\n## Lab objects (factory)\n\n")
+                fh.write(_factory_mod.format_factory_report(factory_result))
+                fh.write("\n")
+        except OSError:
+            pass
     # HTML export (spec #9 P0): single self-contained report.html.
     try:
         from . import html_report as _html_mod

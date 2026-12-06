@@ -21,9 +21,12 @@ show`, `wp-audit settings reset`, or the per-run override
 `--severity medium+`.
 
 Other settings here (spec #9):
-- `no_rate_limit` (default True = no rate limit; the default lab is
+- `rate_limit` (default OFF = no throttling; the default lab is
   localhost so throttling is not needed; with
-  --allow-remote-lab this toggle is FORCED OFF — rate limiting on);
+  --allow-remote-lab rate limiting is FORCED ON). It is stored in
+  the config file as `no_rate_limit` (true = rate limit OFF);
+  `settings set rate_limit <on|off>` writes the inverted value,
+  and the old `no_rate_limit` key still works as an alias;
 - `telegram_autodelete_seconds` (default 60): non-finding notifications
   (tests, queue summaries, digests) are auto-deleted after that many
   seconds; findings are PERMANENT, never deleted;
@@ -47,9 +50,10 @@ DEFAULT_FOCUS = {
     "zero-day": True,
 }
 
-# Rate-limit toggle (spec #9): True = NO rate limit (default,
-# because the default lab is localhost). False = rate limit on.
-# With --allow-remote-lab this toggle is FORCED False (safety).
+# Rate-limit toggle (spec #9), stored as `no_rate_limit`: True =
+# rate limit OFF (default, because the default lab is localhost).
+# False = rate limit ON. With --allow-remote-lab this is FORCED
+# False (safety) — rate limiting on.
 DEFAULT_NO_RATE_LIMIT = True
 
 # Tactic budget (spec #11): maximum tactics per audit from the
@@ -114,9 +118,12 @@ def load_focus(config=None):
 
 
 def load_no_rate_limit(config=None):
-    """True when rate limiting is OFF (default True = no rate limit).
+    """True when rate limiting is OFF (default True = rate limit OFF).
 
-    Config key: `no_rate_limit`. Missing/non-bool value -> default.
+    Config key: `no_rate_limit`. A positive-polarity `rate_limit`
+    key in the config wins when present (rate_limit true =
+    throttling on -> no_rate_limit false). Missing/non-bool value
+    -> default.
     """
     if config is None:
         try:
@@ -124,8 +131,21 @@ def load_no_rate_limit(config=None):
             config = load_tool_config()
         except Exception:
             return DEFAULT_NO_RATE_LIMIT
+    rate_limit = config.get("rate_limit")
+    if isinstance(rate_limit, bool):
+        return not rate_limit
     value = config.get("no_rate_limit", DEFAULT_NO_RATE_LIMIT)
     return bool(value) if isinstance(value, bool) else DEFAULT_NO_RATE_LIMIT
+
+
+def load_rate_limit(config=None):
+    """True when rate limiting is ON (positive polarity).
+
+    The inverse of load_no_rate_limit(): rate limit ON means
+    throttling is active. Default False (no throttling on the
+    local lab).
+    """
+    return not load_no_rate_limit(config)
 
 
 def load_autodelete_seconds(config=None):
@@ -283,9 +303,10 @@ def cmd_settings(args):
     + rate limit + autodelete).
     `settings show` -> show focus + related config.
     `settings reset` -> restore repo defaults (all severities ON,
-    language en, no_rate_limit ON, autodelete 60s).
+    language en, rate limit OFF, autodelete 60s).
     `settings set <severity> <on|off>` -> change one severity toggle.
-    `settings set no_rate_limit <on|off>` -> toggle rate limit.
+    `settings set rate_limit <on|off>` -> toggle rate limit (ON =
+    throttling active; `no_rate_limit` still works as an alias).
     `settings set language <en|id>` -> change language.
     `settings set autodelete <seconds>` -> change the auto-delete delay.
     """
@@ -335,9 +356,9 @@ def _show():
     pairs.append(("Language", "%s (en = everything English; id = verbose "
                   "log + menu + manual-test.md in Indonesian, rest stays "
                   "English)" % load_language(config)))
-    pairs.append(("No rate limit", "%s (ON = no throttling; forced OFF "
+    pairs.append(("Rate limit", "%s (ON = throttling active; forced ON "
                   "with --allow-remote-lab)"
-                  % ("ON" if load_no_rate_limit(config) else "OFF")))
+                  % ("ON" if load_rate_limit(config) else "OFF")))
     pairs.append(("Telegram auto-delete (non-finding)",
                   "%d seconds (0 = never delete; findings are PERMANENT)"
                   % load_autodelete_seconds(config)))
@@ -359,13 +380,16 @@ def _reset():
     config["severity_focus"] = default_focus()
     config["language"] = DEFAULT_LANGUAGE
     config["no_rate_limit"] = DEFAULT_NO_RATE_LIMIT
+    # Drop a stale positive-polarity key: `rate_limit` wins on read,
+    # so leaving it would override the reset value above.
+    config.pop("rate_limit", None)
     config["telegram_autodelete_seconds"] = DEFAULT_AUTODELETE_SECONDS
     config["tactics_budget"] = DEFAULT_TACTICS_BUDGET
     _write_config_file(CONFIG_PATH, config)
     print("settings reset to repo defaults: %s; language %s; "
-          "no_rate_limit %s; autodelete %ds; tactics budget %d"
+          "rate limit %s; autodelete %ds; tactics budget %d"
           % (focus_label(), DEFAULT_LANGUAGE,
-             "ON" if DEFAULT_NO_RATE_LIMIT else "OFF",
+             "OFF" if DEFAULT_NO_RATE_LIMIT else "ON",
              DEFAULT_AUTODELETE_SECONDS, DEFAULT_TACTICS_BUDGET))
     print("Config: %s" % CONFIG_PATH)
     return 0
@@ -386,17 +410,30 @@ def _set_one(key, value):
         _write_config_file(CONFIG_PATH, config)
         print("settings: language -> %s" % lang)
         return 0
-    if key == "no_rate_limit":
+    if key in ("rate_limit", "no_rate_limit"):
         enabled = _parse_on_off(value)
         if enabled is None:
             print("settings set: value must be on/off.")
             return 2
         config = load_tool_config()
-        config["no_rate_limit"] = enabled
+        if key == "rate_limit":
+            # Positive polarity: ON = throttling active. Stored as
+            # the inverted `no_rate_limit` key (cli.py reads that
+            # key), so the audit path is unchanged.
+            config["no_rate_limit"] = not enabled
+            config.pop("rate_limit", None)
+            print("settings: rate_limit -> %s"
+                  % ("ON (throttling active)" if enabled
+                     else "OFF (no throttling)"))
+        else:
+            # Legacy alias: `no_rate_limit` ON = no throttling.
+            config["no_rate_limit"] = enabled
+            config.pop("rate_limit", None)
+            print("settings: rate_limit -> %s (set via the legacy "
+                  "no_rate_limit key)"
+                  % ("OFF (no throttling)" if enabled
+                     else "ON (throttling active)"))
         _write_config_file(CONFIG_PATH, config)
-        print("settings: no_rate_limit -> %s"
-              % ("ON (no throttling)" if enabled
-                 else "OFF (rate limiting ON)"))
         return 0
     if key in ("autodelete", "telegram_autodelete_seconds"):
         try:
@@ -425,7 +462,7 @@ def _set_one(key, value):
         return 0
     if key not in SEVERITIES:
         print("settings set: unknown key: %s (severity: %s; or "
-              "no_rate_limit, language, autodelete)"
+              "rate_limit, language, autodelete)"
               % (key, ", ".join(SEVERITIES)))
         return 2
     enabled = _parse_on_off(value)
@@ -465,7 +502,7 @@ def _interactive_menu():
     config = load_tool_config()
     focus = normalize_focus(config.get("severity_focus"))
     language = load_language(config)
-    no_rate_limit = load_no_rate_limit(config)
+    rate_limit = load_rate_limit(config)
     autodelete = load_autodelete_seconds(config)
     while True:
         print("")
@@ -477,9 +514,9 @@ def _interactive_menu():
             print("  %d. %-9s [%s]" % (i, key.capitalize(), state))
         print("  6. Language [%s] (en = everything English; id = verbose "
               "log + menu + manual-test.md in Indonesian)" % language)
-        print("  7. No rate limit [%s] (ON = no throttling; forced OFF "
+        print("  7. Rate limit [%s] (ON = throttling active; forced ON "
               "with --allow-remote-lab)"
-              % ("ON" if no_rate_limit else "OFF"))
+              % ("ON" if rate_limit else "OFF"))
         print("  8. Telegram auto-delete (non-finding) [%d seconds; "
               "0 = never]" % autodelete)
         print("  0. Save & exit")
@@ -491,9 +528,9 @@ def _interactive_menu():
             print("Language -> %s" % language)
             continue
         if answer == "7":
-            no_rate_limit = not no_rate_limit
-            print("No rate limit -> %s"
-                  % ("ON" if no_rate_limit else "OFF"))
+            rate_limit = not rate_limit
+            print("Rate limit -> %s"
+                  % ("ON" if rate_limit else "OFF"))
             continue
         if answer == "8":
             raw = input("Auto-delete seconds (0 = never): ").strip()
@@ -519,13 +556,16 @@ def _interactive_menu():
         print("Unknown choice — type 1-8 or 0.")
     config["severity_focus"] = focus
     config["language"] = language
-    config["no_rate_limit"] = no_rate_limit
+    # Positive polarity in the menu, inverted storage (cli.py reads
+    # `no_rate_limit`): rate limit ON -> no_rate_limit false.
+    config["no_rate_limit"] = not rate_limit
+    config.pop("rate_limit", None)
     config["telegram_autodelete_seconds"] = autodelete
     _write_config_file(CONFIG_PATH, config)
-    print("Saved to %s — focus: %s; language %s; no_rate_limit %s; "
+    print("Saved to %s — focus: %s; language %s; rate limit %s; "
           "autodelete %ds"
           % (CONFIG_PATH, focus_label(focus), language,
-             "ON" if no_rate_limit else "OFF", autodelete))
+             "ON" if rate_limit else "OFF", autodelete))
     return 0
 
 
@@ -559,9 +599,11 @@ def _write_config_file(path, config):
         "#   English. \"id\" = ONLY verbose log + menu + manual-test.md\n"
         "#   switch to Indonesian; reports, docs, PoC, technique and\n"
         "#   finding messages stay English.\n"
-        "# no_rate_limit: true = NO throttling (default; lab is\n"
-        "#   localhost). false = rate limiting ON. Forced false when\n"
-        "#   --allow-remote-lab is used (safety override).\n"
+        "# no_rate_limit: true = rate limit OFF (default; lab is\n"
+        "#   localhost, so no throttling is needed). false = rate\n"
+        "#   limit ON. Forced false when --allow-remote-lab is used\n"
+        "#   (safety override). Set it with `settings set rate_limit\n"
+        "#   <on|off>` or the settings menu (positive polarity).\n"
         "# telegram_autodelete_seconds: non-finding Telegram messages\n"
         "#   (test, queue summary, digest) auto-delete after N seconds\n"
         "#   (default 60; 0 = never). Finding notifications are PERMANENT.\n"

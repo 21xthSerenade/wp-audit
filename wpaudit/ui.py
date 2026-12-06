@@ -176,7 +176,36 @@ def pad_ansi(text, width):
 # Aligned Key : Value lists (spec #15)
 # ---------------------------------------------------------------------------
 
-def format_kv_lines(pairs, width=None, indent=2):
+def truncate_ellipsis(text, max_len):
+    """Truncate plain ``text`` to at most ``max_len`` visible columns.
+
+    Fits unchanged when it already fits; otherwise the tail is cut
+    and replaced with a single ellipsis character (``"…"``), so the
+    result is exactly ``max_len`` columns and the reader can see the
+    value was cut.  ``max_len <= 0`` returns ``""``; ``max_len == 1``
+    returns just ``"…"``.  Plain text only — callers pass styled
+    text through ``truncate_ansi`` instead.
+    """
+    text = text or ""
+    max_len = max(0, int(max_len))
+    if len(text) <= max_len:
+        return text
+    if max_len <= 0:
+        return ""
+    if max_len == 1:
+        return "\u2026"
+    return text[:max_len - 1] + "\u2026"
+
+
+# ---------------------------------------------------------------------------
+# Divider / footer / wrapping
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Aligned Key : Value lists (spec #15)
+# ---------------------------------------------------------------------------
+
+def format_kv_lines(pairs, width=None, indent=2, overflow="wrap"):
     """Format ``[(key, value), ...]`` as aligned ``Key : Value`` lines.
 
     Single column ONLY, one item per line (the two-column fallback
@@ -189,12 +218,25 @@ def format_kv_lines(pairs, width=None, indent=2):
 
     (2-space indent + key padded + ``" : "`` + value.)
 
-    A value that is too long for ``width`` wraps onto continuation
-    lines indented under the value column — it never wraps mid-key
-    and never adds a second column.  Callers must not put ``":"`` in
-    a value: any colon other than the separator breaks the alignment
-    the doctor test asserts.  Returns the lines (never empty when
-    ``pairs`` is non-empty).  Pure / headless-testable.
+    ``overflow`` decides what happens to a value that is too long
+    for ``width``:
+
+    * ``"wrap"`` (default) — the value wraps onto continuation lines
+      indented under the value column; it never wraps mid-key and
+      never adds a second column.  A single word longer than the
+      room is broken mid-word.
+    * ``"truncate"`` — the value is cut with an ellipsis
+      (``truncate_ellipsis``) so the item stays on EXACTLY one line
+      that fits within ``width``.  Nothing ever wraps mid-value onto
+      column 0: on a narrow terminal a wrapped continuation is what
+      the terminal itself would re-wrap onto column 0 when the
+      rendered line is longer than the real screen.  The info block
+      uses ``"truncate"`` for every line.
+
+    Callers must not put ``":"`` in a value: any colon other than
+    the separator breaks the alignment the doctor test asserts.
+    Returns the lines (never empty when ``pairs`` is non-empty).
+    Pure / headless-testable.
     """
     pairs = [(str(k), str(v)) for k, v in (pairs or [])]
     if not pairs:
@@ -204,10 +246,14 @@ def format_kv_lines(pairs, width=None, indent=2):
     lines = []
     for key, value in pairs:
         prefix = " " * indent + key.ljust(key_width) + " : "
-        continuation = " " * prefix_len
         if width is None or len(prefix) + len(value) <= width:
             lines.append((prefix + value).rstrip())
             continue
+        if overflow == "truncate":
+            room = max(1, width - len(prefix))
+            lines.append(prefix + truncate_ellipsis(value, room))
+            continue
+        continuation = " " * prefix_len
         # Wrap the VALUE words; the first line carries the key.
         room_first = max(10, width - len(prefix))
         room_rest = max(10, width - len(continuation))
