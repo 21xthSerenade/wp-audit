@@ -28,6 +28,25 @@ try:
 except Exception:  # pragma: no cover - utils may not exist yet
     _utils_sha256 = None
 
+try:
+    # Explicit vulnerability class for each finding kind (workstream F).
+    from .verdict import bug_type_for as _bug_type_for
+except Exception:  # pragma: no cover - verdict may not exist yet
+    try:
+        from verdict import bug_type_for as _bug_type_for
+    except Exception:
+        _bug_type_for = None
+
+
+def _finding_bug_type(kind, title=None):
+    """bug_type for a finding kind/title, or None when not derivable."""
+    if _bug_type_for is None:
+        return None
+    try:
+        return _bug_type_for(kind, title)
+    except Exception:
+        return None
+
 
 # Directories treated as vendored (third-party code, not first-party).
 # Still counted and still audited, but flagged so reports can
@@ -589,6 +608,7 @@ def analyze(root_dir):
         return {
             "id": "",  # filled in after all findings are collected
             "kind": kind,
+            "bug_type": _finding_bug_type(kind, title),
             "title": title,
             "file": entry["file"],
             "line": entry["line"],
@@ -671,6 +691,10 @@ def analyze(root_dir):
         findings.append({
             "id": "",
             "kind": sink["kind"],
+            "bug_type": _finding_bug_type(
+                sink["kind"],
+                "Sink %s with user input at %s:%d"
+                % (sink["pattern"], sink["file"], sink["line"])),
             "title": "Sink %s with user input at %s:%d"
                      % (sink["pattern"], sink["file"], sink["line"]),
             "file": sink["file"],

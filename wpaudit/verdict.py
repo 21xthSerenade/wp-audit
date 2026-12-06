@@ -72,10 +72,99 @@ def _t(key, default):
 
 __all__ = ["evaluate", "draft_patchstack_report", "load_gate",
            "duplicate_check", "cross_check_corpus",
-           "out_of_scope_warnings", "confidence_for"]
+           "out_of_scope_warnings", "confidence_for", "bug_type_for"]
 
 # Roles that are always in scope for the standard Patchstack program.
 _STANDARD_ROLES = ("unauthenticated", "subscriber", "customer")
+
+# Finding kind / pattern name -> explicit vulnerability class (bug type).
+# One canonical mapping: static.py and jsmine.py set ``finding["bug_type"]``
+# from it at construction time, evaluate() fills it in for findings that
+# arrive without one, and report.py falls back to it when rendering.
+# Tokens are matched against "kind + title" (the title carries the
+# pattern name, e.g. "Sink sink-file-op-var ..."), most specific first:
+# a shared sink kind can cover two classes — kind "sink-phar" is used
+# both for real Phar deserialization and for plain file operations
+# (pattern sink-file-op-var), so the pattern token must win over the kind.
+_BUG_TYPE_BY_TOKEN = (
+    ("sink-update-user-meta",
+     "Privilege Escalation (Arbitrary User Meta Update)"),
+    ("sink-update-option",
+     "Broken Access Control (Arbitrary Option Update)"),
+    ("sink-file-op", "Path Traversal / Arbitrary File Operation"),
+    ("sink-file-put", "Arbitrary File Write"),
+    ("sink-file-get",
+     "Local File Inclusion / SSRF (File Read from Variable)"),
+    ("sink-remote-user-url", "Server-Side Request Forgery (SSRF)"),
+    ("sink-header-location", "Open Redirect / Header Injection"),
+    ("sink-sql", "SQL Injection (SQLi)"),
+    ("sink-echo", "Cross-Site Scripting (XSS)"),
+    ("sink-unserialize", "PHP Object Injection (Unserialize)"),
+    ("sink-eval", "Remote Code Execution (RCE) via eval()"),
+    ("sink-create-function",
+     "Remote Code Execution (RCE) via create_function()"),
+    ("sink-assert", "Remote Code Execution (RCE) via assert()"),
+    ("sink-command-exec",
+     "Remote Code Execution (RCE) via Shell Command Execution"),
+    ("sink-exec",
+     "Remote Code Execution (RCE) via Shell Command Execution"),
+    ("sink-include", "Local/Remote File Inclusion (LFI/RFI)"),
+    ("sink-phar", "PHP Object Injection via Phar Deserialization"),
+    ("sink-zip", "Path Traversal via Zip Slip"),
+    ("sink-xml", "XML External Entity Injection (XXE)"),
+    ("sink-csv", "CSV Injection (Formula Injection)"),
+    ("sink-exif", "Information Disclosure via Image Metadata"),
+    ("sink-redirect", "Open Redirect"),
+    ("sink-upload", "Unrestricted File Upload"),
+    ("sink-dom", "DOM-Based Cross-Site Scripting (DOM XSS)"),
+    ("sink-ssrf", "Server-Side Request Forgery (SSRF)"),
+    ("js-vuln-lib", "Vulnerable JavaScript Library"),
+    ("js-logic-flaw", "Business Logic Flaw (Client-Side)"),
+    ("js-sourcemap", "Information Disclosure (Source Map Exposure)"),
+    ("js-sensitive-data", "Sensitive Data Exposure"),
+    ("js-secret", "Sensitive Data Exposure (Exposed Secret)"),
+    ("js-open-redirect", "Open Redirect"),
+    ("missing-cap-check",
+     "Broken Access Control (Missing Capability Check)"),
+    ("missing-nonce", "Cross-Site Request Forgery (CSRF)"),
+    ("rest-no-perm",
+     "Broken Access Control (REST Route Without Permission Callback)"),
+)
+
+# Generic class words, for kinds this mapping has never seen (e.g. a
+# future static pass inventing a new kind name). Checked only when no
+# token above matched.
+_BUG_TYPE_BY_WORD = (
+    ("info-disclosure", "Information Disclosure"),
+    ("idor", "Broken Object Level Authorization (IDOR)"),
+    ("bola", "Broken Object Level Authorization (BOLA)"),
+    ("csrf", "Cross-Site Request Forgery (CSRF)"),
+    ("xss", "Cross-Site Scripting (XSS)"),
+    ("sqli", "SQL Injection (SQLi)"),
+    ("ssrf", "Server-Side Request Forgery (SSRF)"),
+    ("rce", "Remote Code Execution (RCE)"),
+)
+
+
+def bug_type_for(kind, title=None):
+    """Explicit vulnerability class for a finding kind, or None.
+
+    ``kind`` is the machine kind (``missing-cap-check``, ``sink-sql``,
+    ``js-secret``, ...); ``title`` is the finding title, which carries
+    the pattern name for sink findings. Returns None when the class
+    cannot be derived — callers must then show a "[FILL IN ...]"
+    placeholder, never guess a class.
+    """
+    text = " ".join(str(v) for v in (kind, title) if v).lower()
+    if not text.strip():
+        return None
+    for token, label in _BUG_TYPE_BY_TOKEN:
+        if token in text:
+            return label
+    for word, label in _BUG_TYPE_BY_WORD:
+        if word in text:
+            return label
+    return None
 
 # Machine-kind mapping (finding schema) to never-submit patterns, so that
 # verdict.py can recognizes pattern general without must given label manual.
@@ -846,6 +935,9 @@ def draft_patchstack_report(finding, meta, ps, cvss_score, cvss_vector,
     slug = (meta or {}).get("slug") or "?"
     title = finding.get("title") or "Vulnerability"
     role = finding.get("role") or "?"
+    bug_type = (finding.get("bug_type")
+                or bug_type_for(finding.get("kind"),
+                                finding.get("title")))
     evidence = _normalise_evidence(dynamic_evidence, finding)
     sev = severity(cvss_score) if cvss_score is not None else "?"
     vector = cvss_vector or finding.get("cvss_vector") or ""
@@ -862,8 +954,7 @@ def draft_patchstack_report(finding, meta, ps, cvss_score, cvss_vector,
     fix = (finding.get("suggested_fix")
            or "Add a capability check (current_user_can) and a nonce check "
               "on the affected handler, and escape output on render.")
-    # Fixed-version statement (required by `wp-audit draft-check`):
-    # use a real fixed version when the finding carries one; otherwise
+    # Fixed-version statement (required by `wp-audit draft-check`):    # use a real fixed version when the finding carries one; otherwise
     # state honestly that the audited version is not fixed and no
     # fixed version has been released yet. Never invent a version.
     fixed_version = str(finding.get("fixed_version") or "").strip()
@@ -875,6 +966,21 @@ def draft_patchstack_report(finding, meta, ps, cvss_score, cvss_vector,
     else:
         fixed_line = ("- Fixed version: not fixed in the audited "
                       "version — no fixed version has been released yet.")
+    # Bug type in the Affected section (workstream F): only when known.
+    # A placeholder here would fail `wp-audit draft-check`, and the
+    # class is derivable from kind/title in almost all cases anyway.
+    affected_lines = [
+        "- Plugin: %s (slug: `%s`)" % (name, slug),
+        "- Version: %s" % version,
+        "- File/line: `%s`" % chain,
+    ]
+    if bug_type:
+        affected_lines.append("- Bug type: %s" % bug_type)
+    affected_lines.append(
+        "- CVSS v3.1: %.1f %s (`%s`)"
+        % (float(cvss_score), sev, vector) if cvss_score is not None
+        else "- CVSS v3.1: not yet assessed")
+    affected_lines.append(fixed_line)
     lines = [
         "> **DRAFT — DO NOT SUBMIT.** This report framework was created by "
         "wp-audit and MUST be approved by the user manually before being sent "
@@ -891,13 +997,7 @@ def draft_patchstack_report(finding, meta, ps, cvss_score, cvss_vector,
         "",
         "## Affected",
         "",
-        "- Plugin: %s (slug: `%s`)" % (name, slug),
-        "- Version: %s" % version,
-        "- File/line: `%s`" % chain,
-        "- CVSS v3.1: %.1f %s (`%s`)"
-        % (float(cvss_score), sev, vector) if cvss_score is not None
-        else "- CVSS v3.1: not yet assessed",
-        fixed_line,
+        *affected_lines,
         "",
         "## Preconditions",
         "",
@@ -968,6 +1068,15 @@ def evaluate(finding, meta, ps, cvss_score, cvss_vector=None,
         finding, dynamic_evidence=evidence,
         static_signals=_static_signal_count(finding))
     finding["confidence"] = confidence
+    # Bug type (workstream F): explicit vulnerability class on the
+    # finding itself, so the finding-folder renderers can show it
+    # without re-deriving it. Only fills in when missing — a caller
+    # that already set bug_type keeps its value.
+    if not finding.get("bug_type"):
+        derived = bug_type_for(finding.get("kind"),
+                               finding.get("title"))
+        if derived:
+            finding["bug_type"] = derived
     warnings = out_of_scope_warnings(finding, ps, cvss_score, cvss_vector)
     if isinstance(duplicate_check_result, dict):
         dup_error = duplicate_check_result.get("fetch_error")

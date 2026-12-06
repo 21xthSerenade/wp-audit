@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 try:  # used as a package (wp-audit/wpaudit/...)
     from .cvss import score as cvss_score, severity as cvss_severity
     from .verdict import draft_patchstack_report as _draft_patchstack_report
+    from .verdict import bug_type_for as _bug_type_for
     from . import __version__ as _TOOL_VERSION
 except ImportError:  # used as a standalone module (python3 report.py)
     try:
@@ -33,6 +34,10 @@ except ImportError:  # used as a standalone module (python3 report.py)
         from verdict import draft_patchstack_report as _draft_patchstack_report
     except ImportError:
         _draft_patchstack_report = None
+    try:
+        from verdict import bug_type_for as _bug_type_for
+    except ImportError:
+        _bug_type_for = None
     _TOOL_VERSION = "1.1.0"
 
 __all__ = ["render_report", "render_ledger_entry",
@@ -413,6 +418,18 @@ def render_patchstack_draft(finding, meta):
     # Fallback when verdict.py cannot be imported: a minimal standalone draft.
     name = meta.get("name") or meta.get("slug") or "Plugin"
     version = meta.get("version") or "?"
+    bug_type = _bug_type(finding)
+    affected_lines = [
+        "- Plugin: %s (slug: `%s`), version %s"
+        % (name, meta.get("slug") or "?", version),
+        "- File/line: `%s:%s`" % (finding.get("file") or "?",
+                                  finding.get("line") or "?"),
+    ]
+    if bug_type:
+        affected_lines.append("- Bug type: %s" % bug_type)
+    affected_lines.append(
+        "- CVSS v3.1: %s (`%s`)"
+        % (cvss if cvss is not None else "not assessed yet", vector or ""))
     lines = [
         "> **DRAFT — DO NOT SUBMIT.** This draft was created by wp-audit and "
         "MUST be approved manually by the user before sending to "
@@ -427,12 +444,7 @@ def render_patchstack_draft(finding, meta):
         "",
         "## Affected",
         "",
-        "- Plugin: %s (slug: `%s`), version %s"
-        % (name, meta.get("slug") or "?", version),
-        "- File/line: `%s:%s`" % (finding.get("file") or "?",
-                                  finding.get("line") or "?"),
-        "- CVSS v3.1: %s (`%s`)"
-        % (cvss if cvss is not None else "not assessed yet", vector or ""),
+        *affected_lines,
         "",
         "## Preconditions",
         "",
@@ -598,6 +610,499 @@ def _finding_steps(finding):
     return [str(s) for s in steps]
 
 
+# --- Finding-folder enrichment (workstream F) ---------------------------
+# Shared helpers for the Standard Information block, per-step PoC
+# explanations, the "How to reproduce" narrative and the "Additional
+# information" section. Every value comes from the finding / meta
+# objects; anything genuinely missing is rendered as an explicit
+# "[FILL IN — ...]" placeholder, never invented.
+
+_FILL_IN = "[FILL IN — %s]"
+
+
+def _bug_type(finding):
+    """Explicit vulnerability class: the finding's own field, else
+    derived from its kind/title via verdict.bug_type_for()."""
+    finding = finding or {}
+    bug_type = (finding.get("bug_type") or "").strip() \
+        if isinstance(finding.get("bug_type"), str) else finding.get("bug_type")
+    if bug_type:
+        return str(bug_type)
+    if _bug_type_for is not None:
+        try:
+            return _bug_type_for(finding.get("kind"),
+                                 finding.get("title"))
+        except Exception:
+            return None
+    return None
+
+
+def _severity_label(finding):
+    """Severity label: the finding's own field, else derived from its
+    CVSS score. None when no score has been assessed yet."""
+    finding = finding or {}
+    severity = finding.get("severity")
+    if severity:
+        return str(severity)
+    score = finding.get("cvss_score")
+    if score is None and finding.get("cvss_vector") and cvss_score:
+        try:
+            score = cvss_score(finding["cvss_vector"])
+        except (ValueError, TypeError):
+            score = None
+    if score is not None and cvss_severity is not None:
+        try:
+            return cvss_severity(float(score))
+        except (ValueError, TypeError):
+            return None
+    return None
+
+
+def _cvss_text(finding):
+    """CVSS as "score (Severity) (`vector`)", or None when unassessed."""
+    finding = finding or {}
+    score = finding.get("cvss_score")
+    vector = finding.get("cvss_vector") or ""
+    if score is None and vector and cvss_score:
+        try:
+            score = cvss_score(vector)
+        except (ValueError, TypeError):
+            score = None
+    if score is None:
+        return None
+    try:
+        score_text = "%.1f" % float(score)
+    except (ValueError, TypeError):
+        return None
+    severity = _severity_label(finding)
+    text = score_text
+    if severity:
+        text += " (%s)" % severity
+    if vector:
+        text += " (`%s`)" % vector
+    return text
+
+
+def _vdp_status(finding, meta):
+    """(vdp, mvdp) as recorded in meta/finding, else (None, None).
+
+    Patchstack records the VDP status under meta["patchstack"]["vdp"]
+    (or meta["vdp"]); mVDP under the matching "mvdp" key. A value of
+    False/None means "not recorded", not "no VDP" — the literal
+    strings ("No VDP", "not indicated") are passed through as recorded.
+    """
+    meta = meta or {}
+    finding = finding or {}
+    ps = meta.get("patchstack") if isinstance(meta.get("patchstack"),
+                                              dict) else {}
+    vdp = (meta.get("vdp") or ps.get("vdp") or finding.get("vdp")
+           or (finding.get("ps") or {}).get("vdp"))
+    mvdp = (meta.get("mvdp") if meta.get("mvdp") is not None else
+            ps.get("mvdp") if ps.get("mvdp") is not None else
+            finding.get("mvdp") if finding.get("mvdp") is not None else
+            (finding.get("ps") or {}).get("mvdp"))
+    if isinstance(mvdp, bool):
+        mvdp = "yes" if mvdp else "no"
+    return (str(vdp) if vdp not in (None, "") else None,
+            str(mvdp) if mvdp not in (None, "") else None)
+
+
+def _affected_range(finding, meta):
+    """Affected version range, or None when it cannot be stated.
+
+    A recorded fixed version bounds the range ("< fixed"); otherwise
+    the tested version is the honest upper bound ("<= tested, no fixed
+    version recorded"). Never invents a fixed version.
+    """
+    finding = finding or {}
+    meta = meta or {}
+    version = meta.get("version") or finding.get("version")
+    fixed = str(finding.get("fixed_version") or "").strip()
+    if fixed:
+        if version:
+            return "< %s (fixed in %s; tested version %s)" % (
+                fixed, fixed, version)
+        return "< %s (fixed in %s)" % (fixed, fixed)
+    if version:
+        return ("<= %s (tested version; no fixed version recorded)"
+                % version)
+    return None
+
+
+def _render_information_block(finding, meta):
+    """Standard Information header block for poc.md, documentation.md
+    and technique.md (and, in both languages, manual-test.md).
+
+    Returns a list of markdown lines: "## Information" + a Field/Value
+    table. Every row is filled from the finding/meta objects; a row
+    whose source does not exist anywhere in the pipeline carries an
+    explicit "[FILL IN — ...]" placeholder.
+    """
+    meta = meta or {}
+    finding = finding or {}
+    name = meta.get("name") or meta.get("slug") or "Plugin"
+    slug = meta.get("slug") or finding.get("slug") or "?"
+    version = meta.get("version") or finding.get("version")
+    bug_type = _bug_type(finding)
+    severity = _severity_label(finding)
+    cvss_text = _cvss_text(finding)
+    role = finding.get("role")
+    vdp, mvdp = _vdp_status(finding, meta)
+    if vdp is None and mvdp is None:
+        vdp_text = _FILL_IN % "VDP/mVDP status"
+    else:
+        vdp_text = "VDP: %s; mVDP: %s" % (
+            vdp if vdp is not None else "not recorded",
+            mvdp if mvdp is not None else "not recorded")
+    affected = _affected_range(finding, meta)
+    rows = [
+        ["Plugin", "%s (slug: `%s`)" % (name, slug)],
+        ["Version tested", str(version) if version else
+         _FILL_IN % "tested version"],
+        ["Bug type", bug_type if bug_type else
+         _FILL_IN % "vulnerability class"],
+        ["Severity", severity if severity else
+         _FILL_IN % "severity (CVSS not assessed yet)"],
+        ["CVSS", cvss_text if cvss_text else
+         _FILL_IN % "CVSS not assessed yet"],
+        ["Attacker role", str(role) if role else
+         _FILL_IN % "attacker role"],
+        ["VDP / mVDP", vdp_text],
+        ["Affected versions", affected if affected else
+         _FILL_IN % "affected version range"],
+    ]
+    return ["## Information", "",
+            _table(rows, ["Field", "Value"]), ""]
+
+
+def _render_information_block_id(finding, meta):
+    """Indonesian-labelled Standard Information block for the
+    manual-test.md id variant (same values as the English block)."""
+    meta = meta or {}
+    finding = finding or {}
+    name = meta.get("name") or meta.get("slug") or "Plugin"
+    slug = meta.get("slug") or finding.get("slug") or "?"
+    version = meta.get("version") or finding.get("version")
+    bug_type = _bug_type(finding)
+    severity = _severity_label(finding)
+    cvss_text = _cvss_text(finding)
+    role = finding.get("role")
+    vdp, mvdp = _vdp_status(finding, meta)
+    if vdp is None and mvdp is None:
+        vdp_text = "[ISI — status VDP/mVDP]"
+    else:
+        vdp_text = "VDP: %s; mVDP: %s" % (
+            vdp if vdp is not None else "tidak tercatat",
+            mvdp if mvdp is not None else "tidak tercatat")
+    affected = _affected_range(finding, meta)
+    rows = [
+        ["Plugin", "%s (slug: `%s`)" % (name, slug)],
+        ["Versi yang diuji", str(version) if version else
+         "[ISI — versi yang diuji]"],
+        ["Jenis bug", bug_type if bug_type else
+         "[ISI — kelas kerentanan]"],
+        ["Tingkat keparahan", severity if severity else
+         "[ISI — tingkat keparahan (CVSS belum dinilai)]"],
+        ["CVSS", cvss_text if cvss_text else
+         "[ISI — CVSS belum dinilai]"],
+        ["Role penyerang", str(role) if role else
+         "[ISI — role penyerang]"],
+        ["VDP / mVDP", vdp_text],
+        ["Versi terdampak", affected if affected else
+         "[ISI — rentang versi terdampak]"],
+    ]
+    return ["## Informasi", "",
+            _table(rows, ["Field", "Value"]), ""]
+
+
+def _parse_curl_step(step):
+    """(method, target-path) parsed from one curl command string.
+
+    Method: the -X/--request value, else POST when a --data/-d flag is
+    present, else GET. Target: the path+query of the first http(s) URL
+    (lab host stripped), else the first quoted path-like token, else
+    None. Returns (None, None) for a step that is not a curl command.
+    """
+    text = str(step or "")
+    if "curl" not in text:
+        return None, None
+    method_match = re.search(r"(?:-X|--request)[\s=]+([A-Za-z]+)", text)
+    if method_match:
+        method = method_match.group(1).upper()
+    elif re.search(r"(?:--data(?:-binary|-urlencode)?|--data-ascii|-d)"
+                   r"(?:\s|=)", text):
+        method = "POST"
+    else:
+        method = "GET"
+    url_match = re.search(r"https?://[^\s'\"`]+", text)
+    if url_match:
+        url = url_match.group(0).rstrip("'`\"")
+        target = re.sub(r"^https?://[^/]+", "", url) or "/"
+        return method, target
+    path_match = re.search(r"['\"](/?[\w\-./?=&%]+)['\"]", text)
+    if path_match:
+        return method, path_match.group(1)
+    return method, None
+
+
+def _step_explanation(step, index, total, finding):
+    """One "what this does / what to observe" line for a PoC step.
+
+    Derived only from the step's own text (method + target parsed out
+    of the curl command), the finding's attacker role, and its recorded
+    expected result — no intent is invented. A step that carries no
+    usable metadata gets the plain factual fallback line.
+    """
+    finding = finding or {}
+    role = finding.get("role") or "?"
+    method, target = _parse_curl_step(step)
+    is_last = (index + 1 >= total)
+    expected = (finding.get("expected_result") or "").strip()
+    if method is None:
+        return ("Carry out this step as %s; observe the response "
+                "before continuing." % role)
+    uses_cookie = ("-b " in str(step) or "--cookie" in str(step)
+                   or "-c " in str(step))
+    cookie_note = (" using the %s session cookie" % role
+                   if uses_cookie else "")
+    what = "Sends %s %s as %s%s" % (
+        method, target if target else "a request", role, cookie_note)
+    if is_last and expected:
+        return "%s; observe: %s" % (what, expected)
+    if is_last:
+        return ("%s; observe the response for the impact marker "
+                "before concluding." % what)
+    return "%s; observe the response before continuing." % what
+
+
+def _render_reproduce(finding, meta):
+    """"How to reproduce" — a narrative end-to-end reproduction for
+    documentation.md, distinct from the curl steps in poc.md.
+
+    Written from the finding's own steps/evidence: log in as the
+    attacker role, send each request in order, observe the impact.
+    Steps that the finding does not record (e.g. how the attacker
+    session/nonce is obtained when no step shows a login) are marked
+    "[FILL IN — ...]", never invented.
+    """
+    finding = finding or {}
+    meta = meta or {}
+    role = finding.get("role") or "?"
+    name = meta.get("name") or meta.get("slug") or "Plugin"
+    version = meta.get("version") or finding.get("version") or "?"
+    lab_url = finding.get("lab_url") or meta.get("lab_url") or ""
+    steps = _finding_steps(finding)
+    expected = (finding.get("expected_result") or "").strip()
+    lines = ["## How to reproduce", "",
+             "In the lab, act as %s against %s %s%s."
+             % (role, name, version,
+                " (%s)" % lab_url if lab_url else ""),
+             ""]
+    if not steps:
+        lines.append(_FILL_IN % "end-to-end reproduction steps from "
+                     "the lab PoC: log in as %s, send the request that "
+                     "triggers the impact, and observe the result"
+                     % role)
+        if expected:
+            lines.append("")
+            lines.append("Expected result: %s" % expected)
+        lines.append("")
+        return lines
+    has_login = any("wp-login" in s for s in steps)
+    has_session = any("cookie" in s.lower() or "-b " in s
+                      or "nonce" in s.lower() for s in steps)
+    if role not in ("unauthenticated", "anonymous") and not has_login \
+            and not has_session:
+        lines.append(_FILL_IN % "how the %s session (login command / "
+                     "cookie file) and nonce for the requests below are "
+                     "obtained in the lab" % role)
+        lines.append("")
+    for n, step in enumerate(steps, 1):
+        method, target = _parse_curl_step(step)
+        if method is None:
+            lines.append("%d. %s" % (n, str(step).strip()))
+            continue
+        if "wp-login" in str(step):
+            lines.append("%d. Log in as %s by sending %s %s (a 302 "
+                         "redirect from wp-login.php means the login "
+                         "succeeded)." % (n, role, method, target or ""))
+            continue
+        lines.append("%d. Send %s %s as %s."
+                     % (n, method, target or "a request", role))
+    lines.append("")
+    if expected:
+        lines.append("Observe: %s" % expected)
+    else:
+        lines.append(_FILL_IN % "what to observe that proves the "
+                     "impact (response / marker / changed state)")
+    lines.append("")
+    return lines
+
+
+def _duplicate_matches(finding, meta):
+    """Matched known entries for the References section.
+
+    Sources, in order: the same-day duplicate check recorded on the
+    finding (finding["duplicate_check"], or the verdict dict's
+    "duplicate_check" — evaluate() stores the full duplicate_check()
+    result there), then Patchstack entries recorded in meta. Each
+    match is (label, url, source); a match without a URL still counts
+    (label only). Deduplicated by URL, then by label.
+    """
+    finding = finding or {}
+    meta = meta or {}
+    dup = finding.get("duplicate_check")
+    if not isinstance(dup, dict):
+        verdict = finding.get("verdict")
+        if isinstance(verdict, dict):
+            dup = verdict.get("duplicate_check")
+    if not isinstance(dup, dict):
+        dup = meta.get("duplicate_check")
+    refs = []
+    seen = set()
+
+    def _add(label, url, source):
+        label = (label or "").strip()
+        url = (url or "").strip()
+        key = url or label
+        if not key or key in seen:
+            return
+        seen.add(key)
+        refs.append((label, url, source or ""))
+
+    if isinstance(dup, dict):
+        for match in dup.get("matches") or []:
+            if isinstance(match, dict):
+                _add(match.get("cve_id") or match.get("title")
+                     or match.get("entry") or "matched entry",
+                     match.get("url"), match.get("source"))
+                for record in match.get("corpus") or []:
+                    if isinstance(record, dict):
+                        _add(record.get("cve_id") or record.get("id")
+                             or record.get("title") or "corpus entry",
+                             record.get("url"), "cve-corpus")
+    ps = meta.get("patchstack") if isinstance(meta.get("patchstack"),
+                                              dict) else {}
+    for entry in ps.get("entries") or []:
+        if isinstance(entry, dict) and entry.get("url"):
+            _add(entry.get("title") or entry.get("class")
+                 or "Patchstack entry", entry.get("url"), "patchstack")
+    return refs
+
+
+def _related_findings(finding):
+    """IDs of findings related to this one (dedup/merged refs).
+
+    From the finding's merged/related ids when the model carries them;
+    [] when it carries none.
+    """
+    finding = finding or {}
+    related = []
+    for key in ("related_findings", "related", "merged_from"):
+        value = finding.get(key)
+        if isinstance(value, str):
+            related.append(value)
+        elif isinstance(value, (list, tuple)):
+            related.extend(str(v) for v in value if v)
+    vectors = finding.get("vectors")
+    if isinstance(vectors, (list, tuple)):
+        related.extend(str(v) for v in vectors if v)
+    deduped = []
+    for item in related:
+        if item not in deduped:
+            deduped.append(item)
+    return deduped
+
+
+def _lab_environment(finding, meta):
+    """Lab environment values as recorded in finding/meta, else None.
+
+    The CLI threads the sources into the render meta: the compat
+    pre-check records the lab's WP/PHP versions (compat.json "lab")
+    and Stage 1 records the applied profiles (static.json
+    "lab_profiles"). When a caller renders without that meta, the
+    values read as None and the renderer shows an explicit
+    "[FILL IN — ...]" placeholder instead of inventing a version.
+    """
+    finding = finding or {}
+    meta = meta or {}
+    lab = meta.get("lab") if isinstance(meta.get("lab"), dict) else {}
+    profile = (finding.get("lab_profile") or meta.get("lab_profile")
+               or lab.get("profile"))
+    profiles = meta.get("lab_profiles") or lab.get("profiles")
+    if isinstance(profiles, dict):
+        confirmed = profiles.get("confirmed")
+        if isinstance(confirmed, (list, tuple)) and confirmed:
+            profile = ", ".join(str(p) for p in confirmed)
+        elif isinstance(confirmed, str) and confirmed:
+            profile = confirmed
+    elif isinstance(profiles, (list, tuple)) and profiles:
+        profile = ", ".join(str(p) for p in profiles)
+    return {
+        "wordpress_version": (finding.get("wordpress_version")
+                              or meta.get("wordpress_version")
+                              or finding.get("wp_version")
+                              or meta.get("wp_version")
+                              or lab.get("wordpress_version")
+                              or lab.get("wp_version")),
+        "php_version": (finding.get("php_version")
+                        or meta.get("php_version")
+                        or lab.get("php_version")),
+        "lab_profile": profile,
+        "lab_url": finding.get("lab_url") or meta.get("lab_url"),
+    }
+
+
+def _render_additional_info(finding, meta):
+    """Additional information for documentation.md: lab environment,
+    references, and related findings in the same audit.
+
+    References come from the duplicate check / Patchstack entries
+    (see _duplicate_matches); when the finding matches no known
+    entry the section says the literal line "none". Related findings
+    likewise read "none" when the model carries no merged/related ids.
+    """
+    finding = finding or {}
+    env = _lab_environment(finding, meta)
+    lines = ["## Additional information", "",
+             "### Lab environment", ""]
+    lines.append("- WordPress version: %s"
+                 % (env["wordpress_version"] or
+                    _FILL_IN % "WordPress version in the lab"))
+    lines.append("- PHP version: %s"
+                 % (env["php_version"] or
+                    _FILL_IN % "PHP version in the lab"))
+    lines.append("- Lab profile: %s"
+                 % (env["lab_profile"] or
+                    _FILL_IN % "lab profile used (if any)"))
+    lines.append("- Lab URL: %s"
+                 % (env["lab_url"] or "not recorded"))
+    lines.append("")
+    lines.append("### References")
+    lines.append("")
+    refs = _duplicate_matches(finding, meta)
+    if not refs:
+        lines.append("none")
+    else:
+        for label, url, source in refs:
+            if url:
+                lines.append("- %s (%s): %s" % (label, source, url)
+                             if source else "- %s: %s" % (label, url))
+            else:
+                lines.append("- %s" % label)
+    lines.append("")
+    lines.append("### Related findings in this audit")
+    lines.append("")
+    related = _related_findings(finding)
+    if not related:
+        lines.append("none")
+    else:
+        for item in related:
+            lines.append("- %s" % item)
+    lines.append("")
+    return lines
+
+
 def _render_poc_md(finding, meta):
     """poc.md — executable PoC, single-curl steps one at a time."""
     name = meta.get("name") or meta.get("slug") or "Plugin"
@@ -614,6 +1119,9 @@ def _render_poc_md(finding, meta):
         "- Lab: %s (lab-only — NEVER run against a live site)"
         % (finding.get("lab_url") or "http://127.0.0.1:8080"),
         "",
+    ]
+    lines.extend(_render_information_block(finding, meta))
+    lines.extend([
         "## Prerequisites",
         "",
         "- Lab WordPress running (`wp-audit lab up`).",
@@ -623,10 +1131,13 @@ def _render_poc_md(finding, meta):
         "",
         "## Steps (one curl per command, one at a time)",
         "",
-    ]
+    ])
     if steps:
         for n, step in enumerate(steps, 1):
             lines.append("%d. `%s`" % (n, step))
+            lines.append("   %s"
+                         % _step_explanation(step, n - 1, len(steps),
+                                             finding))
     else:
         lines.append("1. [FILL IN STEP 1 FROM THE LAB POC — one curl "
                      "command, with the cookie/nonce used]")
@@ -661,6 +1172,9 @@ def _render_documentation_md(finding, meta):
     lines = [
         "# Documentation — %s" % (finding.get("title") or "Finding"),
         "",
+    ]
+    lines.extend(_render_information_block(finding, meta))
+    lines.extend([
         "## Description",
         "",
         finding.get("description") or finding.get("impact") or "",
@@ -676,7 +1190,7 @@ def _render_documentation_md(finding, meta):
         "",
         "- File: `%s:%s`" % (finding.get("file") or "?",
                              finding.get("line") or "?"),
-    ]
+    ])
     snippet = finding.get("snippet")
     if snippet:
         lines.append("")
@@ -688,6 +1202,7 @@ def _render_documentation_md(finding, meta):
     lines.append("")
     lines.append(finding.get("impact") or "-")
     lines.append("")
+    lines.extend(_render_reproduce(finding, meta))
     # Attack narrative (spec #10): the chain as a story — tactic ->
     # probe -> exploit -> impact — built by wpaudit/narrative.py from
     # the finding's provenance (only when present).
@@ -721,6 +1236,7 @@ def _render_documentation_md(finding, meta):
                     "check to the affected handler, and escape output "
                     "when rendering.")
     lines.append("")
+    lines.extend(_render_additional_info(finding, meta))
     # Verbose log excerpt (spec update #3): contextual evidence so
     # this level folder is self-contained — log quotes relevant to
     # this finding, filled in by the coordinator from progress.log at render.
@@ -755,6 +1271,9 @@ def _render_manual_test_md(finding, meta, lang="en"):
         "Run this yourself in the local lab when the automated PoC was "
         "blocked or has not run yet.",
         "",
+    ]
+    lines.extend(_render_information_block(finding, meta))
+    lines.extend([
         "## Preparation",
         "",
         "- Lab running: `wp-audit lab up` (check `wp-audit lab status`).",
@@ -765,7 +1284,7 @@ def _render_manual_test_md(finding, meta, lang="en"):
         "",
         "## Steps",
         "",
-    ]
+    ])
     if steps:
         for n, step in enumerate(steps, 1):
             lines.append("%d. Run this one command in your terminal, wait for "
@@ -819,6 +1338,9 @@ def _render_manual_test_md_id(finding, meta, name, version, steps):
         "Panduan ini untuk Anda: jalankan sendiri di lab lokal "
         "bila PoC otomatis terblokir atau belum sempat dijalankan.",
         "",
+    ]
+    lines.extend(_render_information_block_id(finding, meta))
+    lines.extend([
         "## Persiapan",
         "",
         "- Lab jalan: `wp-audit lab up` (cek `wp-audit lab status`).",
@@ -829,7 +1351,7 @@ def _render_manual_test_md_id(finding, meta, name, version, steps):
         "",
         "## Langkah",
         "",
-    ]
+    ])
     if steps:
         for n, step in enumerate(steps, 1):
             lines.append("%d. Jalankan satu perintah ini di terminal, "
@@ -881,6 +1403,9 @@ def _render_technique_md(finding, meta):
         "Provenance notes so this technique is reusable in the next "
         "audit — not just one-off evidence.",
         "",
+    ]
+    lines.extend(_render_information_block(finding, meta))
+    lines.extend([
         "## How this finding was found",
         "",
         "- Attack-vector id: `%s`"
@@ -892,6 +1417,8 @@ def _render_technique_md(finding, meta):
         % (finding.get("tools") or "wp-audit (fetch + static + probes), "
                                   "curl (single-curl, lab-only)"),
         "",
+    ])
+    lines.extend([
         "## Attack pattern",
         "",
         "- Hypothesis: %s" % (finding.get("hypothesis") or "-"),
@@ -910,7 +1437,7 @@ def _render_technique_md(finding, meta):
         "- Guard database: record this guard so variants still blocked "
         "by the same guard are not re-tested blindly.",
         "",
-    ]
+    ])
     # Dedup info (spec update #3): when this finding is the merge of
     # several similar vectors/findings, record them all here.
     vectors = finding.get("vectors")
@@ -949,6 +1476,17 @@ def render_finding_folders(audit_dir, findings, meta=None, lang="en"):
     ``poc.md``, ``documentation.md``, ``manual-test.md``,
     ``technique.md``, and ``patchstack-draft.md`` (draft ONLY — the tool
     never submits).
+
+    Every file is a complete report, not a stub: poc.md, documentation.md
+    and technique.md open with a Standard Information block (plugin,
+    version tested, bug type, severity, CVSS, attacker role, VDP/mVDP,
+    affected versions); poc.md explains each curl step; documentation.md
+    adds a "How to reproduce" narrative and an "Additional information"
+    section (lab environment, references, related findings);
+    manual-test.md carries the same Information block in English and
+    Indonesian. Values come from the finding/meta objects; anything the
+    pipeline genuinely does not record is an explicit "[FILL IN — ...]"
+    placeholder, never invented evidence.
 
     Severity comes from the CVSS score (``cvss.severity``); zero-day = flag
     ``zero_day=True`` (not from the score). The slug is taken from ``meta``,

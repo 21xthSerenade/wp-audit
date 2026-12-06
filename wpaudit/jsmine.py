@@ -80,6 +80,15 @@ import json
 import os
 import re
 
+try:
+    # Explicit vulnerability class for each finding kind (workstream F).
+    from .verdict import bug_type_for as _bug_type_for
+except Exception:  # pragma: no cover - verdict may not exist yet
+    try:
+        from verdict import bug_type_for as _bug_type_for
+    except Exception:
+        _bug_type_for = None
+
 # Directories treated as vendored (third-party code, not first-party).
 # Still mined, but flagged so reports can tell the plugin's own code
 # apart from bundled libraries.
@@ -1397,9 +1406,16 @@ def js_findings(js_result):
 
     def _new(kind, title, item, hypothesis, missing, role="unauthenticated",
              js_category="", js_confidence="high"):
+        bug_type = None
+        if _bug_type_for is not None:
+            try:
+                bug_type = _bug_type_for(kind, title)
+            except Exception:
+                bug_type = None
         return {
             "id": "",  # filled in by static.py after dedup
             "kind": kind,
+            "bug_type": bug_type,
             "title": title,
             "file": item.get("file", ""),
             "line": item.get("line", 1),

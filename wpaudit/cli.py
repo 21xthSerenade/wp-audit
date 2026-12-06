@@ -2400,8 +2400,30 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         # (one per finding, order same with folder_findings) and already
         # write patchstack-draft.md in each folder — the CLI only needs
         # its folder for notification.
+        # Lab environment for the finding docs: the compat pre-check
+        # already recorded the lab's WP/PHP versions (compat.json "lab")
+        # and Stage 1 recorded the applied profiles (static.json
+        # "lab_profiles"). Thread them into a render-only copy of meta
+        # so documentation.md shows real values instead of placeholders;
+        # values that are still unknown stay absent (the renderer shows
+        # an explicit [FILL IN — ...] rather than inventing a version).
+        render_meta = dict(meta)
+        _lab_info = {}
+        _compat_lab = (compat_data or {}).get("lab") or {}
+        if isinstance(_compat_lab, dict):
+            if _compat_lab.get("wp_version"):
+                _lab_info["wp_version"] = _compat_lab["wp_version"]
+            if _compat_lab.get("php_version"):
+                _lab_info["php_version"] = _compat_lab["php_version"]
+        if isinstance(meta.get("lab"), dict):
+            _lab_info = {**meta["lab"], **_lab_info}
+        if _lab_info:
+            render_meta["lab"] = _lab_info
+        _lab_profiles = (static_data or {}).get("lab_profiles")
+        if _lab_profiles:
+            render_meta["lab_profiles"] = _lab_profiles
         created_folders = report_mod.render_finding_folders(
-            out_dir, folder_findings, meta, lang=lang)
+            out_dir, folder_findings, render_meta, lang=lang)
         results_dir = os.path.join(
             os.path.dirname(os.path.abspath(out_dir)), "results-" + slug)
         for finding, folder in zip(folder_findings, created_folders):
