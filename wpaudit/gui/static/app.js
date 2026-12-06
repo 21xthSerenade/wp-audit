@@ -162,6 +162,12 @@
   var lastDashboard = null;
   var lastCorpus = null;
   var lastUpdateDb = null;
+  var shortlistPollTimer = null;
+  var queuePollTimer = null;
+  var queueLiveJobId = null;
+  var queueLiveTimer = null;
+  var queueLivePaused = false;
+  var settingsPopupTimer = null;
   var auditsExpanded = false;
   var terminalExpanded = false;
 
@@ -192,6 +198,25 @@
     clearTimeout(window._toastTimer);
     window._toastTimer = setTimeout(function () { box.classList.remove("show"); }, 2000);
   }
+  function showSettingsPopup(ok, message) {
+    var modal = $("settingsModal");
+    $("settingsModalIcon").innerHTML = ok ? "&#10003;" : "&#10007;";
+    $("settingsModalIcon").style.color = ok ? "#4ade80" : "var(--red)";
+    $("settingsModalTitle").textContent = ok ? "Settings saved" : "Could not save settings";
+    $("settingsModalMsg").textContent = message || "";
+    modal.classList.add("open");
+    if (settingsPopupTimer) clearTimeout(settingsPopupTimer);
+    settingsPopupTimer = setTimeout(function () {
+      modal.classList.remove("open");
+    }, 2000);
+  }
+  $("settingsModalOk").addEventListener("click", function () {
+    if (settingsPopupTimer) clearTimeout(settingsPopupTimer);
+    $("settingsModal").classList.remove("open");
+  });
+  $("settingsModal").addEventListener("click", function (e) {
+    if (e.target === $("settingsModal")) $("settingsModal").classList.remove("open");
+  });
   function copyTextById(id) {
     var el = $(id);
     if (!el) return;
@@ -226,7 +251,7 @@
       mBtn.className = "nav-btn" + active;
       mBtn.type = "button";
       mBtn.setAttribute("data-nav", s[0]);
-      mBtn.innerHTML = '<svg viewBox="0 0 24 24">' + s[4] + '</svg><span class="nav-text">' + esc(s[2]) + "</span>";
+      mBtn.innerHTML = '<svg viewBox="0 0 24 24">' + s[4] + '</svg><span class="nav-text">' + esc(label) + "</span>";
       mBtn.addEventListener("click", function () { showView(s[0]); });
       mob.appendChild(mBtn);
     });
@@ -251,6 +276,7 @@
     });
     resetScrollToTop();
     if (name === "dashboard") loadDashboard();
+    if (name === "audit") checkQueueLive();
     if (name === "results") loadResults();
     if (name === "ledger") loadLedger();
     if (name === "hunt") { loadHuntCategories(); loadQueue(); }
@@ -567,6 +593,85 @@
     }).catch(function (e) { $("jobStatus").textContent = "poll error: " + e.message; });
   }
 
+  /* -- queue live execution in the Audit view (B7) ------------------- */
+  function setQueuePauseBtn(paused) {
+    var btn = $("queuePauseBtn");
+    queueLivePaused = paused;
+    if (paused) {
+      btn.textContent = "Start";
+      btn.className = "btn btn-sm btn-ok";
+    } else {
+      btn.textContent = "Pause";
+      btn.className = "btn btn-sm btn-warn";
+    }
+  }
+  function enterQueueLiveMode(jobId, paused) {
+    if (queueLiveJobId === jobId && queueLiveTimer) { setQueuePauseBtn(!!paused); return; }
+    queueLiveJobId = jobId;
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    currentJobId = null;
+    $("queueLiveControls").style.display = "flex";
+    $("startAuditBtn").disabled = true;
+    setQueuePauseBtn(!!paused);
+    if (queueLiveTimer) clearInterval(queueLiveTimer);
+    queueLiveTimer = setInterval(pollQueueJob, 1000);
+    pollQueueJob();
+  }
+  function exitQueueLiveMode() {
+    if (queueLiveTimer) { clearInterval(queueLiveTimer); queueLiveTimer = null; }
+    queueLiveJobId = null;
+    $("queueLiveControls").style.display = "none";
+    $("startAuditBtn").disabled = false;
+    $("jobStatus").textContent = "idle";
+  }
+  function pollQueueJob() {
+    if (!queueLiveJobId) return;
+    api("/api/jobs/" + queueLiveJobId + "?tail=200").then(function (job) {
+      setQueuePauseBtn(job.status === "paused");
+      $("queueLiveMeta").textContent = "Queue run \u00b7 " + (job.current_slug ? "auditing " + job.current_slug : job.status) + " \u00b7 " + job.status;
+      $("jobStatus").textContent = job.status;
+      $("probeCounterText").textContent = "Probes: " + (job.probes_run == null ? "\u2014" : job.probes_run + " / " + (job.probes_planned == null ? "?" : job.probes_planned));
+      var stage = job.stage || 0;
+      for (var i = 1; i <= 4; i++) {
+        var el = $("stg-" + i);
+        el.className = "stage-box" + (i < stage || (stage === 4 && job.status === "done") ? " done" : (i === stage ? " active" : ""));
+      }
+      $("auditTerminal").textContent = (job.log || []).join("\n");
+      $("auditTerminal").scrollTop = $("auditTerminal").scrollHeight;
+      if (job.status === "done" || job.status === "failed" || job.status === "stopped" || job.status === "cancelled") {
+        exitQueueLiveMode();
+        $("jobStatus").textContent = job.status;
+      }
+    }).catch(function (e) { $("jobStatus").textContent = "poll error: " + e.message; });
+  }
+  function checkQueueLive() {
+    if (currentView !== "audit") return;
+    api("/api/queue").then(function (q) {
+      var run = q.run || null;
+      if (run && (run.status === "running" || run.status === "paused")) {
+        enterQueueLiveMode(run.job_id, run.status === "paused");
+      } else if (queueLiveJobId) {
+        pollQueueJob();
+      }
+    }).catch(function () { /* keep the normal form */ });
+  }
+  $("queuePauseBtn").addEventListener("click", function () {
+    if (!queueLiveJobId) return;
+    var action = queueLivePaused ? "resume" : "pause";
+    post("/api/queue/run/" + action, { job_id: queueLiveJobId }).then(function (job) {
+      setQueuePauseBtn(job.status === "paused");
+    }).catch(function (e) { alert(e.message); });
+  });
+  $("queueStopBtn").addEventListener("click", function () {
+    if (!queueLiveJobId) return;
+    post("/api/queue/run/stop", { job_id: queueLiveJobId }).then(function () {
+      exitQueueLiveMode();
+    }).catch(function (e) { alert(e.message); });
+  });
+  setInterval(function () {
+    if (currentView === "audit" && !queueLiveJobId) checkQueueLive();
+  }, 2000);
+
   /* -- results ---------------------------------------------------------- */
   function applyResultsFilter(value) {
     resultsFilterQuery = (value || "").trim().toLowerCase();
@@ -752,33 +857,64 @@
           document.querySelectorAll(".cat-btn").forEach(function (x) { x.classList.toggle("active", x === b); });
         });
       });
-      $("focusRow").innerHTML = SEV_TOGGLE_META.map(function (m) {
-        return '<div class="toggle-row"><div><div class="slug-mono">' + m[1] + '</div><div class="meta-sub">' + m[2] + '</div></div>' +
-          '<label class="switch"><input type="checkbox" class="focus-chk" data-sev="' + m[0] + '" checked /><span class="slider"></span></label></div>';
-      }).join("");
+      /* No severity toggles here on purpose: the Hunt shortlist
+         uses the severity focus from Settings (the server defaults
+         focus from settings when the request omits it). */
     }).catch(function (e) { $("shortlistError").textContent = e.message; });
+  }
+  function renderShortlistTable(r) {
+    shortlistPicks = r.picks || [];
+    $("shortlistMeta").textContent = "File: " + (r.file || "") + " \u00b7 evaluated: " + (r.evaluated || 0) + " \u00b7 pages: " + (r.pages_scanned || 0) + " \u00b7 skipped by dedupe: " + ((r.flags || {}).dedupe_skipped || 0);
+    $("shortlistTable").innerHTML = shortlistPicks.length ? '<table><thead><tr><th></th><th>Slug</th><th>Installs</th><th>Type</th><th>Severity</th><th>Profile</th><th>Updated</th><th>Patched</th></tr></thead><tbody>' +
+      shortlistPicks.map(function (p, i) {
+        return '<tr><td><input type="checkbox" class="pick-chk" data-i="' + i + '" checked /></td><td class="slug-mono">' + esc(p.slug) + '</td><td class="mono">' + esc(p.installs) + '</td><td>' + esc(p.type || "") + '</td><td class="mono">' + esc(p.max_cve_cvss == null ? "\u2014" : p.max_cve_cvss) + '</td><td>' +
+          (p.profiles || []).map(function (pr) { return '<span class="chip chip-neutral">' + esc(pr) + "</span>"; }).join("") + '</td><td class="mono">' + esc(p.last_updated || "") + '</td><td class="mono">' + esc(p.patched == null ? "\u2014" : p.patched) + "</td></tr>";
+      }).join("") + "</tbody></table>" : '<p class="muted">No picks \u2014 the pool is exhausted or every candidate was skipped by dedupe.</p>';
+    $("addToQueueBtn").disabled = !shortlistPicks.length;
+  }
+  function pollShortlistJob(jobId) {
+    api("/api/jobs/" + jobId + "?tail=200").then(function (job) {
+      $("shortlistTerm").textContent = (job.log || []).join("\n") || "[shortlist] running\u2026";
+      $("shortlistTerm").scrollTop = $("shortlistTerm").scrollHeight;
+      if (job.status === "done") {
+        if (shortlistPollTimer) { clearInterval(shortlistPollTimer); shortlistPollTimer = null; }
+        $("buildShortlistBtn").disabled = false;
+        renderShortlistTable(job.result || {});
+      } else if (job.status === "failed" || job.status === "cancelled") {
+        if (shortlistPollTimer) { clearInterval(shortlistPollTimer); shortlistPollTimer = null; }
+        $("buildShortlistBtn").disabled = false;
+        $("shortlistError").textContent = job.error || ("Shortlist job " + job.status);
+      }
+    }).catch(function (e) {
+      if (shortlistPollTimer) { clearInterval(shortlistPollTimer); shortlistPollTimer = null; }
+      $("buildShortlistBtn").disabled = false;
+      $("shortlistError").textContent = e.message;
+    });
   }
   $("buildShortlistBtn").addEventListener("click", function () {
     $("shortlistError").textContent = "";
     $("shortlistTable").innerHTML = "<p class='muted'>Generating shortlist \u2014 this runs the real hunt engine (wordpress.org lookups)\u2026</p>";
-    var focus = {};
-    document.querySelectorAll(".focus-chk").forEach(function (c) { focus[c.getAttribute("data-sev")] = c.checked; });
+    $("shortlistTerm").textContent = "[shortlist] starting\u2026";
+    $("buildShortlistBtn").disabled = true;
+    /* No focus field: the server defaults the severity focus from
+       Settings when the request omits it. */
     post("/api/hunt/shortlist", {
       category: selectedCategory,
       count: parseInt($("shortlistCount").value, 10),
       kind: $("shortlistKind").value,
-      cold_only: $("coldOnlyChk").checked,
-      focus: focus
-    }).then(function (r) {
-      shortlistPicks = r.picks || [];
-      $("shortlistMeta").textContent = "File: " + (r.file || "") + " \u00b7 evaluated: " + (r.evaluated || 0) + " \u00b7 pages: " + (r.pages_scanned || 0) + " \u00b7 skipped by dedupe: " + ((r.flags || {}).dedupe_skipped || 0);
-      $("shortlistTable").innerHTML = shortlistPicks.length ? '<table><thead><tr><th></th><th>Slug</th><th>Installs</th><th>Type</th><th>Severity</th><th>Profile</th><th>Updated</th><th>Patched</th></tr></thead><tbody>' +
-        shortlistPicks.map(function (p, i) {
-          return '<tr><td><input type="checkbox" class="pick-chk" data-i="' + i + '" checked /></td><td class="slug-mono">' + esc(p.slug) + '</td><td class="mono">' + esc(p.installs) + '</td><td>' + esc(p.type || "") + '</td><td class="mono">' + esc(p.max_cve_cvss == null ? "\u2014" : p.max_cve_cvss) + '</td><td>' +
-            (p.profiles || []).map(function (pr) { return '<span class="chip chip-neutral">' + esc(pr) + "</span>"; }).join("") + '</td><td class="mono">' + esc(p.last_updated || "") + '</td><td class="mono">' + esc(p.patched == null ? "\u2014" : p.patched) + "</td></tr>";
-        }).join("") + "</tbody></table>" : '<p class="muted">No picks \u2014 the pool is exhausted or every candidate was skipped by dedupe.</p>';
-      $("addToQueueBtn").disabled = !shortlistPicks.length;
-    }).catch(function (e) { $("shortlistError").textContent = e.message; $("shortlistTable").innerHTML = ""; });
+      cold_only: $("coldOnlyChk").checked
+    }).then(function (job) {
+      if (shortlistPollTimer) clearInterval(shortlistPollTimer);
+      shortlistPollTimer = setInterval(function () { pollShortlistJob(job.id); }, 1000);
+      pollShortlistJob(job.id);
+    }).catch(function (e) {
+      $("buildShortlistBtn").disabled = false;
+      $("shortlistError").textContent = e.message;
+      $("shortlistTable").innerHTML = "";
+    });
+  });
+  $("clearShortlistTermBtn").addEventListener("click", function () {
+    $("shortlistTerm").textContent = "[idle] Log cleared.";
   });
   $("addToQueueBtn").addEventListener("click", function () {
     var slugs = [];
@@ -788,13 +924,35 @@
     });
     post("/api/hunt/shortlist/add-to-queue", { slugs: slugs }).then(function (r) {
       $("shortlistMeta").textContent = "Added to queue, grouped by profile: " + Object.keys(r.groups || {}).map(function (g) { return g + " (" + r.groups[g].length + ")"; }).join(", ");
+      /* Clear the shortlist table once the picks are queued, so the
+         same picks cannot be added twice by accident. */
+      $("shortlistTable").innerHTML = '<p class="muted">Added to queue.</p>';
+      shortlistPicks = [];
+      $("addToQueueBtn").disabled = true;
       loadQueue();
     }).catch(function (e) { $("shortlistError").textContent = e.message; });
   });
   function loadQueue() {
     api("/api/queue").then(function (q) {
       var items = q.items || [];
-      $("queueStatusBanner").textContent = "Queue paused \u00b7 " + items.length + " item" + (items.length === 1 ? "" : "s") + " remaining \u00b7 Dedupe active";
+      var run = q.run || null;
+      var remaining = run ? run.remaining : items.length;
+      var runActive = run && (run.status === "running" || run.status === "paused");
+      /* Live status banner (was hardcoded "Queue paused"): Running /
+         Paused / Stopped + remaining count, from the queue-run job. */
+      if (runActive) {
+        $("queueStatusBanner").textContent = (run.status === "paused" ? "Queue paused" : "Queue running") +
+          (run.current_slug ? " \u00b7 auditing " + run.current_slug : "") + " \u00b7 " + remaining + " remaining \u00b7 Dedupe active";
+      } else if (run && (run.status === "done" || run.status === "failed" || run.status === "stopped" || run.status === "cancelled")) {
+        $("queueStatusBanner").textContent = "Queue " + run.status + " \u00b7 " + remaining + " remaining \u00b7 Dedupe active";
+      } else {
+        $("queueStatusBanner").textContent = "Queue idle \u00b7 " + items.length + " item" + (items.length === 1 ? "" : "s") + " remaining \u00b7 Dedupe active";
+      }
+      $("runQueueBtn").disabled = !!runActive || !items.length;
+      if (queuePollTimer) { clearTimeout(queuePollTimer); queuePollTimer = null; }
+      if (runActive && currentView === "hunt") {
+        queuePollTimer = setTimeout(loadQueue, 2000);
+      }
       $("huntQueueList").innerHTML = items.length ? items.map(function (it, i) {
         var note = esc(it.status || "") + (it.already_audited ? " \u00b7 already audited " + esc(it.audited_version || "") : "") + (it.version && !it.already_audited ? " \u00b7 v" + esc(it.version) : "");
         return '<div class="audit-row" style="cursor:default;"><div style="min-width:0;flex:1;"><div class="slug-mono">#' + it.position + " " + esc(it.slug) + '</div><div class="meta-sub">' + note + '</div><div style="margin-top:4px;">' +
@@ -822,6 +980,17 @@
       });
     }).catch(function (e) { $("huntQueueList").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; });
   }
+  $("runQueueBtn").addEventListener("click", function () {
+    $("runQueueBtn").disabled = true;
+    post("/api/queue/run", {}).then(function (job) {
+      showToast(currentLang === "id" ? "Antrean berjalan" : "Queue running");
+      loadQueue();
+    }).catch(function (e) {
+      $("runQueueBtn").disabled = false;
+      alert(e.message);
+      loadQueue();
+    });
+  });
   $("queueAddBtn").addEventListener("click", function () {
     var slugs = $("newQueueSlug").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
     if (!slugs.length) return;
@@ -842,7 +1011,17 @@
   $("copyRoundReportBtn").addEventListener("click", function () { copyTextById("roundReportContent"); });
 
   /* -- lab --------------------------------------------------------------- */
+  function spinnerHtml(text) {
+    return '<div class="spinner-wrap"><span class="spinner"></span><span>' + esc(text || "Loading\u2026") + "</span></div>";
+  }
   function loadLab() {
+    /* Show a spinner in every Lab card immediately; the /api/lab
+       call is slow on the phone (wp-cli + HTTP probes). */
+    $("labStatGrid").innerHTML = spinnerHtml("Loading lab status\u2026");
+    $("labStatus").innerHTML = spinnerHtml("Loading lab status\u2026");
+    $("labProfileSeg").innerHTML = spinnerHtml("Loading profiles\u2026");
+    $("labProfiles").innerHTML = spinnerHtml("Loading profiles\u2026");
+    $("labInfo").innerHTML = spinnerHtml("Loading lab info\u2026");
     api("/api/lab").then(function (d) {
       var s = d.status || {};
       var port = "";
@@ -891,6 +1070,7 @@
         lines.push("[doctor] " + (c.name || "?") + " " + new Array(Math.max(1, 40 - String(c.name || "?").length)).join(".") + " " + String(c.status || "?").toUpperCase() + (c.detail ? " (" + c.detail + ")" : ""));
       });
       $("doctorOutputBox").textContent = lines.join("\n");
+      loadLab();
     }).catch(function (e) { $("doctorOutputBox").textContent = "Doctor failed: " + e.message; });
   });
 
@@ -910,6 +1090,15 @@
       statCard("CVE IDs", c.cve_ids || 0, "unique CVE IDs") +
       statCard("Probes", derived["probe_library.json"] || 0, "probe library entries") +
       statCard("Freshness", oldest + "d", stale ? stale + " stale file" + (stale === 1 ? "" : "s") : "fresh");
+    /* Second row: live engine totals (from get_cached_counts). */
+    var eng = d.engine || {};
+    $("corpusEngineGrid").innerHTML =
+      statCard("Total Corpus", eng.total == null ? "\u2014" : eng.total, "probes + exploits + payloads + tactics + vectors") +
+      statCard("Probes", eng.probes == null ? "\u2014" : eng.probes, "probe library") +
+      statCard("Exploits", eng.exploits == null ? "\u2014" : eng.exploits, "template \u00d7 context \u00d7 param") +
+      statCard("Payloads", eng.payloads == null ? "\u2014" : eng.payloads, "distinct payload strings") +
+      statCard("Tactics", eng.tactics == null ? "\u2014" : eng.tactics, "mutation tactics") +
+      statCard("Vectors", eng.vectors == null ? "\u2014" : eng.vectors, "attack matrix vectors");
     var rows = [
       ["CVE records", c.total || 0],
       ["CVE IDs", c.cve_ids || 0],
@@ -928,6 +1117,8 @@
     }).join("");
   }
   function loadCorpus() {
+    $("corpusStatGrid").innerHTML = spinnerHtml("Loading corpus\u2026");
+    $("corpusEngineGrid").innerHTML = spinnerHtml("Loading engine totals\u2026");
     api("/api/corpus").then(renderCorpus).catch(function (e) {
       $("corpusStatGrid").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>";
     });
@@ -989,10 +1180,14 @@
       rate_limit: $("settingsRateLimit").checked,
       allow_multisite_auto: $("settingsMultisiteAuto").checked
     }).then(function (s) {
-      $("settingsError").textContent = "Saved.";
+      $("settingsError").textContent = "";
+      showSettingsPopup(true, "Your settings have been saved.");
       showToast(currentLang === "id" ? "Pengaturan disimpan" : "Settings saved");
       setTheme(s.gui_theme || "dark");
-    }).catch(function (e) { $("settingsError").textContent = e.message; });
+    }).catch(function (e) {
+      $("settingsError").textContent = e.message;
+      showSettingsPopup(false, e.message);
+    });
   });
 
   /* -- keyboard shortcuts (concept: 1-8 switch views, / focuses audit) --- */
@@ -1004,6 +1199,7 @@
     }
     if (e.key === "Escape") {
       $("roundReportModal").classList.remove("open");
+      $("settingsModal").classList.remove("open");
       return;
     }
     if (e.key === "/") {

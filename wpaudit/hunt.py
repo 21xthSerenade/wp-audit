@@ -1272,13 +1272,30 @@ def _notify_exhausted(category):
         pass
 
 
+def _shortlist_log_line(slug, record, outcome, reason):
+    """One fixed-format shortlist log line (GUI job log, B5).
+
+    ``[shortlist] <slug> | installs=<n> | patched=<n> | <CLASS> |
+    <PICKED|SKIPPED> (<reason>)`` — one line per candidate evaluated.
+    """
+    record = record or {}
+    installs = record.get("installs")
+    installs = installs if isinstance(installs, int) else "?"
+    patched = record.get("patched")
+    patched = patched if isinstance(patched, int) else "?"
+    classification = str(record.get("classification") or "?").upper()
+    return ("[shortlist] %s | installs=%s | patched=%s | %s | %s (%s)"
+            % (slug, installs, patched, classification, outcome, reason))
+
+
 def build_category_shortlist(category, count, kind="plugin",
                              hunt_dir="hunt", fetch_fn=None,
                              query_fn=None, no_queue=False,
                              max_evaluate=MAX_EVALUATE_PER_RUN,
                              max_pages=MAX_PAGES_PER_RUN, focus=None,
                              audits_dir="audits", re_audit=False,
-                             version_fetch_fn=None, history=None):
+                             version_fetch_fn=None, history=None,
+                             log_fn=None):
     """Build one category shortlist; return the result dict.
 
     Step: load state -> collect + evaluation candidate new ->
@@ -1294,6 +1311,10 @@ def build_category_shortlist(category, count, kind="plugin",
     returns the latest released version (default: wordpress.org
     metadata, one call per audited slug). ``re_audit`` forces
     already-audited slugs back in (CLI flag --re-audit).
+    ``log_fn`` (optional callable taking one line) receives the
+    fixed-format shortlist log (stage headers, one line per
+    candidate evaluated, summary line) for the GUI job log. The
+    CLI never passes it, so CLI output is unchanged.
 
     Dict result: {"category", "count", "file", "picks": [...],
     "skipped": [...], "flags", "pages_scanned", "evaluated",
@@ -1314,6 +1335,9 @@ def build_category_shortlist(category, count, kind="plugin",
             focus = _settings_mod.load_focus()
         except Exception:
             focus = None
+    if log_fn is not None:
+        log_fn("[shortlist] stage: gather — category %s, count %d, "
+               "kind %s" % (category, count, kind))
     state = load_state(hunt_dir)
     # Over-gather by a small margin: dedupe below may skip picks, and
     # the freed slots are backfilled from the pool — without extra
@@ -1373,6 +1397,57 @@ def build_category_shortlist(category, count, kind="plugin",
     flags["dedupe_unknown"] = sum(
         1 for p in kept if p.get("dedupe_unknown_version"))
     flags["dedupe_skipped_all"] = (not picks and bool(skipped_all))
+    if log_fn is not None:
+        # Fixed-format job log: stage header, one line per candidate
+        # evaluated, summary line. Picks that came from the audited
+        # (re-audit) pool were never freshly evaluated, so they get
+        # their line from the pick record itself.
+        log_fn("[shortlist] stage: select — category %s, count %d"
+               % (category, count))
+        picked = {p.get("slug"): p for p in picks}
+        skipped = {s.get("slug"): s for s in skipped_all}
+        seen = set()
+        for ev in evaluated:
+            slug = ev.get("slug")
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            if slug in picked:
+                source = picked[slug].get("source") or "primary"
+                note = picked[slug].get("dedupe_note")
+                reason = ("picked from %s" % source) + (
+                    " — %s" % note if note else "")
+                log_fn(_shortlist_log_line(
+                    slug, ev, "PICKED", reason))
+            elif slug in skipped:
+                log_fn(_shortlist_log_line(
+                    slug, ev, "SKIPPED",
+                    skipped[slug].get("reason") or "dedupe"))
+            else:
+                log_fn(_shortlist_log_line(
+                    slug, ev, "SKIPPED",
+                    "not selected — pool rank below cutoff"))
+        for slug, pick in picked.items():
+            if slug in seen:
+                continue
+            seen.add(slug)
+            record = pick.get("record") or {}
+            note = pick.get("dedupe_note")
+            reason = ("picked from %s" % (pick.get("source")
+                                          or "re-audit")) + (
+                " — %s" % note if note else "")
+            log_fn(_shortlist_log_line(slug, record, "PICKED", reason))
+        for slug, entry in skipped.items():
+            if slug in seen:
+                continue
+            seen.add(slug)
+            log_fn(_shortlist_log_line(
+                slug, entry.get("record") or {}, "SKIPPED",
+                entry.get("reason") or "dedupe"))
+        log_fn("[shortlist] summary: evaluated=%d pages=%d "
+               "dedupe_skipped=%d picks=%d"
+               % (len(evaluated), pages_scanned,
+                  len(skipped_all), len(picks)))
     if flags.get("exhausted") and picks:
         _notify_exhausted(category)
 

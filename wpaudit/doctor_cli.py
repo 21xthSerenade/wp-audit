@@ -12,8 +12,8 @@ no lab touches) — and asserts:
   action (``command`` in ``cli.COMMANDS`` + ``"audit"``; ``submenu``
   in ``menu.ALL_MENUS``; ``{"menu": "audit"}``; ``{"help": True}``;
   ``{"quit": True}`` / ``{"back": True}``),
-* the banner uses the correct font per width band (large >= 120,
-  medium 80–119, compact 60–79, mini 40–59, plain below 40), fits
+* the banner uses the correct font per width band (large >= 59,
+  compact 51–58, plain below 51), fits
   inside the 4-space margins on both sides, never overflows, and
   renders intact (stripped art rows equal the font's lines, no
   overlap / wrap mid-art),
@@ -157,20 +157,19 @@ def validate_action(value):
 
 def _check_banner(failures):
     from .banner import (BANNER_MARGIN, COMPACT_LINES, LARGE_LINES,
-                         MEDIUM_LINES, MINI_LINES, select_banner_variant)
-    # Font band boundaries (spec #14 + narrow mini band).
-    expected = {30: "plain", 39: "plain", 40: "mini", 50: "mini",
-                55: "mini", 59: "mini", 60: "compact",
-                79: "compact", 80: "medium", 100: "medium",
-                119: "medium", 120: "large", 160: "large"}
+                         select_banner_variant)
+    # Font band boundaries (spec #14): measured art width + margins.
+    expected = {30: "plain", 39: "plain", 40: "plain", 50: "plain",
+                51: "compact", 55: "compact", 58: "compact",
+                59: "large", 80: "large", 100: "large",
+                120: "large", 160: "large"}
     for width, want in sorted(expected.items()):
         got = select_banner_variant(width)
         if got != want:
             failures.append("banner variant at %d cols is %r, expected %r"
                             % (width, got, want))
-    art_rows = {"large": 5, "medium": 10, "compact": 3, "mini": 3}
-    expected_lines = {"large": LARGE_LINES, "medium": MEDIUM_LINES,
-                      "compact": COMPACT_LINES, "mini": MINI_LINES}
+    art_rows = {"large": 5, "compact": 3}
+    expected_lines = {"large": LARGE_LINES, "compact": COMPACT_LINES}
     for width in (40, 50, 60, 80, 120):
         for color in (False, True):
             try:
@@ -187,7 +186,7 @@ def _check_banner(failures):
             lines = [_strip_ansi(line) for line in text.split("\n")]
             variant = select_banner_variant(width)
             if variant == "plain":
-                if not lines or lines[0] != "wp-audit":
+                if not lines or lines[0] != "WP-AUDIT":
                     failures.append(
                         "banner %d should fall back to plain text" % width)
                 continue
@@ -455,15 +454,14 @@ def _check_narrow(failures):
     banner + info block + menu — must render clean.
 
     Asserts per width: no rendered line exceeds the width, the banner
-    art renders intact (stripped art rows equal the mini/compact
-    font's lines — no overlap, no wrap mid-art), and the info block
+    art renders intact (stripped art rows equal the compact font's
+    lines — no overlap, no wrap mid-art), and the info block
     keeps its colons aligned on exactly one column with one line per
     item (long values truncated with an ellipsis, never wrapped
     mid-value onto column 0).
     """
-    from .banner import (COMPACT_LINES, MINI_LINES,
-                         select_banner_variant)
-    expected_art = {"mini": MINI_LINES, "compact": COMPACT_LINES}
+    from .banner import (COMPACT_LINES, select_banner_variant)
+    expected_art = {"compact": COMPACT_LINES}
     for width in (40, 50, 60):
         try:
             title = _menu_title("main", width, color=False)

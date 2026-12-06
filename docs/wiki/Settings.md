@@ -18,6 +18,8 @@ wp-audit settings reset      # back to repo defaults (all severities ON)
 
 Focus controls hunt ranking, probe order, and in-focus vs parked labels — **not blocking**: findings are still recorded and strict-gate evaluated as usual. Per-run override: `--severity medium+` (or `low,high`, `all`).
 
+**GUI note:** severity focus is configured only here (CLI `wp-audit settings` or this Settings screen). The GUI Hunt screen has no severity toggles — the Shortlist builder uses the focus from Settings. Saving from the GUI Settings screen shows a confirmation popup; leaving the Lab URL field empty keeps the previous value instead of failing the save.
+
 ## Hunt & gate thresholds
 
 All thresholds are user settings with neutral defaults — the repo imposes no hunting rule:

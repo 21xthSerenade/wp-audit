@@ -176,6 +176,14 @@
                 <button class="btn btn-sm" id="expandTermBtn" type="button" data-i18n="expand_log">Expand Log</button>
               </div>
 
+              <!-- Queue live controls: shown only while a queue run
+                   is active (START/PAUSE toggle + STOP). -->
+              <div id="queueLiveControls" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                <button class="btn btn-sm btn-warn" id="queuePauseBtn" type="button">Pause</button>
+                <button class="btn btn-danger btn-sm" id="queueStopBtn" type="button">Stop</button>
+                <span class="meta-sub" id="queueLiveMeta"></span>
+              </div>
+
               <div class="stage-grid">
                 <div class="stage-box" id="stg-1">
                   <span class="stage-num">01</span>
@@ -301,10 +309,6 @@
               <div><div class="slug-mono">Cold only</div><div class="meta-sub">Thin Patchstack history, no recent security-fix cluster</div></div>
               <label class="switch"><input type="checkbox" id="coldOnlyChk" /><span class="slider"></span></label>
             </div>
-            <div class="field-group">
-              <label class="field-label">Severity focus (targets whose CVE history is only below the enabled severity rank lower)</label>
-              <div id="focusRow"></div>
-            </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
               <button class="btn btn-primary" id="buildShortlistBtn" type="button">Generate shortlist</button>
               <button class="btn" id="addToQueueBtn" type="button" disabled>Add selected to queue (grouped by profile)</button>
@@ -312,6 +316,15 @@
             <p class="error-text" id="shortlistError"></p>
             <div class="table-wrap" id="shortlistTable" style="margin-top:10px"></div>
             <p class="muted" id="shortlistMeta"></p>
+          </div>
+
+          <!-- Shortlist build log (separate card, below the builder) -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Shortlist build log</span>
+              <button class="btn btn-sm" id="clearShortlistTermBtn" type="button">Clear</button>
+            </div>
+            <div class="terminal-box" id="shortlistTerm">[idle] Press Generate shortlist to stream the build log here.</div>
           </div>
 
           <div class="split-desktop">
@@ -332,6 +345,7 @@
             <div class="card">
               <div class="card-header">
                 <span class="card-title" data-i18n="queue_order_title">Execution Order</span>
+                <button class="btn btn-primary btn-sm" id="runQueueBtn" type="button">Run!</button>
               </div>
               <div class="audit-list" id="huntQueueList"></div>
             </div>
@@ -392,6 +406,8 @@
           </div>
 
           <div class="grid-4" id="corpusStatGrid"></div>
+
+          <div class="grid-4" id="corpusEngineGrid" style="margin-top:10px;"></div>
 
           <div class="card">
             <div class="card-header">
@@ -512,6 +528,16 @@
 
   <!-- Fixed Mobile Bottom Navigation: 8 items in 1 SINGLE HORIZONTAL ROW -->
   <nav class="mobile-bottom-nav" id="mobileNav"></nav>
+</div>
+
+<!-- Settings save popup (generic modal, reused pattern) -->
+<div class="modal-backdrop" id="settingsModal">
+  <div class="modal-card" style="max-width:360px;text-align:center;">
+    <div style="font-size:28px;line-height:1;" id="settingsModalIcon">&#10003;</div>
+    <div class="card-title" id="settingsModalTitle" style="margin-top:8px;">Settings saved</div>
+    <p class="meta-sub" id="settingsModalMsg" style="margin:8px 0 14px;"></p>
+    <button class="btn btn-primary btn-sm" id="settingsModalOk" type="button">OK</button>
+  </div>
 </div>
 
 <!-- Round Report Modal -->

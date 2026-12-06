@@ -26,6 +26,7 @@ the GUI polls job status (stage, probes run/planned, ETA, live log).
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -187,6 +188,7 @@ class GuiApp(object):
         self.job_runner = None  # None = _run_audit_subprocess
         self._jobs = {}
         self._jobs_lock = threading.Lock()
+        self._queue_job_id = None  # id of the active queue-run job
 
     # -- config ---------------------------------------------------------
     def _config(self):
@@ -449,8 +451,25 @@ class GuiApp(object):
             return None
 
     # -- queue -----------------------------------------------------------
+    def _active_queue_job(self):
+        """The queue-run job while it is live, else None."""
+        with self._jobs_lock:
+            job = self._jobs.get(self._queue_job_id) \
+                if self._queue_job_id else None
+        if job is not None and job.status in ("running", "paused",
+                                              "queued"):
+            return job
+        return None
+
     def queue_state(self):
-        """Queue list + done map + dedupe indicator per slug."""
+        """Queue list + done map + dedupe indicator per slug.
+
+        While a queue run is live, item statuses are overlaid from
+        the run: the slug being audited reads "running" (or
+        "paused"), finished slugs read their queue-state status
+        ("done"/"failed"), the rest stay "queued". The "run" block
+        drives the live banner + Run button state in the frontend.
+        """
         try:
             from .. import queue as _queue_mod
             state = _queue_mod.load_queue_state(self.audits_dir)
@@ -461,18 +480,40 @@ class GuiApp(object):
         audited = {}
         for row in self.list_audits():
             audited[row["slug"]] = row["version"]
+        run_job = self._active_queue_job()
         items = []
         for position, slug in enumerate(slugs, 1):
+            status = (done.get(slug) or {}).get("status") or "queued"
+            if run_job is not None and slug == run_job.current_slug:
+                status = "paused" if run_job.paused else "running"
             items.append({
                 "position": position, "slug": slug,
-                "status": (done.get(slug) or {}).get("status") or "queued",
+                "status": status,
                 "version": (done.get(slug) or {}).get("version")
                            or audited.get(slug),
                 "already_audited": slug in audited,
                 "audited_version": audited.get(slug),
                 "profiles": detect_profiles_for(slug, {}),
             })
-        return {"slugs": slugs, "items": items, "done": done}
+        remaining = sum(
+            1 for slug in slugs
+            if (done.get(slug) or {}).get("status") != "done")
+        run = None
+        if run_job is not None:
+            run = {"job_id": run_job.id, "status": run_job.status,
+                   "current_slug": run_job.current_slug,
+                   "paused": run_job.paused, "remaining": remaining}
+        else:
+            with self._jobs_lock:
+                last = self._jobs.get(self._queue_job_id) \
+                    if self._queue_job_id else None
+            if last is not None and last.status in (
+                    "done", "failed", "stopped", "cancelled"):
+                run = {"job_id": last.id, "status": last.status,
+                       "current_slug": None, "paused": False,
+                       "remaining": remaining}
+        return {"slugs": slugs, "items": items, "done": done,
+                "run": run}
 
     def queue_update(self, action, slugs=None, order=None):
         """Add / remove / reorder / clear the queue (same file as CLI)."""
@@ -530,7 +571,8 @@ class GuiApp(object):
             "counts": list(_hunt_mod.COUNT_CHOICES)}
 
     def build_shortlist(self, category, count, kind="plugin",
-                        cold_only=False, focus=None, type_filter=None):
+                        cold_only=False, focus=None, type_filter=None,
+                        log_fn=None):
         """Shortlist via the real hunt engine (same as `wp-audit hunt`).
 
         Only the network layers are injectable (hunt_fetch_fn /
@@ -556,7 +598,7 @@ class GuiApp(object):
             fetch_fn=self.hunt_fetch_fn, query_fn=self.hunt_query_fn,
             audits_dir=self.audits_dir,
             version_fetch_fn=self.hunt_version_fetch_fn,
-            focus=focus)
+            focus=focus, log_fn=log_fn)
         picks = []
         for pick in result.get("picks") or []:
             record = pick.get("record") or {}
@@ -723,8 +765,25 @@ class GuiApp(object):
                 pass
         integrity = _read_json_file(
             os.path.join(self.data_dir, "integrity.json"))
+        engine = {}
+        try:
+            from .. import info_block as _ib_mod
+            engine_counts, _from_cache = _ib_mod.get_cached_counts()
+            engine = {
+                "total": sum(int(engine_counts.get(k) or 0) for k in (
+                    "probes", "exploits", "payloads", "tactics",
+                    "vectors")),
+                "probes": engine_counts.get("probes"),
+                "exploits": engine_counts.get("exploits"),
+                "payloads": engine_counts.get("payloads"),
+                "tactics": engine_counts.get("tactics"),
+                "vectors": engine_counts.get("vectors"),
+            }
+        except Exception as exc:
+            engine = {"error": str(exc)}
         return {"corpus": counts, "freshness": freshness,
-                "derived": derived, "integrity": integrity}
+                "derived": derived, "integrity": integrity,
+                "engine": engine}
 
     # -- settings ----------------------------------------------------------
     def settings_data(self):
@@ -820,9 +879,16 @@ class GuiApp(object):
                 payload["allow_multisite_auto"])
             cfg["lab"] = lab
         if "lab_url" in payload:
-            from .. import cli as _cli_mod
-            cfg["lab_url"] = _cli_mod.validate_lab_url(
-                str(payload["lab_url"]), allow_remote=False)
+            # A blank Lab URL field must not fail the whole save: the
+            # frontend always sends lab_url, even empty. Blank means
+            # "keep the previous value" — do not overwrite it.
+            raw_url = payload["lab_url"]
+            if raw_url is None or not str(raw_url).strip():
+                pass
+            else:
+                from .. import cli as _cli_mod
+                cfg["lab_url"] = _cli_mod.validate_lab_url(
+                    str(raw_url), allow_remote=False)
         try:
             from .. import settings as _s_mod
             _s_mod._write_config_file(
@@ -852,7 +918,8 @@ class Job(object):
     def __init__(self, job_id, kind, slug=None, preset=None, lab_url=None,
                  dry_run=False, static_only=False):
         self.id = job_id
-        self.kind = kind  # job kind: "audit" or "updatedb"
+        self.kind = kind  # job kind: "audit", "updatedb", "shortlist"
+        # or "queue"
         self.target_kind = "plugin"  # plugin/theme target kind
         self.slug = slug
         self.preset = preset
@@ -861,7 +928,8 @@ class Job(object):
         self.static_only = static_only
         self.zip_path = None
         self.url = None
-        self.status = "queued"  # queued -> running -> done | failed | cancelled
+        self.status = "queued"  # queued -> running -> done | failed |
+        # cancelled | stopped (paused is a running sub-state)
         self.stage = None
         self.stage_label = None
         self.probes_run = None
@@ -876,6 +944,15 @@ class Job(object):
         self.log_lines = []
         self.proc = None
         self.thread = None
+        # Queue-run state (B6/B7): the slug currently being audited,
+        # the pause flag, and the event the runner waits on while
+        # paused (cooperative pause between targets; SIGSTOP covers
+        # the mid-audit pause — see pause_queue_job).
+        self.current_slug = None
+        self.paused = False
+        self.stop_requested = False
+        self._pause_event = threading.Event()
+        self._pause_event.set()
 
     def append_log(self, line):
         self.log_lines.append(line.rstrip("\n"))
@@ -911,6 +988,8 @@ class Job(object):
             "finished_at": self.finished_at,
             "verdict": self.verdict, "audit_dir": self.audit_dir,
             "error": self.error, "result": self.result,
+            "current_slug": self.current_slug,
+            "paused": self.paused,
             "log": self.log_lines[-log_tail:],
             "log_lines": len(self.log_lines),
         }
@@ -944,9 +1023,12 @@ def _run_audit_subprocess(app, job):
     terminal. Returns the process exit code.
     """
     argv = _audit_argv(app, job)
+    # Own process group (start_new_session): pause/stop signal the
+    # whole audit tree (the audit + anything it spawns) via killpg,
+    # never just the direct child.
     job.proc = subprocess.Popen(
         argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, bufsize=1, cwd=app.root)
+        text=True, bufsize=1, cwd=app.root, start_new_session=True)
     try:
         for line in job.proc.stdout:
             job.append_log(line)
@@ -1086,6 +1168,277 @@ def cancel_job(app, job_id):
                 pass
         job.status = "cancelled"
         job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+    return job
+
+
+# ---------------------------------------------------------------------------
+# Shortlist jobs (B5) + queue-run jobs with real pause/resume/stop (B6/B7)
+# ---------------------------------------------------------------------------
+
+def _signal_proc_group(job, sig):
+    """Signal the job's whole audit process group (or the proc alone).
+
+    Returns True when a signal was delivered. Audit subprocesses
+    are started with start_new_session=True, so they lead their own
+    process group and killpg reaches the audit and anything it
+    spawned (wp-cli, php). A fake runner's proc (tests) may have no
+    group — fall back to signalling the proc itself.
+    """
+    proc = getattr(job, "proc", None)
+    if proc is None or proc.poll() is not None:
+        return False
+    try:
+        os.killpg(os.getpgid(proc.pid), sig)
+        return True
+    except (OSError, ProcessLookupError):
+        pass
+    try:
+        proc.send_signal(sig)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _proc_state(pid):
+    """Linux process state letter (R/S/T/...) or None when unknown."""
+    try:
+        with open("/proc/%d/status" % pid, "r",
+                  encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("State:"):
+                    return line.split()[1]
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def start_shortlist_job(app, payload):
+    """Start a background shortlist build (B5).
+
+    POST /api/hunt/shortlist returns 201 + this job; the frontend
+    polls /api/jobs/<id> for the verbose log and reads the picks
+    from job.result when the job is done. The result shape is the
+    same as the old synchronous endpoint (picks/file/evaluated/
+    pages_scanned/flags), so the picks table renders as before.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("shortlist payload must be an object")
+    params = {
+        "category": payload.get("category"),
+        "count": payload.get("count"),
+        "kind": payload.get("kind") or "plugin",
+        "cold_only": bool(payload.get("cold_only")),
+        "type_filter": payload.get("type"),
+    }
+    job = Job(uuid.uuid4().hex[:12], "shortlist")
+    job.shortlist_params = params
+    with app._jobs_lock:
+        app._jobs[job.id] = job
+    thread = threading.Thread(target=_shortlist_job_thread,
+                              args=(app, job), daemon=True)
+    job.thread = thread
+    thread.start()
+    return job
+
+
+def _shortlist_job_thread(app, job):
+    job.status = "running"
+    try:
+        params = job.shortlist_params
+        result = app.build_shortlist(
+            params["category"], params["count"], kind=params["kind"],
+            cold_only=params["cold_only"],
+            type_filter=params["type_filter"],
+            log_fn=job.append_log)
+        job.result = result
+        job.status = "done"
+    except Exception:
+        job.status = "failed"
+        job.error = traceback.format_exc(limit=3)
+        last = (job.error or "").strip().splitlines()
+        job.append_log("[shortlist] failed: %s"
+                       % (last[-1] if last else "unknown error"))
+    job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def start_queue_run_job(app):
+    """Start a background queue run (B6).
+
+    One target at a time, resumable via queue-state.json (targets
+    already "done" are skipped). Raises ValueError when the queue
+    is empty; the HTTP layer rejects a second run while one is
+    active with 409 before calling this.
+    """
+    state = app.queue_state()
+    if not state.get("slugs"):
+        raise ValueError("queue is empty — add a target first")
+    if app._active_queue_job() is not None:
+        raise ValueError("a queue run is already active")
+    job = Job(uuid.uuid4().hex[:12], "queue")
+    with app._jobs_lock:
+        app._jobs[job.id] = job
+        app._queue_job_id = job.id
+    thread = threading.Thread(target=_queue_job_thread,
+                              args=(app, job), daemon=True)
+    job.thread = thread
+    thread.start()
+    return job
+
+
+def _default_queue_runner(app, job):
+    """Run the queued targets one by one (same semantics as the
+    CLI `wp-audit queue run`: separate `wp-audit <slug>` subprocess
+    per target, queue-state.json written after each target, done
+    targets skipped on resume).
+
+    Each target runs through the GUI audit runner (app.job_runner
+    or _run_audit_subprocess), so its verbose output streams into
+    the queue job's log and job.proc always holds the current
+    audit subprocess — that is what pause/resume/stop signal.
+    Between targets the runner waits on job._pause_event, so a
+    pause requested while no audit is running still holds the
+    queue at the next target boundary.
+    """
+    from .. import queue as _queue_mod
+    state = _queue_mod.load_queue_state(app.audits_dir) or {}
+    slugs = list(state.get("slugs") or [])
+    plan = _queue_mod.plan_queue(slugs)
+    done = dict(state.get("done") or {})
+    runner = app.job_runner or _run_audit_subprocess
+    results = []
+    total = len(plan)
+    for item in plan:
+        slug = item["slug"]
+        if job.stop_requested:
+            break
+        entry = done.get(slug) or {}
+        if entry.get("status") == "done":
+            job.append_log(
+                "queue: %s already finished earlier — skipped "
+                "(resumed)" % slug)
+            results.append(dict(entry))
+            continue
+        job._pause_event.wait()
+        if job.stop_requested:
+            break
+        job.current_slug = slug
+        job.slug = slug
+        job.append_log("queue: [%d/%d] audit %s ..."
+                       % (item["position"], total, slug))
+        done[slug] = {"slug": slug, "version": "?",
+                      "verdict": "?", "findings": "?",
+                      "status": "running"}
+        _queue_mod.save_queue_state(
+            app.audits_dir, {"slugs": [p["slug"] for p in plan],
+                             "done": done})
+        code = runner(app, job)
+        if job.stop_requested:
+            done[slug] = {"slug": slug, "version": "?",
+                          "verdict": "?", "findings": "?",
+                          "status": "stopped"}
+            _queue_mod.save_queue_state(
+                app.audits_dir, {"slugs": [p["slug"] for p in plan],
+                                 "done": done})
+            break
+        res = _queue_mod._read_audit_result(slug, app.audits_dir)
+        entry = {"slug": slug,
+                 "version": res.get("version", "?"),
+                 "verdict": res.get("verdict", "?"),
+                 "findings": res.get("findings", "?"),
+                 "status": "done" if code == 0 else "failed"}
+        done[slug] = entry
+        _queue_mod.save_queue_state(
+            app.audits_dir, {"slugs": [p["slug"] for p in plan],
+                             "done": done})
+        job.append_log("queue: %s %s" % (slug, entry["status"]))
+        results.append(entry)
+    job.current_slug = None
+    job.result = {"results": results, "done": done}
+    return results
+
+
+def _queue_job_thread(app, job):
+    job.status = "running"
+    try:
+        runner = getattr(app, "queue_runner", None) \
+            or _default_queue_runner
+        runner(app, job)
+        if job.stop_requested:
+            job.status = "stopped"
+        elif job.status in ("running", "paused"):
+            job.status = "done"
+    except Exception:
+        job.status = "failed"
+        job.error = traceback.format_exc(limit=3)
+    job.current_slug = None
+    job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _resolve_queue_job(app, job_id):
+    """Queue job by id, or the active queue-run job when id is blank."""
+    job = None
+    with app._jobs_lock:
+        if job_id:
+            job = app._jobs.get(job_id)
+        elif app._queue_job_id:
+            job = app._jobs.get(app._queue_job_id)
+    if job is None or job.kind != "queue":
+        return None
+    return job
+
+
+def pause_queue_job(app, job_id=None):
+    """Pause the queue run for real (B7).
+
+    SIGSTOP on the current audit's process group freezes the audit
+    mid-probe; when no audit is running (between targets) the
+    pause flag + cleared _pause_event hold the runner at the next
+    boundary instead. Returns the job, or None when there is no
+    queue job to pause.
+    """
+    job = _resolve_queue_job(app, job_id)
+    if job is None or job.status not in ("running", "paused"):
+        return None
+    job.paused = True
+    job._pause_event.clear()
+    _signal_proc_group(job, signal.SIGSTOP)
+    job.status = "paused"
+    job.append_log("queue: paused by user")
+    return job
+
+
+def resume_queue_job(app, job_id=None):
+    """Resume a paused queue run (SIGCONT + release the event)."""
+    job = _resolve_queue_job(app, job_id)
+    if job is None or job.status != "paused":
+        return None
+    job.paused = False
+    job._pause_event.set()
+    _signal_proc_group(job, signal.SIGCONT)
+    job.status = "running"
+    job.append_log("queue: resumed by user")
+    return job
+
+
+def stop_queue_job(app, job_id=None):
+    """Stop the queue run (terminate the audit, mark job stopped)."""
+    job = _resolve_queue_job(app, job_id)
+    if job is None or job.status not in ("running", "paused"):
+        return None
+    job.stop_requested = True
+    job.paused = False
+    job._pause_event.set()
+    proc = job.proc
+    if proc is not None and proc.poll() is None:
+        _signal_proc_group(job, signal.SIGTERM)
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            _signal_proc_group(job, signal.SIGKILL)
+    job.status = "stopped"
+    job.current_slug = None
+    job.finished_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+    job.append_log("queue: stopped by user")
     return job
 
 
@@ -1306,14 +1659,33 @@ class GuiHandler(BaseHTTPRequestHandler):
                 return self._send_json(200, result)
             if path == "/api/queue/round-report":
                 return self._send_json(200, app.round_report())
+            if path == "/api/queue/run":
+                if app._active_queue_job() is not None:
+                    return self._send_json(
+                        409, {"error": "a queue run is already active"})
+                job = start_queue_run_job(app)
+                return self._send_json(201, job.to_dict(log_tail=0))
+            if path == "/api/queue/run/pause":
+                job = pause_queue_job(app, payload.get("job_id"))
+                if job is None:
+                    return self._send_json(
+                        404, {"error": "no active queue run to pause"})
+                return self._send_json(200, job.to_dict(log_tail=0))
+            if path == "/api/queue/run/resume":
+                job = resume_queue_job(app, payload.get("job_id"))
+                if job is None:
+                    return self._send_json(
+                        404, {"error": "no paused queue run to resume"})
+                return self._send_json(200, job.to_dict(log_tail=0))
+            if path == "/api/queue/run/stop":
+                job = stop_queue_job(app, payload.get("job_id"))
+                if job is None:
+                    return self._send_json(
+                        404, {"error": "no active queue run to stop"})
+                return self._send_json(200, job.to_dict(log_tail=0))
             if path == "/api/hunt/shortlist":
-                result = app.build_shortlist(
-                    payload.get("category"), payload.get("count"),
-                    kind=payload.get("kind") or "plugin",
-                    cold_only=bool(payload.get("cold_only")),
-                    focus=payload.get("focus"),
-                    type_filter=payload.get("type"))
-                return self._send_json(200, result)
+                job = start_shortlist_job(app, payload)
+                return self._send_json(201, job.to_dict(log_tail=0))
             if path == "/api/hunt/shortlist/add-to-queue":
                 result = app.shortlist_to_queue(payload.get("slugs") or [])
                 return self._send_json(200, result)

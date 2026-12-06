@@ -52,7 +52,7 @@ Yes, with care. `wp-audit h1-ready` checks trial-report budget, scope, duplicate
 
 ## Does it work on narrow terminals?
 
-Yes. The banner adapts to terminal width (large ≥120 columns, medium 80–119, compact <80), and on narrow terminals a mini banner + ellipsis truncation keeps everything fitting. `wp-audit doctor` renders all menus at 80×24, 120×40, and narrow widths to verify.
+Yes. The banner adapts to terminal width — FIGlet Standard art at ≥59 columns, a hand-drawn solid-stroke compact font at 51–58, plain text below 51 — and resizing the terminal (zooming) redraws the menu immediately at the new size, no keypress needed. On narrow terminals a compact title + ellipsis truncation keeps everything fitting. `wp-audit doctor` renders all menus at 80×24, 120×40, and narrow widths to verify.
 
 ## Where do I learn more?
 

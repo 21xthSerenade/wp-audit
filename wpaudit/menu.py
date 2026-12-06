@@ -57,6 +57,7 @@ Ctrl+C modes (ported from Cantarella ``MenuOptions.ctrlC``):
 
 import os
 import select
+import signal
 import sys
 
 from .ui import (BOLD, RESET, TEAL_BG, WHITE, clear_screen, divider,
@@ -435,7 +436,7 @@ def parse_key_stream(data):
     return tokens
 
 
-def read_key(timeout=0.05):
+def read_key(timeout=0.05, fd=None):
     """Read ONE key from stdin (raw mode must already be set by the
     caller) and return its token.
 
@@ -443,9 +444,11 @@ def read_key(timeout=0.05):
     ``timeout`` seconds (via select) for the rest of the sequence, so
     a lone ESC (back) is never confused with a half-read arrow, and a
     pasted multi-key burst is consumed one key at a time (the rest
-    stays buffered for the next call).
+    stays buffered for the next call).  ``fd`` defaults to stdin;
+    callers that already selected on a descriptor pass it in.
     """
-    fd = sys.stdin.fileno()
+    if fd is None:
+        fd = sys.stdin.fileno()
     first = os.read(fd, 1)
     if not first:
         return "eof"
@@ -467,6 +470,59 @@ def read_key(timeout=0.05):
 
 
 # ---------------------------------------------------------------------------
+# SIGWINCH: redraw immediately on terminal resize
+# ---------------------------------------------------------------------------
+
+_RESIZE_PENDING = False
+
+
+def _on_sigwinch(signum, frame):
+    """SIGWINCH handler: only set a flag.
+
+    A signal handler must not do terminal I/O, and a bare flag alone
+    would not wake the blocking read in ``run_menu`` (PEP 475
+    retries the syscall after the handler returns), so the flag is
+    polled by ``_read_key_or_resize`` with a short select timeout.
+    """
+    global _RESIZE_PENDING
+    _RESIZE_PENDING = True
+
+
+def _take_resize_pending():
+    """Return True once per pending resize, then clear the flag."""
+    global _RESIZE_PENDING
+    pending = _RESIZE_PENDING
+    _RESIZE_PENDING = False
+    return pending
+
+
+def _read_key_or_resize(fd):
+    """Read one key, returning ``"resize"`` promptly on SIGWINCH.
+
+    Polls stdin with a 0.05s select timeout and checks the resize
+    flag on every iteration, so a terminal resize redraws within
+    ~50ms without waiting for a keypress — even while the loop runs
+    in raw mode (``tty.setraw``).  When input is ready the key is
+    read with the normal ``read_key`` path (ESC sequences, Ctrl+C,
+    digits).  A failed select / read ends the menu ("eof").
+    """
+    while True:
+        if _take_resize_pending():
+            return "resize"
+        try:
+            ready, _, _ = select.select([fd], [], [], 0.05)
+        except (OSError, ValueError):
+            return "eof"
+        if ready:
+            try:
+                return read_key(fd=fd)
+            except KeyboardInterrupt:
+                return "interrupt"
+            except OSError:
+                return "eof"
+
+
+# ---------------------------------------------------------------------------
 # Interactive loop
 # ---------------------------------------------------------------------------
 
@@ -484,6 +540,10 @@ def run_menu(items, title=None, ctrl_c="quit", footer=None):
     ``title`` may be a string or a ``title(width, height)`` callable:
     a callable is re-invoked on every redraw with the FRESH terminal
     size, so a resize is picked up on the next redraw (spec #14).
+    A SIGWINCH handler (installed for the life of the menu) makes a
+    resize redraw IMMEDIATELY, with no keypress needed: the handler
+    sets a flag, the read loop polls it, and the loop re-renders the
+    full frame at the new size.
 
     Returns one of ``{"index": i}`` (Enter on row ``i``),
     ``{"quit": True}`` (``q`` / Esc on the main menu / Ctrl+C with
@@ -507,8 +567,18 @@ def run_menu(items, title=None, ctrl_c="quit", footer=None):
     old_settings = termios.tcgetattr(fd)
     selected = 0
     number_buffer = ""
+    old_winch = None
     try:
         tty_mod.setraw(fd)
+        # SIGWINCH: redraw immediately on resize, no keypress
+        # needed.  Installed only for the life of this menu and
+        # restored afterwards; not available off the main thread
+        # (signal.signal raises ValueError there) — then a resize
+        # is picked up on the next keypress as before.
+        try:
+            old_winch = signal.signal(signal.SIGWINCH, _on_sigwinch)
+        except (AttributeError, OSError, ValueError):
+            old_winch = None
         while True:
             width, height = terminal_size()
             title_now = title(width, height) if callable(title) else title
@@ -521,12 +591,12 @@ def run_menu(items, title=None, ctrl_c="quit", footer=None):
                                title=title_now, footer=footer)
             write_frame(sys.stdout, text)
             sys.stdout.flush()
-            try:
-                key = read_key()
-            except KeyboardInterrupt:
-                key = "interrupt"
-            except OSError:
-                key = "eof"
+            key = _read_key_or_resize(fd)
+            if key == "resize":
+                # Fresh terminal_size() on the next loop iteration
+                # re-renders the full frame at the new size.
+                number_buffer = ""
+                continue
             if key == "interrupt":
                 if ctrl_c == "interrupt":
                     raise MenuInterrupt()
@@ -569,6 +639,11 @@ def run_menu(items, title=None, ctrl_c="quit", footer=None):
                     number_buffer = ""
             # Other keys (char:*) are ignored; the menu redraws.
     finally:
+        if old_winch is not None:
+            try:
+                signal.signal(signal.SIGWINCH, old_winch)
+            except (AttributeError, OSError, ValueError):
+                pass
         try:
             termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
         except Exception:
@@ -800,7 +875,7 @@ def _main_title(width, height, color, lab_status=None):
                                          lab_status=lab_status))
     if height - len(full.split("\n")) - 6 >= 5:
         return full
-    return "%s\n%s" % (banner_text(width, variant="mini", color=color),
+    return "%s\n%s" % (banner_text(width, variant="compact", color=color),
                        render_info_block(width, color=color,
                                          lab_status=lab_status,
                                          compact=True))

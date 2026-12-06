@@ -2,29 +2,45 @@
 
 Port of the Cantarella CLI banner patterns
 (``/tmp/cantarella-framework/packages/cli/src/banner.ts``) to Python
-3 stdlib.  The art is hand-crafted from FIGlet "Standard"-style block
-letters — no pyfiglet dependency, no external assets.
+3 stdlib.  The art is embedded as string constants — no pyfiglet
+dependency, no external assets.
 
-Style choice (spec #13): the banner reads ``WP-AUDIT``.  ``WP-`` is
-rendered in TEAL (brand accent) and ``AUDIT`` in WHITE (primary
-text).  The art is built from fixed-width letter segments, so the
-teal/white boundary sits at a known column and colouring never cuts
-a letter in half.
+Style (Cantarella 1.23.3): the banner reads ``WP-AUDIT``.  ``WP-``
+is rendered in TEAL (brand accent) and ``AUDIT`` in WHITE (primary
+text).  Centering is computed from the LONGEST line of the chosen
+art (uniform left padding, internal alignment intact).
+
+LARGE — FIGlet "Standard" (generated with pyfiglet 1.0.4,
+``Figlet(font='standard').renderText(...)``, then embedded here;
+pyfiglet is a build-time tool only, never a runtime dependency).
+The ``WP-`` and ``AUDIT`` blocks are rendered SEPARATELY and joined
+with one space: FIGlet smushes the hyphen into the ``A`` when the
+whole word is rendered at once, so a fixed teal/white split column
+would cut a smushed glyph in half on two rows (verified: the
+combined render's rows 2-3 match neither the standalone ``WP-``
+nor the standalone ``AUDIT`` rows).  Rendered separately, the
+teal/white boundary sits at a known column per row
+(``LARGE_WP_PARTS``) and colouring never cuts a letter in half.
+Measured width: 51 columns, 5 rows.
+
+COMPACT — hand-drawn solid-stroke mini font using ONLY ``| _ / \\``
+(no thin/diagonal fragments), so it stays legible in Termux at
+default DPI.  Measured width: 43 columns, 3 rows.
 
 Responsive fonts (spec #14) — the font steps DOWN as the terminal
-narrows, never overflowing and never wrapping mid-art:
+narrows, never overflowing and never wrapping mid-art.  The bands
+are computed from the MEASURED art widths plus the 4-space margin
+on each side:
 
-* LARGE   (>= 120 cols): "WP-AUDIT" on one line, 67 cols wide.
-* MEDIUM  (80–119 cols): "WP-" stacked over "AUDIT", 40 cols wide.
-* COMPACT (< 80 cols, down to 60): 3-row mini font, 52 cols wide.
-* MINI    (< 60 cols, down to 40): 3-row micro font, 31 cols wide.
-* PLAIN   (below 40 cols): the text "wp-audit".
+* LARGE   (>= 59 cols): FIGlet Standard "WP-AUDIT", 51 cols wide.
+* COMPACT (51–58 cols): solid-stroke mini font, 43 cols wide.
+* PLAIN   (< 51 cols): the text "WP-AUDIT" (no mangled mini art).
 
 Margin rule (spec #14): the banner is ``terminal width MINUS 4
 spaces margin on the LEFT edge and 4 spaces on the RIGHT edge``
 — the art starts 4 spaces in, ends 4 spaces before the edge,
 centred within those margins.  The compact submenu header follows
-the same rule.  If even the mini font does not fit inside the
+the same rule.  If even the compact font does not fit inside the
 margins, the plain text is used instead.
 
 ``banner_text(width, variant="auto", color=False)`` returns PLAIN
@@ -40,202 +56,102 @@ from .ui import DIM, RESET, TEAL, WHITE
 TAGLINE = ("deterministic WordPress plugin/theme audit "
            "(lab-only, no AI)")
 
-# --- Letter segments (FIGlet "Standard"-style, fixed widths) ----------
-# "WP-" block: W (12) + " " + P (7) + " " + "-" (5) = 26 columns.
-_W = [
-    "__        __",
-    "\\ \\      / /",
-    " \\ \\ /\\ / / ",
-    "  \\ V  V /  ",
-    "   \\_/\\_/   ",
+# --- LARGE: FIGlet "Standard" blocks (pyfiglet 1.0.4, embedded) -----
+# "WP-" block, rendered on its own (row widths 16/17/22/23/14).
+_WP_LINES = [
+    "__        ______",
+    "\\ \\      / /  _ \\",
+    " \\ \\ /\\ / /| |_) |____",
+    "  \\ V  V / |  __/_____|",
+    "   \\_/\\_/  |_|",
 ]
-_P = [
-    " ____  ",
-    "|  _ \\ ",
-    "| |_) |",
-    "|  __/ ",
-    "|_|    ",
-]
-_HYPHEN = [
-    "     ",
-    "     ",
-    " ___ ",
-    "|___|",
-    "     ",
-]
-# "AUDIT" block: A (10) + " " + U (7) + " " + D (7) + " " + I (5)
-# + " " + T (7) = 40 columns.
-_A = [
-    "    _     ",
-    "   / \\    ",
-    "  / _ \\   ",
-    " / ___ \\  ",
-    "/_/   \\_\\ ",
-]
-_U = [
-    " _   _ ",
-    "| | | |",
-    "| | | |",
-    "| |_| |",
-    " \\___/ ",
-]
-_D = [
-    " ____  ",
-    "|  _ \\ ",
-    "| | | |",
-    "| |_| |",
-    "|____/ ",
-]
-_I = [
-    " ___ ",
-    "|_ _|",
-    " | | ",
-    " | | ",
-    "|___|",
-]
-_T = [
-    " _____ ",
-    "|_   _|",
-    "  | |  ",
-    "  | |  ",
-    "  |_|  ",
+# "AUDIT" block, rendered on its own (row widths 28/29/27/27/27).
+_AUDIT_LINES = [
+    "    _   _   _ ____ ___ _____",
+    "   / \\ | | | |  _ \\_ _|_   _|",
+    "  / _ \\| | | | | | | |  | |",
+    " / ___ \\ |_| | |_| | |  | |",
+    "/_/   \\_\\___/|____/___| |_|",
 ]
 
-
-def _join_segments(*segment_groups):
-    """Join letter-segment groups with one space between letters.
-
-    Rows keep their FULL fixed width (no rstrip): the hyphen block is
-    blank on some rows, and stripping it would shift the "AUDIT"
-    block left on those rows and skew the art — and would move the
-    teal/white colour boundary into the middle of a letter.
-    """
-    rows = []
-    for row in range(5):
-        parts = []
-        for group in segment_groups:
-            parts.append(group[row])
-        rows.append(" ".join(parts))
-    return rows
-
-
-# "WP-" block lines (26 wide) and "AUDIT" block lines (40 wide).
-WP_LINES = _join_segments(_W, _P, _HYPHEN)
-AUDIT_LINES = _join_segments(_A, _U, _D, _I, _T)
-
-# LARGE: "WP-" and "AUDIT" side by side (26 + 1 + 40 = 67 cols).
+# LARGE: the two blocks side by side, one space apart
+# (row widths 45/47/50/51/42 — max 51 columns).
 LARGE_LINES = [
     "%s %s" % (wp, audit)
-    for wp, audit in zip(WP_LINES, AUDIT_LINES)
+    for wp, audit in zip(_WP_LINES, _AUDIT_LINES)
 ]
-# Teal covers the "WP-" part plus the gap column (27 columns).
-LARGE_WP_PART = len(WP_LINES[0]) + 1  # 27
+# Teal covers the "WP-" block plus the gap column, per row
+# (len(block row) + 1): the rows are ragged, so the split is a
+# per-row list, not one column.
+LARGE_WP_PARTS = [len(line) + 1 for line in _WP_LINES]  # [17, 18, 23, 24, 15]
 
-# MEDIUM: "WP-" stacked over "AUDIT" (max 40 cols, 10 rows).
-MEDIUM_LINES = WP_LINES + AUDIT_LINES
-
-# --- COMPACT: 3-row mini font -----------------------------------------
-# W (6) + " " + P (6) + " " + "-" (5) + " " + A (6) + " " + U (6)
-# + " " + D (6) + " " + I (4) + " " + T (6) = 52 columns.
-_CW = ["\\    /", " \\  / ", "  \\/  "]
-_CP = [" ___  ", "| _ \\ ", "|__/  "]
-_CH = ["     ", " ___ ", "     "]
-_CA = ["  _   ", " / \\  ", "/_\\_\\ "]
-_CU = ["|    |", "|    |", " \\__/ "]
-_CD = [" ___  ", "|   \\ ", "|___/ "]
-_CI = [" __ ", "|  |", "|__|"]
-_CT = ["_____ ", "  |   ", "  |   "]
+# --- COMPACT: 3-row solid-stroke mini font (| _ / \ only) ------------
+# W (6) + " " + P (5) + " " + "-" (3) + " " + A (5) + " " + U (5)
+# + " " + D (5) + " " + I (2) + " " + T (5) = 43 columns.
+_CW = ["|    |", "| || |", " \\__/ "]
+_CP = ["|___ ", "|___|", "|    "]
+_CH = ["   ", "___", "   "]
+_CA = ["  _  ", " / \\ ", "/___\\"]
+_CU = ["|   |", "|   |", " \\_/ "]
+_CD = ["|___ ", "|   |", "|___/"]
+_CI = ["| ", "| ", "| "]
+_CT = ["_____", "  |  ", "  |  "]
 
 COMPACT_LINES = [
     " ".join(segments[row] for segments in
              (_CW, _CP, _CH, _CA, _CU, _CD, _CI, _CT))
     for row in range(3)
 ]
-# Teal covers the "WP-" part plus the gap column (20 columns).
+# Teal covers the "WP-" part plus the gap column (17 columns).
 COMPACT_WP_PART = (len(_CW[0]) + 1 + len(_CP[0]) + 1
-                   + len(_CH[0]) + 1)  # 20
+                   + len(_CH[0]) + 1)  # 17
 
-# --- MINI: 3-row micro font (narrow band, < 60 cols) -------------------
-# W (4) + " " + P (3) + " " + "-" (1) + " " + A (4) + " " + U (4)
-# + " " + D (3) + " " + I (1) + " " + T (3) = 31 columns, so it fits
-# inside the 4-space margins even on a 40-column terminal
-# (40 - 8 = 32 usable columns).  The hyphen is a real 1-column "-"
-# on the middle row, so the art still reads "WP-AUDIT".
-_MW = ["\\/\\/", " \\/ ", " \\/ "]
-_MP = ["|\\ ", "|_/ ", "|   "]
-_MH = [" ", "-", " "]
-_MA = [" /\\ ", "/__\\", "|  |"]
-_MU = ["|  |", "|  |", "\\__/"]
-_MD = ["|\\ ", "| | ", "|/  "]
-_MI = ["|", "|", "|"]
-_MT = ["---", " | ", " | "]
+PLAIN_BANNER = "WP-AUDIT"
 
-MINI_LINES = [
-    " ".join(segments[row] for segments in
-             (_MW, _MP, _MH, _MA, _MU, _MD, _MI, _MT))
-    for row in range(3)
-]
-# Teal covers the "WP-" part plus the gap column (11 columns).
-MINI_WP_PART = (len(_MW[0]) + 1 + len(_MP[0]) + 1
-                + len(_MH[0]) + 1)  # 11
+LARGE_BANNER_WIDTH = max(len(line) for line in LARGE_LINES)  # 51
+COMPACT_BANNER_WIDTH = max(len(line) for line in COMPACT_LINES)  # 43
 
-PLAIN_BANNER = "wp-audit"
-
-LARGE_BANNER_WIDTH = max(len(line) for line in LARGE_LINES)  # 67
-MEDIUM_BANNER_WIDTH = max(len(line) for line in MEDIUM_LINES)  # 40
-COMPACT_BANNER_WIDTH = max(len(line) for line in COMPACT_LINES)  # 52
-MINI_BANNER_WIDTH = max(len(line.rstrip()) for line in MINI_LINES)  # 31
-
-# Width bands for the font choice (spec #14).
-LARGE_BANNER_MIN_COLUMNS = 120
-MEDIUM_BANNER_MIN_COLUMNS = 80
-COMPACT_BANNER_MIN_COLUMNS = 60
-MINI_BANNER_MIN_COLUMNS = 40
+# Width bands for the font choice (spec #14): measured art width
+# plus the 4-space margin on each side.  Below 51 cols even the
+# compact font does not fit inside the margins, so plain text is
+# used.
+LARGE_BANNER_MIN_COLUMNS = LARGE_BANNER_WIDTH + 2 * 4  # 59
+COMPACT_BANNER_MIN_COLUMNS = COMPACT_BANNER_WIDTH + 2 * 4  # 51
 
 # Margin on each side of the banner (spec #14).
 BANNER_MARGIN = 4
 
 
 def select_banner_variant(width):
-    """Which font a terminal ``width`` gets: large / medium / compact
-    / mini / plain.  The font steps down when the art would not fit
-    inside the margins (``width - 2 * BANNER_MARGIN`` usable
-    columns).  The mini band covers narrow terminals (40–59 cols);
-    below 40 cols even the mini font does not fit, so plain text is
+    """Which font a terminal ``width`` gets: large / compact / plain.
+
+    The font steps down when the art would not fit inside the
+    margins (``width - 2 * BANNER_MARGIN`` usable columns).  Below
+    51 cols even the compact font does not fit, so plain text is
     used."""
     width = max(10, int(width))
     usable = width - 2 * BANNER_MARGIN
     if width >= LARGE_BANNER_MIN_COLUMNS \
             and LARGE_BANNER_WIDTH <= usable:
         return "large"
-    if width >= MEDIUM_BANNER_MIN_COLUMNS \
-            and MEDIUM_BANNER_WIDTH <= usable:
-        return "medium"
     if width >= COMPACT_BANNER_MIN_COLUMNS \
             and COMPACT_BANNER_WIDTH <= usable:
         return "compact"
-    if width >= MINI_BANNER_MIN_COLUMNS \
-            and MINI_BANNER_WIDTH <= usable:
-        return "mini"
     return "plain"
 
 
 def _variant_lines(variant):
     if variant == "large":
         return LARGE_LINES
-    if variant == "medium":
-        return MEDIUM_LINES
     if variant == "compact":
         return COMPACT_LINES
-    if variant == "mini":
-        return MINI_LINES
     return [PLAIN_BANNER]
 
 
 def _resolve_variant(variant, width):
     """Resolve a requested variant, stepping DOWN while the art does
     not fit inside the margins (never overflow, never wrap mid-art)."""
-    order = ["large", "medium", "compact", "mini", "plain"]
+    order = ["large", "compact", "plain"]
     if variant == "auto":
         return select_banner_variant(width)
     if variant not in order:
@@ -293,25 +209,12 @@ def _colorize_split_line(line, pad, wp_part):
                               WHITE, art[wp_part:], RESET))
 
 
-def _colorize_stacked_lines(lines, wp_rows):
-    """Colour stacked art: the first ``wp_rows`` lines (the ``WP-``
-    block) teal, the rest (``AUDIT``) white."""
-    out = []
-    for index, line in enumerate(lines):
-        if index < wp_rows:
-            out.append("%s%s%s" % (TEAL, line, RESET))
-        else:
-            out.append("%s%s%s" % (WHITE, line, RESET))
-    return out
-
-
 def banner_text(width=80, variant="auto", color=False):
     """Full banner text for a terminal ``width`` columns wide.
 
     ``variant``: ``"auto"`` (pick by width band), ``"large"``,
-    ``"medium"``, ``"compact"``, ``"mini"`` or ``"plain"`` — an
-    explicit variant still steps down when it does not fit inside
-    the margins.
+    ``"compact"`` or ``"plain"`` — an explicit variant still steps
+    down when it does not fit inside the margins.
     ``color`` adds the teal/white treatment (only when stdout is a
     tty — callers pass ``color=sys.stdout.isatty()``); the default
     plain form has no escape codes and is what headless tests use.
@@ -331,25 +234,18 @@ def banner_text(width=80, variant="auto", color=False):
         if resolved == "large":
             # The pad is KNOWN from center_lines_margined: recompute
             # it arithmetically (never from lstrip — see
-            # _colorize_split_line).
+            # _colorize_split_line).  The teal/white split is
+            # per-row: the Standard rows are ragged.
             usable = width - 2 * BANNER_MARGIN
             pad = BANNER_MARGIN + max(
                 0, (usable - LARGE_BANNER_WIDTH) // 2)
-            lines = [_colorize_split_line(line, pad, LARGE_WP_PART)
-                     for line in lines]
-        elif resolved == "medium":
-            lines = _colorize_stacked_lines(lines, len(WP_LINES))
+            lines = [_colorize_split_line(line, pad, LARGE_WP_PARTS[i])
+                     for i, line in enumerate(lines)]
         elif resolved == "compact":
             usable = width - 2 * BANNER_MARGIN
             pad = BANNER_MARGIN + max(
                 0, (usable - COMPACT_BANNER_WIDTH) // 2)
             lines = [_colorize_split_line(line, pad, COMPACT_WP_PART)
-                     for line in lines]
-        elif resolved == "mini":
-            usable = width - 2 * BANNER_MARGIN
-            pad = BANNER_MARGIN + max(
-                0, (usable - MINI_BANNER_WIDTH) // 2)
-            lines = [_colorize_split_line(line, pad, MINI_WP_PART)
                      for line in lines]
         else:
             lines = ["%s%s%s" % (TEAL, PLAIN_BANNER, RESET)]

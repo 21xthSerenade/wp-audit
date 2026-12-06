@@ -1,9 +1,9 @@
 """Unit tests for the narrow-terminal rendering fix (v1.1 Task 1).
 
-Covers: the mini banner band (< 60 cols), ellipsis truncation of
-info-block values, and full-screen rendering at 40/50/60 columns
-with no line exceeding the width, no banner overlap, and aligned
-colons.
+Covers: the compact banner band (51-58 cols) and the plain fallback
+below 51 cols, ellipsis truncation of info-block values, and
+full-screen rendering at 40/50/60 columns with no line exceeding
+the width, no banner overlap, and aligned colons.
 
 SAFE tests only: pure rendering functions with fake lab data and
 dummy values. Nothing here touches a lab, sends a request, or opens
@@ -35,25 +35,32 @@ def _plain_lines(text):
             for line in text.split("\n")]
 
 
-class TestMiniBannerBand(unittest.TestCase):
+class TestBannerBands(unittest.TestCase):
     def test_band_boundaries(self):
+        # Bands from the measured art widths + 4-space margins:
+        # large (51 wide) >= 59, compact (43 wide) 51-58, plain < 51.
         self.assertEqual(banner_mod.select_banner_variant(120), "large")
-        self.assertEqual(banner_mod.select_banner_variant(119), "medium")
-        self.assertEqual(banner_mod.select_banner_variant(80), "medium")
-        self.assertEqual(banner_mod.select_banner_variant(79), "compact")
-        self.assertEqual(banner_mod.select_banner_variant(60), "compact")
-        self.assertEqual(banner_mod.select_banner_variant(59), "mini")
-        self.assertEqual(banner_mod.select_banner_variant(50), "mini")
-        self.assertEqual(banner_mod.select_banner_variant(40), "mini")
-        self.assertEqual(banner_mod.select_banner_variant(39), "plain")
+        self.assertEqual(banner_mod.select_banner_variant(80), "large")
+        self.assertEqual(banner_mod.select_banner_variant(59), "large")
+        self.assertEqual(banner_mod.select_banner_variant(58), "compact")
+        self.assertEqual(banner_mod.select_banner_variant(55), "compact")
+        self.assertEqual(banner_mod.select_banner_variant(51), "compact")
+        self.assertEqual(banner_mod.select_banner_variant(50), "plain")
+        self.assertEqual(banner_mod.select_banner_variant(40), "plain")
         self.assertEqual(banner_mod.select_banner_variant(30), "plain")
 
-    def test_mini_art_fits_40_columns_with_margins(self):
-        # 31 cols of art + 4 + 4 margins = 39 <= 40.
-        self.assertEqual(banner_mod.MINI_BANNER_WIDTH, 31)
+    def test_measured_widths_drive_the_bands(self):
+        self.assertEqual(banner_mod.LARGE_BANNER_WIDTH, 51)
+        self.assertEqual(banner_mod.COMPACT_BANNER_WIDTH, 43)
+        self.assertEqual(banner_mod.LARGE_BANNER_MIN_COLUMNS, 59)
+        self.assertEqual(banner_mod.COMPACT_BANNER_MIN_COLUMNS, 51)
+
+    def test_compact_art_fits_51_columns_with_margins(self):
+        # 43 cols of art + 4 + 4 margins = 51 <= 51.
+        self.assertEqual(banner_mod.COMPACT_BANNER_WIDTH, 43)
         self.assertLessEqual(
-            banner_mod.MINI_BANNER_WIDTH,
-            40 - 2 * banner_mod.BANNER_MARGIN)
+            banner_mod.COMPACT_BANNER_WIDTH,
+            51 - 2 * banner_mod.BANNER_MARGIN)
 
     def test_banner_fits_at_every_narrow_width(self):
         for width in (40, 45, 50, 55, 59, 60):
@@ -65,10 +72,10 @@ class TestMiniBannerBand(unittest.TestCase):
                         "banner line exceeds %d cols: %r"
                         % (width, line))
 
-    def test_mini_art_renders_intact(self):
-        # Stripped art rows equal the mini font's lines, in order —
+    def test_compact_art_renders_intact(self):
+        # Stripped art rows equal the compact font's lines, in order —
         # no overlap, no wrap mid-art.
-        for width in (40, 50, 59):
+        for width in (51, 55, 58):
             text = banner_mod.banner_text(width)
             lines = _plain_lines(text)
             art = []
@@ -78,25 +85,35 @@ class TestMiniBannerBand(unittest.TestCase):
                 art.append(line)
             self.assertEqual(
                 [line.strip() for line in art],
-                [line.strip() for line in banner_mod.MINI_LINES])
+                [line.strip() for line in banner_mod.COMPACT_LINES])
             self.assertEqual(len(set(line.strip() for line in art)),
                              len(art), "duplicate art rows (overlap)")
 
-    def test_explicit_compact_steps_down_to_mini_when_narrow(self):
+    def test_plain_fallback_below_51(self):
+        # Below 51 cols there is no mangled mini art: the banner is
+        # the plain text "WP-AUDIT" on its own line.
+        for width in (40, 45, 50):
+            text = banner_mod.banner_text(width)
+            lines = _plain_lines(text)
+            self.assertEqual(lines[0], "WP-AUDIT")
+            self.assertEqual(banner_mod.select_banner_variant(width),
+                             "plain")
+
+    def test_explicit_compact_steps_down_to_plain_when_narrow(self):
         # A submenu asks for "compact"; on a 50-col terminal it must
-        # step down to mini, never overflow.
+        # step down to plain, never overflow.
         text = banner_mod.banner_text(50, variant="compact")
-        self.assertEqual(banner_mod.select_banner_variant(50), "mini")
+        self.assertEqual(banner_mod.select_banner_variant(50), "plain")
         for line in _plain_lines(text):
             self.assertLessEqual(len(line), 50)
 
-    def test_wide_bands_unchanged(self):
-        self.assertEqual(banner_mod.select_banner_variant(80), "medium")
+    def test_wide_bands(self):
+        self.assertEqual(banner_mod.select_banner_variant(59), "large")
         self.assertEqual(banner_mod.select_banner_variant(120), "large")
         self.assertEqual(
-            [line.strip() for line in banner_mod.banner_text(80)
-             .split("\n")[:10]],
-            [line.strip() for line in banner_mod.MEDIUM_LINES])
+            [line.strip() for line in banner_mod.banner_text(51)
+             .split("\n")[:3]],
+            [line.strip() for line in banner_mod.COMPACT_LINES])
         self.assertEqual(
             [line.strip() for line in banner_mod.banner_text(120)
              .split("\n")[:5]],

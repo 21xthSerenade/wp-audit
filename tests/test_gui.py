@@ -9,10 +9,15 @@ layers while the real build_category_shortlist engine runs.
 
 import json
 import os
+import re
 import shutil
+import signal
 import socketserver
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -509,6 +514,278 @@ class TestDerivedEntryCount(unittest.TestCase):
     def test_dict_without_known_key_counts_keys(self):
         self.assertEqual(gui_mod._derived_entry_count(
             "tools.json", {"a": 1, "b": 2}), 2)
+
+
+class TestShortlistLogAndFocus(TestShortlist):
+    """B3 (server-side focus) + B5 (fixed-format shortlist log)."""
+
+    def test_shortlist_log_lines_fixed_format(self):
+        query_fn, fetch_fn = self._fake_layers()
+        self.app.hunt_query_fn = query_fn
+        self.app.hunt_fetch_fn = fetch_fn
+        self.app.hunt_version_fetch_fn = lambda slug, kind="plugin": "1.0"
+        lines = []
+        result = self.app.build_shortlist("high", 2, kind="plugin",
+                                          log_fn=lines.append)
+        self.assertIn("[shortlist] stage: gather — category high, "
+                      "count 2, kind plugin", lines)
+        self.assertTrue(any(line.startswith("[shortlist] stage: select")
+                            for line in lines))
+        pattern = re.compile(
+            r"\[shortlist\] fake-\w+ \| installs=\d+ \| patched=\d+ "
+            r"\| (COLD|FRESH|HOT) \| (PICKED|SKIPPED) \(.+\)")
+        candidates = [line for line in lines if pattern.match(line)]
+        self.assertEqual(len(candidates), 7)  # count + 5 evaluated
+        self.assertEqual(sum(1 for line in candidates
+                             if "| PICKED (" in line), 2)
+        self.assertEqual(sum(1 for line in candidates
+                             if "| SKIPPED (" in line), 5)
+        self.assertIn("[shortlist] summary: evaluated=7 pages=1 "
+                      "dedupe_skipped=0 picks=2", lines)
+        self.assertEqual(len(result["picks"]), 2)
+
+    def test_shortlist_focus_defaults_from_settings_low_off(self):
+        # Low OFF in Settings; the request omits focus entirely, so
+        # the server must default it from settings — the Low-only
+        # candidate ranks below the clean one and loses the single
+        # slot.
+        self.app.save_settings({"severity_focus": {"low": False}})
+
+        def query_fn(kind, page, per_page):
+            if page > 1:
+                return []
+            return [{"slug": "low-cve-one", "active_installs": "120,000+"},
+                    {"slug": "clean-one", "active_installs": "120,000+"}]
+
+        def fetch_fn(slug, kind="plugin"):
+            cves = ([{"cvss": 3.0, "published": "2020-01-01"}]
+                    if slug == "low-cve-one" else [])
+            return {
+                "meta": {"name": slug, "slug": slug, "version": "1.0",
+                         "active_installs": "120,000+",
+                         "last_updated": "2020-01-01",
+                         "changelog": "Bug fixes."},
+                "patchstack": {"patched": 1, "present": 0,
+                               "vdp_status": "none"},
+                "cves": cves}
+
+        self.app.hunt_query_fn = query_fn
+        self.app.hunt_fetch_fn = fetch_fn
+        self.app.hunt_version_fetch_fn = lambda slug, kind="plugin": "1.0"
+        result = self.app.build_shortlist("high", 1, kind="plugin")
+        self.assertFalse(
+            result["applied_filters"]["severity_focus"]["low"])
+        self.assertEqual([p["slug"] for p in result["picks"]],
+                         ["clean-one"])
+
+
+class TestSettingsEmptyLabUrl(GuiFixture):
+    """B8: a blank Lab URL field must not fail the whole save."""
+
+    def test_empty_lab_url_saves_ok_and_keeps_previous(self):
+        self.app.save_settings({"lab_url": "http://127.0.0.1:8081"})
+        saved = self.app.save_settings({"lab_url": ""})
+        self.assertEqual(saved["lab_url"], "http://127.0.0.1:8081")
+        saved = self.app.save_settings({"lab_url": "   "})
+        self.assertEqual(saved["lab_url"], "http://127.0.0.1:8081")
+        self.assertEqual(self.app.settings_data()["lab_url"],
+                         "http://127.0.0.1:8081")
+
+    def test_empty_lab_url_on_fresh_config_saves_ok(self):
+        saved = self.app.save_settings({"lab_url": "", "gui_port": 9000})
+        self.assertEqual(saved["gui_port"], 9000)
+        # No previous value: the default lab URL survives the save.
+        self.assertEqual(saved["lab_url"], "http://127.0.0.1:8080")
+
+    def test_nonempty_bad_lab_url_still_rejected(self):
+        with self.assertRaises(ValueError):
+            self.app.save_settings({"lab_url": "http://example.com:8080"})
+
+
+class TestCorpusEngine(GuiFixture):
+    """C9: /api/corpus carries the live engine totals."""
+
+    def test_corpus_data_includes_engine_counts(self):
+        data = self.app.corpus_data()
+        engine = data["engine"]
+        for key in ("total", "probes", "exploits", "payloads",
+                    "tactics", "vectors"):
+            self.assertIn(key, engine, key)
+            self.assertIsInstance(engine[key], int, key)
+            self.assertGreater(engine[key], 0, key)
+        self.assertEqual(
+            engine["total"],
+            engine["probes"] + engine["exploits"] + engine["payloads"]
+            + engine["tactics"] + engine["vectors"])
+
+
+class TestShortlistJob(GuiFixture):
+    """B5: the shortlist build runs as a background job."""
+
+    def _install_fakes(self):
+        self.app.hunt_query_fn = lambda kind, page, per_page: (
+            [] if page > 1 else [
+                {"slug": "fake-%d" % i, "active_installs": "120,000+"}
+                for i in range(8)])
+        self.app.hunt_fetch_fn = lambda slug, kind="plugin": {
+            "meta": {"name": slug, "slug": slug, "version": "1.0",
+                     "active_installs": "120,000+",
+                     "last_updated": "2020-01-01", "changelog": ""},
+            "patchstack": {"patched": 1, "present": 0,
+                           "vdp_status": "none"},
+            "cves": []}
+        self.app.hunt_version_fetch_fn = lambda slug, kind="plugin": "1.0"
+
+    def test_shortlist_job_builds_and_returns_result(self):
+        self._install_fakes()
+        job = gui_mod.start_shortlist_job(
+            self.app, {"category": "high", "count": 2, "kind": "plugin"})
+        job.thread.join(timeout=15)
+        self.assertEqual(job.status, "done")
+        self.assertEqual(len(job.result["picks"]), 2)
+        self.assertEqual(job.result["evaluated"], 7)
+        self.assertIn("file", job.result)
+        self.assertTrue(any("[shortlist] summary:" in line
+                            for line in job.log_lines))
+        self.assertTrue(any(line.startswith("[shortlist] fake-")
+                            for line in job.log_lines))
+
+    def test_shortlist_job_fails_on_bad_category(self):
+        self._install_fakes()
+        job = gui_mod.start_shortlist_job(
+            self.app, {"category": "nope", "count": 5})
+        job.thread.join(timeout=15)
+        self.assertEqual(job.status, "failed")
+        self.assertIn("unknown install category", job.error)
+
+
+class TestQueueRun(GuiFixture):
+    """B6/B7: queue-run job, live status derivation, real pause."""
+
+    def _install_instant_runner(self):
+        def fake_runner(app, job):
+            job.append_log("[10:00:00] audit %s done." % job.slug)
+            return 0
+        self.app.job_runner = fake_runner
+
+    def test_queue_run_job_runs_targets_sequentially(self):
+        self._install_instant_runner()
+        self.app.queue_update("add", slugs=["fake-one", "fake-two"])
+        job = gui_mod.start_queue_run_job(self.app)
+        job.thread.join(timeout=15)
+        self.assertEqual(job.status, "done")
+        self.assertEqual([r["slug"] for r in job.result["results"]],
+                         ["fake-one", "fake-two"])
+        self.assertTrue(all(r["status"] == "done"
+                            for r in job.result["results"]))
+        state = self.app.queue_state()
+        self.assertEqual(state["done"]["fake-one"]["status"], "done")
+        self.assertEqual(state["done"]["fake-two"]["status"], "done")
+        self.assertEqual(state["run"]["status"], "done")
+        self.assertEqual(state["run"]["remaining"], 0)
+        self.assertIn("queue: [1/2] audit fake-one ...",
+                      "\n".join(job.log_lines))
+
+    def test_queue_run_rejects_empty_queue(self):
+        with self.assertRaises(ValueError):
+            gui_mod.start_queue_run_job(self.app)
+
+    def test_second_queue_run_while_active_rejected(self):
+        started = threading.Event()
+
+        def blocking_runner(app, job):
+            started.set()
+            time.sleep(5)
+            return 0
+
+        self.app.queue_runner = blocking_runner
+        self.app.queue_update("add", slugs=["fake-one"])
+        job = gui_mod.start_queue_run_job(self.app)
+        try:
+            self.assertTrue(started.wait(timeout=5))
+            with self.assertRaises(ValueError):
+                gui_mod.start_queue_run_job(self.app)
+            stopped = gui_mod.stop_queue_job(self.app)
+            self.assertIsNotNone(stopped)
+        finally:
+            job.thread.join(timeout=10)
+        self.assertEqual(job.status, "stopped")
+
+    def test_queue_state_derives_live_statuses(self):
+        self.app.queue_update("add", slugs=["fake-one", "fake-two"])
+        job = gui_mod.Job("test-live", "queue")
+        job.status = "running"
+        job.current_slug = "fake-one"
+        with self.app._jobs_lock:
+            self.app._jobs[job.id] = job
+            self.app._queue_job_id = job.id
+        state = self.app.queue_state()
+        by_slug = {i["slug"]: i["status"] for i in state["items"]}
+        self.assertEqual(by_slug["fake-one"], "running")
+        self.assertEqual(by_slug["fake-two"], "queued")
+        self.assertEqual(state["run"]["status"], "running")
+        self.assertEqual(state["run"]["current_slug"], "fake-one")
+        self.assertEqual(state["run"]["remaining"], 2)
+        job.paused = True
+        job.status = "paused"
+        state = self.app.queue_state()
+        by_slug = {i["slug"]: i["status"] for i in state["items"]}
+        self.assertEqual(by_slug["fake-one"], "paused")
+        self.assertEqual(state["run"]["status"], "paused")
+
+    def test_queue_pause_freezes_subprocess_for_real(self):
+        # The fake audit runner runs a REAL subprocess through the
+        # same Popen pattern the GUI uses (start_new_session=True),
+        # so SIGSTOP/SIGCONT act on a live process group, not a
+        # flag: state T while paused, S/R after resume.
+        def sleep_runner(app, job):
+            proc = subprocess.Popen(
+                ["sleep", "30"], stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True,
+                start_new_session=True)
+            job.proc = proc
+            return proc.wait()
+
+        self.app.job_runner = sleep_runner
+        self.app.queue_update("add", slugs=["fake-one"])
+        job = gui_mod.start_queue_run_job(self.app)
+        try:
+            deadline = time.time() + 10
+            while job.proc is None and time.time() < deadline:
+                time.sleep(0.1)
+            self.assertIsNotNone(job.proc,
+                                 "audit subprocess never started")
+            proc = job.proc
+            self.assertEqual(job.status, "running")
+            paused = gui_mod.pause_queue_job(self.app)
+            self.assertIsNotNone(paused)
+            self.assertEqual(job.status, "paused")
+            time.sleep(0.3)
+            self.assertEqual(gui_mod._proc_state(proc.pid), "T")
+            self.assertIsNone(proc.poll())
+            resumed = gui_mod.resume_queue_job(self.app)
+            self.assertIsNotNone(resumed)
+            self.assertEqual(job.status, "running")
+            time.sleep(0.3)
+            self.assertIn(gui_mod._proc_state(proc.pid), ("S", "R"))
+            stopped = gui_mod.stop_queue_job(self.app)
+            self.assertIsNotNone(stopped)
+            self.assertEqual(job.status, "stopped")
+            proc.wait(timeout=10)
+            self.assertIsNotNone(proc.returncode)
+        finally:
+            if job.proc is not None and job.proc.poll() is None:
+                try:
+                    job.proc.kill()
+                except Exception:
+                    pass
+            job.thread.join(timeout=10)
+        self.assertEqual(job.status, "stopped")
+
+    def test_pause_resume_stop_without_active_run_return_none(self):
+        self.assertIsNone(gui_mod.pause_queue_job(self.app))
+        self.assertIsNone(gui_mod.resume_queue_job(self.app))
+        self.assertIsNone(gui_mod.stop_queue_job(self.app))
 
 
 if __name__ == "__main__":
