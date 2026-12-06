@@ -1,38 +1,43 @@
 {
   "version": 1,
-  "generated_at": "2026-12-06T10:57:10.470073+00:00",
+  "generated_at": "2026-12-06T11:46:59.448242+00:00",
   "generated_by": "wp-audit doctor --update-manifest",
   "note": "Regenerate after any probe-library or CVE-corpus update: wp-audit doctor --update-manifest",
   "files": {
     "probe_library.json.gz.b64": {
-      "sha256": "92c68bde2d308cbdbf1f637704e6eb33bf1735bffc3330dcd1209f1803080efc",
-      "bytes": 264616
+      "sha256": "65c2d21ea18cde7196f8c1070496f69841e0b1b161fb94dab33735c28288df37",
+      "bytes": 537144
     },
     "cve_corpus.sqlite3.gz.b64.part00": {
-      "sha256": "b76d9d7dc3ca1483b8c490c67ec5dbdb2f3e04d3c9c59baa486f2e79755e8852",
+      "sha256": "e0449feba1ca819b10dda138ca117dd0eddc64be877c8c69440d7ca8f4236a89",
       "bytes": 1947226
     },
     "cve_corpus.sqlite3.gz.b64.part01": {
-      "sha256": "1f095a3c9bd234d366b317ac433c0bec383a1a703e8147f940d9e71aa4307eb6",
+      "sha256": "f7bd5831979adf8629fe2f321ad60095dfb240b428eff296e8e19a3ac74bb057",
       "bytes": 1947226
     },
     "cve_corpus.sqlite3.gz.b64.part02": {
-      "sha256": "09f0816c304bf79cf5bb71554afde5b2d493a22f4e39126f9ad9a9e9f1ecdc7d",
+      "sha256": "726e4cf2b95398bc90ae0fc6dba9e5b3a4f13d408d42b1ec7b8c9c06023974e0",
       "bytes": 1947226
     },
     "cve_corpus.sqlite3.gz.b64.part03": {
-      "sha256": "cf4ca109d7280f2362cc8138c66b6a33850780fe78393e626ef91b4749b541f4",
-      "bytes": 1852374
+      "sha256": "9d561ef5e693105a80f0c9d85441517bf0ef4b0ce8e47cb1f4cf6a629fdd39ba",
+      "bytes": 1947226
+    },
+    "cve_corpus.sqlite3.gz.b64.part04": {
+      "sha256": "5419a621d753b957a43898c596db3a720e6f3ee9a7dc944e30f408306635cceb",
+      "bytes": 42184
     }
   },
   "counts": {
-    "probes": 4401,
-    "cve_records": 23612,
-    "cve_ids": 23287,
+    "probes": 8798,
+    "cve_records": 24171,
+    "cve_ids": 23385,
     "tiers": {
-      "A": 857,
-      "B": 1918,
-      "C": 20837
-    }
+      "A": 1566,
+      "B": 6025,
+      "C": 16580
+    },
+    "exploitdb_records": 1131
   }
 }
