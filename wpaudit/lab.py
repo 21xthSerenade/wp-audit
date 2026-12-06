@@ -490,7 +490,15 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             print(_t("install_plugin_failed_upload_http", 'install_plugin failed in step upload (HTTP %s).') % status)
             print(manual)
             return False
-        # 3. search the installed plugin slug + activation nonce in the plugins page
+        # 3. find the installed plugin's main file + its activation
+        # nonce in the plugins page. The activate nonce is PER-PLUGIN:
+        # WordPress checks check_admin_referer('activate-plugin_' .
+        # $plugin), so a nonce harvested from ANOTHER plugin's link
+        # (Akismet, Hello Dolly, ...) dies with 403. Never take the
+        # first "activate" nonce on the page — match the link for THIS
+        # plugin's main file. The plugin= value is URL-encoded in real
+        # WP HTML (plugin=slug%2Ffile.php), so match on the decoded
+        # value.
         _status, plugins_body = _http(
             opener, base + "/wp-admin/plugins.php", timeout=20)
         # guess the main file: <slug>/<slug>.php first, if present in the page
@@ -500,20 +508,37 @@ def install_plugin(lab_url, admin_cookies, zip_path):
                 main_file = candidate
                 break
         if main_file is None:
-            # fallback: search the plugin=<slug>/... pattern in the activation link
-            match = re.search(
-                r"plugin=(" + re.escape(slug) + r"/[^\"'&]+)[^\"']*?"
-                r"_wpnonce=([a-f0-9]{10,})", plugins_body)
-            if not match:
-                print(_t("install_plugin_upload_ok_main_file_missing", 'install_plugin: upload OK but the main file %s was not found in plugins.php — manual activation.') % slug)
-                print(manual)
-                return False
-            main_file = urllib.parse.unquote(match.group(1))
-            activate_nonce = match.group(2)
-        else:
-            activate_nonce = _admin_nonce_from_page(
-                lab_url, jar_path, "/wp-admin/plugins.php", "activate")
-        if not activate_nonce:
+            # fallback: the activation (or deactivation, when already
+            # active) link whose plugin value decodes to <slug>/...
+            for action in ("activate", "deactivate"):
+                for match in re.finditer(
+                        r"action=" + action + r"[^\"' ]*?plugin=([^&\"' ]+)",
+                        plugins_body):
+                    decoded = urllib.parse.unquote(match.group(1))
+                    if decoded.startswith(slug + "/"):
+                        main_file = decoded
+                        break
+                if main_file is not None:
+                    break
+        if main_file is None:
+            print(_t("install_plugin_upload_ok_main_file_missing", 'install_plugin: upload OK but the main file %s was not found in plugins.php — manual activation.') % slug)
+            print(manual)
+            return False
+        activate_nonce = None
+        for match in re.finditer(
+                r"action=activate[^\"' ]*?plugin=([^&\"' ]+)[^\"' ]*?_wpnonce=([a-f0-9]{10,})",
+                plugins_body):
+            if urllib.parse.unquote(match.group(1)) == main_file:
+                activate_nonce = match.group(2)
+                break
+        if activate_nonce is None:
+            # No activate link, but a deactivate link for the same file
+            # means the plugin is already active — nothing to activate.
+            for match in re.finditer(
+                    r"action=deactivate[^\"' ]*?plugin=([^&\"' ]+)",
+                    plugins_body):
+                if urllib.parse.unquote(match.group(1)) == main_file:
+                    return True
             print(_t("install_plugin_upload_ok_activation_nonce_missing", 'install_plugin: upload OK but the activation nonce was not found — activation manual.'))
             print(manual)
             return False

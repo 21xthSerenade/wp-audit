@@ -11,6 +11,18 @@ anything there, so a GET can never carry a nonce (it answers the
 page, ``/wp-admin/plugin-install.php?tab=upload``. The fix fetches
 the form page; the old page is pinned here as nonce-free.
 
+Second regression (2026-12-07, phone lab): the activation step
+failed with HTTP 403. Root cause: the code harvested the FIRST
+"activate" nonce on plugins.php — which belongs to whatever
+inactive plugin sorts first (Akismet, Hello Dolly, ...) — and
+WordPress checks the nonce per plugin
+(check_admin_referer('activate-plugin_' . $plugin)), so it died
+with 403. The fix matches the activation link for THIS plugin's
+main file only. The stub pins both: a decoy Akismet link first,
+and the real main file wp-contact-form-7.php (so the
+<slug>/<slug>.php guess fails and the fallback must read the
+URL-encoded plugin= value).
+
 SAFE tests only: a stub HTTP server on 127.0.0.1 that mimics the
 WordPress admin pages involved. Nothing here contacts a real lab,
 downloads anything, or runs wp-cli.
@@ -33,6 +45,7 @@ from wpaudit import lab as lab_mod
 SLUG = "contact-form-7"
 UPLOAD_NONCE = "abcdef1234567890"
 ACTIVATE_NONCE = "0123456789abcdef"
+AKISMET_NONCE = "deadbeefdeadbeef"
 
 UPLOAD_FORM_HTML = """<html><body>
 <form method="post" enctype="multipart/form-data" class="wp-upload-form"
@@ -49,8 +62,15 @@ ARE_YOU_SURE_HTML = """<html><body>
 
 PLUGINS_HTML = """<html><body>
 <tr><td>Contact Form 7</td></tr>
-<p>contact-form-7/contact-form-7.php</p>
-<a href="plugins.php?action=activate&amp;plugin=contact-form-7%%2Fcontact-form-7.php&amp;_wpnonce=%s">Activate</a>
+<p>contact-form-7/wp-contact-form-7.php</p>
+<a href="plugins.php?action=activate&amp;plugin=akismet%%2Fakismet.php&amp;_wpnonce=%s">Activate</a>
+<a href="plugins.php?action=activate&amp;plugin=contact-form-7%%2Fwp-contact-form-7.php&amp;_wpnonce=%s">Activate</a>
+</body></html>""" % (AKISMET_NONCE, ACTIVATE_NONCE)
+
+PLUGINS_ACTIVE_HTML = """<html><body>
+<tr><td>Contact Form 7</td></tr>
+<p>contact-form-7/wp-contact-form-7.php</p>
+<a href="plugins.php?action=deactivate&amp;plugin=contact-form-7%%2Fwp-contact-form-7.php&amp;_wpnonce=%s">Deactivate</a>
 </body></html>""" % ACTIVATE_NONCE
 
 
@@ -64,9 +84,17 @@ class _StubWPHandler(http.server.BaseHTTPRequestHandler):
          before rendering anything on this POST-only endpoint).
     POST /wp-admin/update.php?action=upload-plugin&_wpnonce=<nonce>
          -> 200 + "successfully installed" when the nonce matches.
-    GET  /wp-admin/plugins.php -> 200 + the plugin row with its
-         activation link carrying an _wpnonce.
-    GET  /wp-admin/plugins.php?action=activate... -> 200.
+    GET  /wp-admin/plugins.php -> 200 + the plugin rows. The page
+         carries TWO activation links — Akismet FIRST (a decoy with
+         its own nonce), then Contact Form 7 — and the main file is
+         the real wp-contact-form-7.php, NOT <slug>/<slug>.php, so
+         the <slug>/<slug>.php guess fails and the fallback must find
+         the file from the activation link (whose plugin= value is
+         URL-encoded, %2F).
+    GET  /wp-admin/plugins.php?action=activate&plugin=...&_wpnonce=...
+         -> 200 only when the nonce belongs to THAT plugin (real
+         WordPress checks check_admin_referer('activate-plugin_' .
+         $plugin)); any other nonce -> 403, like core.
     """
 
     def _send_html(self, status, body):
@@ -85,7 +113,19 @@ class _StubWPHandler(http.server.BaseHTTPRequestHandler):
                 and query.get("action") == ["upload-plugin"]):
             self._send_html(200, ARE_YOU_SURE_HTML)
         elif parsed.path == "/wp-admin/plugins.php":
-            self._send_html(200, PLUGINS_HTML)
+            if query.get("action") == ["activate"]:
+                plugin = query.get("plugin", [None])[0]
+                nonce = query.get("_wpnonce", [None])[0]
+                if (plugin == "contact-form-7/wp-contact-form-7.php"
+                        and nonce == ACTIVATE_NONCE):
+                    self._send_html(
+                        200, "<html><body>Plugin activated.</body></html>")
+                else:
+                    # Wrong plugin's nonce -> core answers 403.
+                    self.send_response(403)
+                    self.end_headers()
+            else:
+                self._send_html(200, PLUGINS_HTML)
         else:
             self.send_response(404)
             self.end_headers()
@@ -106,6 +146,20 @@ class _StubWPHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+class _StubWPActiveHandler(_StubWPHandler):
+    """Same stub, but the plugin is already active: plugins.php
+    carries a deactivate link instead of an activate link."""
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        if (parsed.path == "/wp-admin/plugins.php"
+                and not query.get("action")):
+            self._send_html(200, PLUGINS_ACTIVE_HTML)
+        else:
+            super().do_GET()
 
 
 class LabInstallTest(unittest.TestCase):
@@ -147,12 +201,36 @@ class LabInstallTest(unittest.TestCase):
 
     def test_install_succeeds_end_to_end(self):
         """Upload form nonce -> POST upload -> activation link nonce
-        -> activate. The old code failed at the first step."""
+        -> activate. The old code failed at the first step; the
+        pre-fix activation code failed at the last step (it took the
+        first "activate" nonce on the page — Akismet's — and core
+        answered 403, and its fallback regex never matched the
+        URL-encoded plugin= value of the real main file
+        wp-contact-form-7.php)."""
         with tempfile.TemporaryDirectory() as tmp:
             jar = os.path.join(tmp, "cookies-admin.txt")
             zip_path = self._make_zip(tmp)
             self.assertTrue(
                 lab_mod.install_plugin(self.lab_url, jar, zip_path))
+
+    def test_install_returns_true_when_already_active(self):
+        """No activate link, but a deactivate link for the same file
+        means the plugin is already active — nothing to activate."""
+        server = http.server.HTTPServer(
+            ("127.0.0.1", 0), _StubWPActiveHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                jar = os.path.join(tmp, "cookies-admin.txt")
+                zip_path = self._make_zip(tmp)
+                self.assertTrue(lab_mod.install_plugin(
+                    "http://127.0.0.1:%d" % port, jar, zip_path))
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":
