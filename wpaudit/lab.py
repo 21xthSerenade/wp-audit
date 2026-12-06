@@ -185,15 +185,40 @@ def lab_status(lab_url):
 def wp_login(lab_url, username, password, cookie_dir):
     """Login to wp-login.php, save cookie to jar, return path jar.
 
-    POST log/pwd + testcookie. 302 from wp-login.php = login SUCCESS.
-    Verification: contents jar contain `wordpress_logged_in`, if there is none
-    -> raise ValueError (password wrong / lab dead).
+    A browser loads the login page first (WordPress sets the
+    ``wordpress_test_cookie``), then POSTs log/pwd + testcookie.
+    Without that test cookie WordPress still authenticates the user
+    (the ``wordpress_logged_in`` cookie is set) but answers 200 with
+    the login form instead of the 302 redirect to /wp-admin/ — so
+    this function first GETs wp-login.php (same opener/jar, so the
+    test cookie is collected), then POSTs. Success = the
+    ``wordpress_logged_in`` cookie is present in the jar after the
+    POST (that cookie is the proof of authentication, set only by
+    wp_signon on success) and the status is 200/302/303. A 200
+    without the cookie is still a failure (wrong password / lab
+    down). Stale ``wordpress_logged_in`` cookies from an earlier
+    jar are dropped before the POST so only a fresh cookie counts.
     """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
     os.makedirs(cookie_dir, exist_ok=True)
     jar_path = os.path.join(cookie_dir, "cookies-%s.txt" % username)
     opener, jar = _opener_no_redirect(jar_path)
+    # 1. GET the login page first, like a browser: WordPress sets the
+    # test cookie, which the jar then sends with the POST. Without it
+    # WordPress answers 200 + the form instead of redirecting.
+    try:
+        _http(opener, base + "/wp-login.php", timeout=20)
+    except Exception:
+        pass
+    # 2. Drop any stale logged-in cookies from an earlier jar, so the
+    # check below only sees a cookie set by THIS login attempt.
+    try:
+        for cookie in list(jar):
+            if cookie.name.startswith("wordpress_logged_in"):
+                jar.clear(cookie.domain, cookie.path, cookie.name)
+    except Exception:
+        pass
     payload = urllib.parse.urlencode({
         "log": username,
         "pwd": password,
@@ -210,12 +235,15 @@ def wp_login(lab_url, username, password, cookie_dir):
         jar.save(jar_path, ignore_discard=True, ignore_expires=True)
     except Exception:
         pass
-    # 302 = redirect to /wp-admin/ = login success; 200 = login form again = failed.
+    # The logged-in cookie is the proof of authentication: WordPress
+    # sets it only on successful sign-on. A 200 that carries it is a
+    # success (WordPress re-displays the form when the test cookie
+    # was missing); a 200 without it is a failure.
     logged_in = False
     if os.path.exists(jar_path):
         with open(jar_path, "r", errors="replace") as handle:
             logged_in = "wordpress_logged_in" in handle.read()
-    if status not in (302, 303) or not logged_in:
+    if not logged_in or status not in (200, 302, 303):
         raise ValueError(
             "login failed for user %r (HTTP %s, cookie wordpress_logged_in "
             "%s found) — check username/password and lab" % (
