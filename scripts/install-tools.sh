@@ -490,6 +490,10 @@ tool_ada() {
         nuclei)
             ada nuclei
             ;;
+        wp-cli)
+            # The tool is called wp-cli but the binary is `wp`.
+            ada wp
+            ;;
         *) ada "$1" ;;
     esac
 }
