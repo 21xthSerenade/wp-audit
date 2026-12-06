@@ -213,7 +213,7 @@ def format_kv_lines(pairs, width=None, indent=2, overflow="wrap"):
     the LONGEST key in the block (computed dynamically), so all ``:``
     separators sit in exactly the same column::
 
-        "  Version  : v0.1.0"
+        "  Version  : v1.1.0"
         "  Telegram : Connected"
 
     (2-space indent + key padded + ``" : "`` + value.)

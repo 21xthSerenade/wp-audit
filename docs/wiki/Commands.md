@@ -1,6 +1,6 @@
 # Commands
 
-The full command reference for wp-audit v0.1.0. Run `wp-audit --help` for the same list on your machine. The only command still an honest stub is `wp-audit sync` (multi-device sync needs a server, and none exists — it answers with a clear message, not fake results).
+The full command reference for wp-audit v1.1.0. Run `wp-audit --help` for the same list on your machine. The only command still an honest stub is `wp-audit sync` (multi-device sync needs a server, and none exists — it answers with a clear message, not fake results).
 
 ## Audits
 

@@ -33,7 +33,7 @@ except ImportError:  # used as a standalone module (python3 report.py)
         from verdict import draft_patchstack_report as _draft_patchstack_report
     except ImportError:
         _draft_patchstack_report = None
-    _TOOL_VERSION = "0.1.0"
+    _TOOL_VERSION = "1.1.0"
 
 __all__ = ["render_report", "render_ledger_entry",
            "render_patchstack_draft", "render_finding_folders",

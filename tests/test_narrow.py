@@ -128,9 +128,9 @@ class TestTruncateEllipsis(unittest.TestCase):
         self.assertEqual(len(cols), 1)
 
     def test_format_kv_lines_truncate_short_values_unchanged(self):
-        pairs = [("Version", "v0.1.0"), ("Telegram", "Connected")]
+        pairs = [("Version", "v1.1.0"), ("Telegram", "Connected")]
         lines = format_kv_lines(pairs, 80, overflow="truncate")
-        self.assertEqual(lines, ["  Version  : v0.1.0",
+        self.assertEqual(lines, ["  Version  : v1.1.0",
                                  "  Telegram : Connected"])
 
     def test_format_kv_lines_wrap_default_unchanged(self):
