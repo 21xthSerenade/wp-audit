@@ -14,15 +14,21 @@ Command:
     wp-audit cvss [--vector V]   interactive CVSS builder
     wp-audit retest <report>     re-test old audit probes on a new version
     wp-audit cve-retest <slug>   re-test an old CVE fix (code + probe)
-    wp-audit lab up|status|snapshot|restore
+    wp-audit lab up [--profile NAME]|status|snapshot|restore
     wp-audit ledger [show <id>]  see findings parked in the ledger
     wp-audit hunt                build a COLD shortlist automatically
     wp-audit stats               audit scoreboard (generic)
+    wp-audit round-report [dir]  one-round summary markdown (targets, findings, parked, clean)
     wp-audit disclose ...        vendor disclosure email draft (Zephyr path)
     wp-audit hackerone ...       mode HackerOne + trial-report tracker
     wp-audit watch|updatedb      watchlist (real) | updatedb --refresh rebuilds the CVE corpus
-    wp-audit wpcore              check the lab WP version vs the latest
+    wp-audit wpcore [verify]    check the lab WP version vs the latest;
+                                 'verify' checks core files vs the
+                                 official wordpress.org checksums
     wp-audit stage3              run Stage 3 (external tools, lab-only)
+    wp-audit multisite [slug]    multisite checks (network-admin paths,
+                                 subsite isolation, cross-subsite leaks),
+                                 lab-only
     wp-audit notify              test system notification
     wp-audit --version / --help
 
@@ -46,11 +52,32 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 
 from . import __version__, config
 from .utils import http_get, log_step
+
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
 
 # Repo directory = parent of the wpaudit/ package (where lab/lab-up.sh lives).
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,7 +91,8 @@ COMMANDS = ("lab", "theme", "diff", "cvss", "retest", "cve-retest",
             "digest", "doctor", "guard", "credit", "cve-probes", "depgraph",
             "results", "hotspots", "diff-audit", "vault", "h1-ready",
             "bounty", "changelog", "dna", "session", "note", "todo",
-            "sync", "skillgap", "pdf")
+            "sync", "skillgap", "pdf", "fuzz", "threatmodel", "multisite",
+            "draft-check", "round-report", "submissions")
 
 
 # ---------------------------------------------------------------------------
@@ -115,15 +143,14 @@ def validate_lab_url(url, allow_remote=False):
     if host not in config.LOCAL_HOSTS:
         if not allow_remote:
             raise ValueError(
-                "lab-url rejected: host %r not localhost. "
+                _t("lab_url_rejected_host_not_localhost_dyna", "lab-url rejected: host %r not localhost. "
                 "Dynamic audits may only go to the local lab (%s). "
                 "If this is really your own remote lab, run "
                 "again with --allow-remote-lab and its confirmation prompt. "
-                "Never point probes at a live site."
+                "Never point probes at a live site.")
                 % (host or url, ", ".join(sorted(config.LOCAL_HOSTS))))
-        print("WARNING: lab-url %r is not localhost." % url)
-        print("Dynamic probes will be sent to that host. Make sure this is your own lab, "
-              "NOT a live site.")
+        print(_t("warning_lab_url_r_is_not_localhost", 'WARNING: lab-url %r is not localhost.') % url)
+        print(_t("dynamic_probes_will_be_sent_to_that_host", 'Dynamic probes will be sent to that host. Make sure this is your own lab, NOT a live site.'))
         try:
             from . import i18n as _i18n
             answer = input(_i18n.t("confirm_yes_prompt")).strip().lower()
@@ -131,12 +158,63 @@ def validate_lab_url(url, allow_remote=False):
             answer = ""
         if answer not in ("yes", "y"):
             raise ValueError(
-                "Cancelled: remote lab not confirmed.")
+                _t("cancelled_remote_lab_not_confirmed", "Cancelled: remote lab not confirmed."))
         os.environ["WP_AUDIT_ALLOW_REMOTE_LAB"] = "1"
     if parsed.scheme not in ("http", "https"):
-        raise ValueError("lab-url rejected: scheme %r not supported "
-                         "(use http://...)" % parsed.scheme)
+        raise ValueError(_t("lab_url_rejected_scheme_r_not_supported", 'lab-url rejected: scheme %r not supported (use http://...)') % parsed.scheme)
     return url.rstrip("/")
+
+
+# ---------------------------------------------------------------------------
+# Slug-mismatch warning (zip/URL/slug audits)
+# ---------------------------------------------------------------------------
+
+def _confirm_slug_mismatch(info):
+    """Print the loud mismatch banner and ask for confirmation.
+
+    The banner is printed with plain print — always visible, never
+    silenced by --quiet, because auditing the wrong code is a safety
+    matter. The user must type YES to continue, exactly like the
+    --allow-remote-lab confirmation. Anything else, EOF (piped /
+    scripted stdin), or Ctrl-C raises ValueError: a non-interactive
+    run aborts instead of auditing code it did not ask for.
+    """
+    from . import zipinput as _zip_mod
+    for line in _zip_mod.format_slug_mismatch_banner(info):
+        print(line, flush=True)
+    try:
+        from . import i18n as _i18n
+        answer = input(_i18n.t("confirm_yes_prompt")).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer not in ("yes", "y"):
+        raise ValueError(
+            _t("cancelled_slug_mismatch_not_confirmed_re", "Cancelled: slug mismatch not confirmed — refusing to "
+            "audit code whose folder %r does not match %s.")
+            % (info.get("folder") or info.get("derived_slug"),
+               ("requested slug %r" % info["requested"])
+               if info.get("requested")
+               else ("the %s name %r" % (info.get("kind") or "plugin",
+                                         info.get("header_name")))))
+
+
+def _check_slug_mismatch(zip_path, requested_slug=None):
+    """Warn loudly when a zip's top-level folder does not match the
+    requested slug / the plugin-theme name in its headers.
+
+    No-op (returns the check info dict) when the names agree. On a
+    mismatch the banner is printed and confirmation is required (see
+    _confirm_slug_mismatch). Returns the info dict from
+    zipinput.slug_mismatch_info in every case (mismatch False when
+    the names agree, True + user confirmed when it returns after a
+    warning).
+    """
+    from . import zipinput as _zip_mod
+    info = _zip_mod.slug_mismatch_info(zip_path, requested_slug)
+    if not info["mismatch"]:
+        return info
+    _confirm_slug_mismatch(info)
+    return info
 
 
 # ---------------------------------------------------------------------------
@@ -151,21 +229,67 @@ def lab_up(lab_url):
     """Start lab via lab/lab-up.sh (idempotent, print OK! if running)."""
     script = _lab_script_path()
     if not os.path.isfile(script):
-        print("lab up: script %s does not exist yet (the lab module is not yet written) — "
-              "the lab cannot be started from here." % script)
+        print(_t("lab_up_script_missing", 'lab up: script %s does not exist yet (the lab module is not yet written) — the lab cannot be started from here.') % script)
         return 1
-    print("Running %s ..." % script)
+    print(_t("running_script", 'Running %s ...') % script)
     try:
         proc = subprocess.run(
             ["bash", script], capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
-        print("lab up: timeout — the lab-up.sh script did not finish within "
-              "5 minutes.")
+        print(_t("lab_up_timeout", 'lab up: timeout — the lab-up.sh script did not finish within 5 minutes.'))
         return 1
     print(proc.stdout, end="")
     if proc.stderr:
         print(proc.stderr, end="", file=sys.stderr)
     return proc.returncode
+
+
+def lab_up_profile(lab_url, profile, wp_dir=None):
+    """Pre-install a lab profile after `lab up` (lab-only).
+
+    Prints the profile plan, logs in as the lab admin (needed for the
+    wp-admin upload fallback when wp-cli is missing), then installs
+    through wpaudit.lab_profiles.install_profile — which calls the
+    existing compat.install_plugin_dependency / lab.install_plugin
+    functions. Returns 0 when every profile item installed, 1 when
+    any item failed, 2 for an unknown profile name.
+    """
+    from . import lab_profiles as profiles_mod
+    try:
+        plan = profiles_mod.profile_plan(profile)
+    except ValueError as exc:
+        print("lab up --profile: %s" % exc)
+        return 2
+    print(_t("lab_profile", "Lab profile %s:") % profile)
+    for line in plan:
+        print("  %s" % line)
+    wp_dir = wp_dir or _default_wp_dir()
+    cookie_dir = tempfile.mkdtemp(prefix="wp-audit-lab-profile-")
+    admin_jar = _lab_admin_login(lab_url, cookie_dir)
+    if admin_jar is None:
+        print(_t("lab_up_profile_lab_admin_login_failed_pl", "lab up --profile: lab admin login failed — plugin "
+              "installs that need the wp-admin upload path cannot run "
+              "(wp-cli installs still work)."))
+    result = profiles_mod.install_profile(
+        profile, lab_url, wp_dir=wp_dir, admin_cookies=admin_jar)
+    for slug in result["installed"]:
+        print(_t("profile_ok", "  profile: %s ... OK") % slug)
+    for step in result["steps"]:
+        if step["ok"]:
+            print(_t("profile_ok", "  profile: %s ... OK") % step["step"])
+    if result["skipped"]:
+        for item in result["skipped"]:
+            print(_t("profile_skipped", "  profile: %s ... skipped (%s)")
+                  % (item["item"], item["detail"]))
+    if result["failed"]:
+        for item in result["failed"]:
+            print(_t("profile_failed", "  profile: %s ... FAILED (%s)")
+                  % (item["item"], item["detail"]))
+        print(_t("lab_up_profile_profile_not_fully_install", "lab up --profile: profile %s NOT fully installed — "
+              "see the FAILED lines above.") % profile)
+        return 1
+    print(_t("lab_up_profile_profile_installed_ok", "lab up --profile: profile %s installed OK.") % profile)
+    return 0
 
 
 def lab_status(lab_url):
@@ -175,12 +299,12 @@ def lab_status(lab_url):
         status = lab_mod.lab_status(lab_url)
         print("Status lab %s:" % lab_url)
         for key in ("mariadb", "php", "wordpress", "http"):
-            print("  %-10s: %s" % (key, status.get(key, "unknown")))
+            print(_t("lab_status_line_fmt", '  %-10s: %s') % (key, status.get(key, _t("unknown", "unknown"))))
         return 0 if status.get("wordpress") else 1
     except ImportError:
         pass
     except Exception as exc:
-        print("lab status: the lab module failed to check: %s" % exc)
+        print(_t("lab_status_check_failed", 'lab status: the lab module failed to check: %s') % exc)
         return 1
     script = _lab_script_path()
     if os.path.isfile(script):
@@ -193,22 +317,21 @@ def lab_status(lab_url):
                 print(proc.stderr, end="", file=sys.stderr)
             return proc.returncode
         except Exception as exc:
-            print("lab status: script failed: %s" % exc)
+            print(_t("lab_status_script_failed", 'lab status: script failed: %s') % exc)
             return 1
-    print("lab status: module lab & script lab-up.sh not yet available — "
-          "minimal HTTP probe to %s" % lab_url)
+    print(_t("lab_status_module_lab_script_missing", 'lab status: module lab & script lab-up.sh not yet available — minimal HTTP probe to %s') % lab_url)
     status, _body = http_get(lab_url, timeout=5)
     if status == 0:
-        print("  http      : unreachable (lab VM not running)")
-        print("  mariadb   : unknown")
-        print("  php       : unknown")
-        print("  wordpress : not running")
+        print(_t("http_unreachable_lab_not_running", '  http      : unreachable (lab VM not running)'))
+        print(_t("mariadb_unknown", '  mariadb   : unknown'))
+        print(_t("php_unknown", '  php       : unknown'))
+        print(_t("wordpress_not_running", '  wordpress : not running'))
         return 1
     print("  http      : %s" % status)
-    print("  mariadb   : unknown (module lab not yet available)")
-    print("  php       : unknown (module lab not yet available)")
-    print("  wordpress : %s" % ("likely running" if status == 200
-                                else "unknown"))
+    print(_t("mariadb_unknown_module_lab_missing", '  mariadb   : unknown (module lab not yet available)'))
+    print(_t("php_unknown_module_lab_not_yet_available", '  php       : unknown (module lab not yet available)'))
+    print(_t("wordpress_status", '  wordpress : %s') % (_t("likely_running", "likely running") if status == 200
+                                else _t("unknown", "unknown")))
     return 0 if status == 200 else 1
 
 
@@ -349,15 +472,15 @@ def list_audits(audits_dir="audits"):
                 or audit.get("audit_date") or audit.get("date") or "?")
         rows.append((slug, version, str(decision), str(date)))
     if not rows:
-        print("No audit in %s yet." % audits_dir)
-        print("Run: wp-audit <slug-plugin>")
+        print(_t("no_audit_in_yet", 'No audit in %s yet.') % audits_dir)
+        print(_t("run_audit_hint", 'Run: wp-audit <slug-plugin>'))
         return 0
-    print("%-28s %-12s %-20s %s" % ("Target", "Version", "Verdict", "Date"))
+    print(_t("audit_list_header_fmt", '%-28s %-12s %-20s %s') % (_t("label_target", "Target"), _t("label_version", "Version"), _t("label_verdict", "Verdict"), _t("label_date", "Date")))
     print("-" * 76)
     for slug, version, decision, date in rows:
         print("%-28s %-12s %-20s %s" % (slug, version, decision, date))
     print("")
-    print("Total: %d audit." % len(rows))
+    print(_t("total_audit", "Total: %d audit.") % len(rows))
     return 0
 
 
@@ -381,36 +504,34 @@ def recheck(slug, opts):
     audits_dir = getattr(opts, "audits_dir", None) or "audits"
     audit_dir = checkpoint_mod.find_audit_dir(audits_dir, slug)
     if not audit_dir:
-        _say("recheck: no audit yet for %s — run the full audit "
-             "first: wp-audit %s" % (slug, slug), quiet)
+        _say(_t("recheck_no_audit_yet", 'recheck: no audit yet for %s — run the full audit first: wp-audit %s') % (slug, slug), quiet)
         return 2
     old_fetch = _read_json(os.path.join(audit_dir, "fetch.json")) or {}
     old_meta = old_fetch.get("meta") or {}
     old_version = old_meta.get("version") or "?"
-    _say("recheck %s: version audit last %s" % (slug, old_version),
+    _say(_t("recheck_version_audit_last", 'recheck %s: version audit last %s') % (slug, old_version),
          quiet)
     meta = fetch_mod.fetch_plugin(slug)
     if meta.get("error"):
-        _say("recheck failed: metadata cannot be retrieved: %s"
+        _say(_t("recheck_metadata_failed", 'recheck failed: metadata cannot be retrieved: %s')
              % meta["error"], quiet)
         return 1
     new_version = meta.get("version") or "?"
     if new_version != old_version:
-        _say("Version bump: %s -> %s. Run audit full to "
-             "directory new." % (old_version, new_version), quiet)
+        _say(_t("version_bump_run_full_audit", 'Version bump: %s -> %s. Run audit full to directory new.') % (old_version, new_version), quiet)
         return run_full_audit(slug, "plugin", opts)
-    _say("Same version (%s). Re-running the old audit probes..."
+    _say(_t("same_version_rerun_probes", 'Same version (%s). Re-running the old audit probes...')
          % new_version, quiet)
     try:
         from . import retest as retest_mod
         result = retest_mod.retest(slug, audit_dir, lab_url, audit_dir)
-        _say("recheck done: %s" % result.get("summary", result), quiet)
+        _say(_t("recheck_done_s", 'recheck done: %s') % result.get("summary", result), quiet)
         return 0
     except ImportError:
-        _say("recheck: module retest not yet available.", quiet)
+        _say(_t("recheck_module_retest_not_yet_available", 'recheck: module retest not yet available.'), quiet)
         return 1
     except Exception as exc:
-        _say("recheck failed: %s" % exc, quiet)
+        _say(_t("recheck_failed_s", 'recheck failed: %s') % exc, quiet)
         return 1
 
 # ---------------------------------------------------------------------------
@@ -504,8 +625,7 @@ def _append_stage_summary(report_path, stages, tool_versions):
     for name in sorted(tool_versions):
         lines.append("- %s: %s" % (name, tool_versions[name]))
     lines.append("")
-    lines.append("_No results folder = clean: if there is none folder "
-                 "`results-<slug>/`, audit this find 0 finding._")
+    lines.append(_t("no_results_folder_clean_note", '_No results folder = clean: if there is none folder `results-<slug>/`, audit this find 0 finding._'))
     lines.append("")
     try:
         with open(report_path, "a", encoding="utf-8") as fh:
@@ -527,8 +647,8 @@ def _timebox_hit(deadline, out_dir, slug, kind, version, completed,
         _save_checkpoint(out_dir, slug, kind, version, completed, stage)
     except Exception:
         pass
-    print("Time-box hit (--max-time): audit paused at stage %s — "
-          "checkpoint saved, resume with `wp-audit resume %s`."
+    print(_t("time_box_hit_max_time_audit_paused_at_st", "Time-box hit (--max-time): audit paused at stage %s — "
+          "checkpoint saved, resume with `wp-audit resume %s`.")
           % (stage, slug))
     return True
 
@@ -540,7 +660,7 @@ def _parse_max_time_fallback(spec):
     """
     text = str(spec or "").strip().lower()
     if not text:
-        raise ValueError("empty --max-time")
+        raise ValueError(_t("empty_max_time", "empty --max-time"))
     mult = {"s": 1, "m": 60, "h": 3600}
     if text[-1] in mult:
         number, unit = text[:-1], text[-1]
@@ -549,10 +669,10 @@ def _parse_max_time_fallback(spec):
     try:
         value = int(number)
     except ValueError:
-        raise ValueError("unknown format: %r (example: 30m, 2h, 90s)"
+        raise ValueError(_t("unknown_duration_format", 'unknown format: %r (example: 30m, 2h, 90s)')
                          % spec)
     if value <= 0:
-        raise ValueError("--max-time must > 0")
+        raise ValueError(_t("max_time_must_be_positive", '--max-time must > 0'))
     return value * mult[unit]
 
 
@@ -579,7 +699,8 @@ def _load_cached_audit(audits_dir, slug):
 
 
 def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
-                  max_time_seconds, quiet=False, tactics_budget=None):
+                  max_time_seconds, quiet=False, tactics_budget=None,
+                  meta_override=None):
     """Audit plan WITHOUT execution whatever (spec #10 dry-run).
 
     No network fetch, no zip download, no lab.
@@ -587,8 +708,22 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
     use plan generic (type "other", all vector priority).
     Print the EXACT counts: X tactics, Y probes, Z exploits.
     Return exit code 0.
+
+    meta_override: for a local-zip audit, the target identity read
+    from the zip itself (slug/version/name) — used for display instead
+    of the generic plan meta, since no wordpress.org lookup happens.
     """
     from . import i18n as _i18n
+    # Audit preset (--preset / menu): validate early — an unknown
+    # preset is a hard error, same as a bad --tactics value. (The
+    # vector override below runs inside a try/except that swallows
+    # errors, so validation must happen here, not there.)
+    _preset_name = getattr(opts, "preset", None)
+    if _preset_name:
+        from . import presets as _presets_mod
+        if _presets_mod.get_preset(_preset_name) is None:
+            raise ValueError(_t("unknown_preset_quick_full_deep", "unknown preset: %s (quick/full/deep)")
+                             % _preset_name)
     cached = _load_cached_audit(audits_dir, slug)
     if cached:
         fetch = cached["fetch"]
@@ -604,6 +739,10 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
         matrix = {"plugin_type": "other", "priority_vectors": []}
         cves = []
         source_note = "no cache — generic plan"
+    if meta_override is not None:
+        meta = dict(meta_override)
+        source_note = "local zip file — %s" % (
+            meta_override.get("name") or slug)
     plugin_type = matrix.get("plugin_type") or "other"
     static_findings = static.get("findings") or []
     try:
@@ -613,6 +752,15 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
             matrix = dict(matrix)
             matrix["priority_vectors"] = matrix_mod.priority_vectors(
                 plugin_type)
+        # Audit preset (--preset / menu): override the vector set so
+        # the dry-run plan shows the vectors that would actually run.
+        # (Validated at the top of this function.)
+        if _preset_name:
+            from . import presets as _presets_mod
+            matrix = dict(matrix)
+            matrix["priority_vectors"] = _presets_mod.preset_vectors(
+                _preset_name, plugin_type,
+                default_vectors=matrix.get("priority_vectors"))
         plan = probes_mod.build_plan(
             plugin_type, static_findings, matrix, focus=focus)
     except Exception:
@@ -654,16 +802,18 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
     print(_i18n.t("dry_run", lang=lang))
     print("  Target: %s %s (%s)" % (slug, meta.get("version") or "?",
                                      kind))
-    print("  Source: %s" % source_note)
-    print("  Plugin type: %s" % plugin_type)
-    print("  Priority vectors: %s"
+    print(_t("source", "  Source: %s") % source_note)
+    print(_t("plugin_type", "  Plugin type: %s") % plugin_type)
+    if _preset_name:
+        print(_t("audit_preset", "  Audit preset: %s") % _preset_name)
+    print(_t("priority_vectors", "  Priority vectors: %s")
           % ", ".join(matrix.get("priority_vectors") or []))
-    print("  Static findings (cached): %d" % len(static_findings))
-    print("  Probes planned: %d (+ %d CVE-derived)"
+    print(_t("static_findings_cached", "  Static findings (cached): %d") % len(static_findings))
+    print(_t("runnable_probes_planned_library_cve_deri", "  Runnable probes planned (library): %d (+ %d CVE-derived)")
           % (len(plan), len(cve_probes)))
-    print("  Tactics (mutation engine): %d (budget: %d)"
+    print(_t("tactics_mutation_engine_budget", "  Tactics (mutation engine): %d (budget: %d)")
           % (counts["tactics"], tactics_budget or 0))
-    print("  Exploits (template library): %d" % counts["exploits"])
+    print(_t("exploits_template_library", "  Exploits (template library): %d") % counts["exploits"])
     # Binder counts (v1.1): (target, param, bug-class) bindings from
     # the cached static analysis — pure, no execution.
     binder_counts = None
@@ -674,28 +824,181 @@ def _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
     except Exception:
         binder_counts = None
     if binder_counts:
-        print("  Binder (mass tactics bound to endpoints): "
+        print(_t("binder_mass_tactics_bound_to_endpoints_b", "  Binder (mass tactics bound to endpoints): "
               "%d bindings across %d targets — %d screen probes "
               "planned, %d deferred, %d unbound sinks, %d skipped "
-              "entry points"
+              "entry points")
               % (binder_counts["bindings"], binder_counts["targets"],
                  binder_counts["screen_probes"],
                  binder_counts["deferred_bindings"],
                  binder_counts["unbound_sinks"],
                  binder_counts["skipped_entries"]))
-    print("  TOTAL probes to run: %d" % counts["probes"])
-    print("  NOTE: binder mass probes run in Stage 2 within the "
+    print(_t("total_probe_runs_in_plan_one_run_per_tac", "  TOTAL probe runs in plan: %d (one run per tactic; "
+          "library probes included)") % counts["probes"])
+    print(_t("note_binder_mass_probes_run_in_stage_2_w", "  NOTE: binder mass probes run in Stage 2 within the "
           "tactics budget (library probes first, then binder screen "
           "probes; screen hits are confirmed with a control pair "
-          "before they count as findings).")
+          "before they count as findings)."))
     if max_time_seconds:
-        print("  Max time: %d seconds" % max_time_seconds)
-    print("  Lab: %s (not touched in dry-run)"
+        print(_t("max_time_seconds", "  Max time: %d seconds") % max_time_seconds)
+    print(_t("lab_not_touched_in_dry_run", "  Lab: %s (not touched in dry-run)")
           % (getattr(opts, "lab_url", None)
              or "http://127.0.0.1:8080"))
-    print("  (Nothing executed — plan only.)")
+    print(_t("compat_pre_check_runs_after_stage_1_targ", "  Compat pre-check: runs after Stage 1 (target requirements "
+          "vs lab WordPress/PHP/plugins); missing dependencies are "
+          "auto-installed in the lab, never a reason to abort — "
+          "anything that cannot be installed is noted in the "
+          "coverage statement. --skip-compat-check turns it off."))
+    print(_t("nothing_executed_plan_only", "  (Nothing executed — plan only.)"))
     print("")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# Audit source: wordpress.org slug, local ZIP, or direct download URL
+# ---------------------------------------------------------------------------
+
+def _resolve_audit_source(slug, kind, opts, allow_download=True):
+    """Work out what is being audited, from the CLI input.
+
+    Returns a dict: mode ("slug" | "zip" | "url"), slug, kind, version,
+    name, zip_path (local file, for zip mode), download_url (normalized,
+    for url mode), temp_dir (None — the URL is downloaded later, in
+    Stage 0, once the audit directory exists).
+
+    - ``wp-audit <slug>`` → mode "slug" (wordpress.org, as before).
+    - ``wp-audit ./plugin.zip`` / ``wp-audit --zip <path>`` → mode
+      "zip": the file is read and validated now (plugin/theme header),
+      slug + kind + version come from the zip itself.
+    - ``wp-audit --url <url>`` → mode "url": only the URL is
+      normalized now (Google Drive share links converted); the
+      download + validation happen in Stage 0. slug/version are
+      unknown until then (None here).
+
+    Raises ValueError on conflicting or invalid input (the caller
+    prints it as "Error: ..." and exits 1). Never downloads anything
+    when allow_download is False (dry-run).
+    """
+    from . import zipinput as _zip_mod
+    zip_opt = getattr(opts, "zip", None)
+    url_opt = getattr(opts, "url", None)
+    if zip_opt and url_opt:
+        raise ValueError(_t("use_only_one_of_zip_and_url_not_both", "use only one of --zip and --url, not both"))
+    if slug and (zip_opt or url_opt):
+        raise ValueError(
+            _t("give_either_a_slug_or_zip_url_not_both_g", "give either a slug or --zip/--url, not both (got slug %r "
+            "with %s)") % (slug, "--zip" if zip_opt else "--url"))
+    if zip_opt:
+        if not os.path.isfile(zip_opt):
+            raise ValueError(_t("zip_file_not_found", "zip file not found: %s") % zip_opt)
+        info = _zip_mod.inspect_zip(zip_opt)
+        # Slug-mismatch check: no requested slug here (the identity
+        # comes from the zip), so this compares the folder against
+        # the plugin/theme name in the headers — a renamed folder or
+        # a zip holding a different plugin than its folder suggests
+        # must not sail into the audit unnoticed.
+        mismatch = _check_slug_mismatch(zip_opt)
+        if info["kind"] != kind:
+            _say(_t("detected_from_the_zip_overrides_kind", "Detected %s %s from the zip (overrides --kind %s).")
+                 % (info["kind"], info["slug"], kind))
+        return {"mode": "zip", "slug": info["slug"],
+                "kind": info["kind"],
+                "version": info["version"] or "unknown",
+                "name": info["name"],
+                "zip_path": os.path.abspath(zip_opt),
+                "download_url": None, "temp_dir": None,
+                "slug_mismatch_confirmed": bool(mismatch["mismatch"])}
+    if url_opt:
+        if not allow_download:
+            raise ValueError(
+                _t("dry_run_cannot_plan_a_url_audit_without", "--dry-run cannot plan a --url audit without "
+                "downloading the file first — download it and use "
+                "--zip, or run the audit without --dry-run"))
+        norm_url = _zip_mod.normalize_download_url(url_opt)
+        return {"mode": "url", "slug": None, "kind": kind,
+                "version": None, "name": None, "zip_path": None,
+                "download_url": norm_url, "temp_dir": None}
+    if slug and slug.lower().endswith(".zip"):
+        if os.path.isfile(slug):
+            info = _zip_mod.inspect_zip(slug)
+            mismatch = _check_slug_mismatch(slug)
+            if info["kind"] != kind:
+                _say(_t("detected_from_the_zip_overrides_kind", "Detected %s %s from the zip (overrides --kind %s).")
+                     % (info["kind"], info["slug"], kind))
+            return {"mode": "zip", "slug": info["slug"],
+                    "kind": info["kind"],
+                    "version": info["version"] or "unknown",
+                    "name": info["name"],
+                    "zip_path": os.path.abspath(slug),
+                    "download_url": None, "temp_dir": None,
+                    "slug_mismatch_confirmed":
+                        bool(mismatch["mismatch"])}
+        raise ValueError(
+            _t("zip_file_not_found_a_positional_argument", "zip file not found: %s (a positional argument ending in "
+            ".zip is read as a local file, not a slug)") % slug)
+    if not slug:
+        raise ValueError(
+            _t("no_target_give_a_slug_wp_audit_slug_a_pa", "no target — give a slug (wp-audit <slug>), a path to a "
+            ".zip file, --zip <path>, or --url <url>"))
+    return {"mode": "slug", "slug": slug, "kind": kind,
+            "version": None, "name": slug, "zip_path": None,
+            "download_url": None, "temp_dir": None}
+
+
+def _stage1_local_zip(source, out_dir, slug):
+    """Local zip path for Stage 1 of a zip/URL audit.
+
+    Order: (1) a copy already staged in the audit dir (a previous
+    Stage 1 attempt put it there), (2) the zip_path on record when
+    it still exists on disk — the original local file (zip mode) or
+    the temp download (url mode), (3) a fresh download (url mode —
+    resume after an interrupted Stage 0/1). Raises ValueError when
+    no copy is available anymore.
+    """
+    staged = os.path.join(out_dir, "source", slug + ".zip")
+    if os.path.isfile(staged):
+        return staged
+    existing = source.get("zip_path")
+    if existing and os.path.isfile(existing):
+        return existing
+    if source.get("mode") == "url" and source.get("download_url"):
+        from . import zipinput as _zip_mod
+        import shutil
+        import tempfile
+        tmp_dir = tempfile.mkdtemp(prefix="wp-audit-url-")
+        tmp_zip = os.path.join(tmp_dir, "download.zip")
+        try:
+            _zip_mod.download_url_zip(source["download_url"], tmp_zip)
+        except Exception:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise
+        # Resume re-download: the mismatch check runs again unless
+        # the original run already confirmed it (recorded in
+        # fetch.json as slug_mismatch_confirmed).
+        if not source.get("slug_mismatch_confirmed"):
+            mismatch = _check_slug_mismatch(tmp_zip)
+            source["slug_mismatch_confirmed"] = bool(
+                mismatch["mismatch"])
+        source["zip_path"] = tmp_zip
+        source["temp_dir"] = tmp_dir
+        return tmp_zip
+    raise ValueError(
+        _t("local_zip_for_is_no_longer_available_mod", "local zip for %s is no longer available (mode %s) — re-run "
+        "the audit with --zip/--url") % (slug, source.get("mode")))
+
+
+def _cleanup_source_temp(source):
+    """Remove the temporary download dir of a URL audit, if any.
+
+    Only the temp dir is removed — the copy staged in the audit dir
+    (out_dir/source/<slug>.zip) follows the normal --keep-zip rules,
+    and a user-supplied local file is never touched.
+    """
+    import shutil
+    tmp_dir = (source or {}).get("temp_dir")
+    if tmp_dir and os.path.isdir(tmp_dir):
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        source["temp_dir"] = None
 
 
 def run_full_audit(slug, kind, opts, resume_from=None):
@@ -753,7 +1056,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         except Exception:
             pass
     # Tactic budget (spec #11): --tactics takes precedence over settings
-    # (default 50000, range 1..99999, streaming — not cap 10 thousand).
+    # (default 50000, range 1..132125, streaming — not cap 10 thousand).
     try:
         from . import settings as _settings_mod
         _tactics_raw = getattr(opts, "tactics", None)
@@ -764,8 +1067,34 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         raise ValueError(str(exc))
     except Exception:
         tactics_budget = 50000
+    # Audit preset (menu / --preset): a preset bundles a tactics
+    # budget + a vector set. The preset budget overrides --tactics
+    # and the settings budget; the vector set is applied to the
+    # Stage 1 matrix below. Unknown preset -> hard error, same as a
+    # bad --tactics value (never silently run the wrong preset).
+    _preset_name = getattr(opts, "preset", None)
+    if _preset_name:
+        try:
+            from . import presets as _presets_mod
+            _preset = _presets_mod.get_preset(_preset_name)
+            if _preset is None:
+                raise ValueError(
+                    _t("unknown_preset_quick_full_deep", "unknown preset: %s (quick/full/deep)") % _preset_name)
+            tactics_budget = _preset["tactics"]
+        except ValueError:
+            raise
+        except Exception:
+            pass
     # Destructive-probe guard (spec #11 P2): read-only default.
     allow_destructive = bool(getattr(opts, "allow_destructive", False))
+    # Audit source (zip/URL input): resolve what is being audited.
+    # Zip mode: slug/kind/version come from the file itself. URL mode:
+    # they are still unknown here (downloaded + validated in Stage 0).
+    # Dry-run never downloads, so --url is refused by the resolver.
+    source = _resolve_audit_source(slug, kind, opts,
+                                   allow_download=not dry_run)
+    slug = source["slug"] or slug
+    kind = source["kind"]
     # Time-boxing (spec #10): --max-time limit duration audit;
     # if it expires, audit checkpoint + clean stop (resumable).
     max_time_seconds = None
@@ -777,7 +1106,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         except ImportError:
             max_time_seconds = _parse_max_time_fallback(_max_time_raw)
         except ValueError as exc:
-            raise ValueError("--max-time: %s" % exc)
+            raise ValueError(_t("max_time", "--max-time: %s") % exc)
     _deadline = (time.time() + max_time_seconds
                  if max_time_seconds else None)
     if getattr(opts, "no_color", False):
@@ -790,7 +1119,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         out_dir = resume_from.get("out_dir") or out_dir
         completed = set(resume_from.get("completed_stages") or [])
         kind = resume_from.get("kind") or kind
-    if not out_dir and not resume_from:
+    if not out_dir and not resume_from and slug:
+        # (URL audits have no slug yet — the download in Stage 0
+        # derives it; they resume via `wp-audit resume <slug>`.)
         latest = checkpoint_mod.find_audit_dir(audits_dir, slug)
         if latest:
             cp = checkpoint_mod.load_checkpoint(latest)
@@ -799,16 +1130,42 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 completed = set(cp.get("completed_stages") or [])
                 out_dir = cp.get("out_dir") or latest
                 kind = cp.get("kind") or kind
-                _say("Auto-resume: continue the audit %s interrupted in "
-                     "stage %s." % (slug, cp.get("stage")), quiet)
+                _say(_t("auto_resume_continue_interrupted", 'Auto-resume: continue the audit %s interrupted in stage %s.') % (slug, cp.get("stage")), quiet)
     # ---- --dry-run (spec #10): plan ONLY, without execution whatever.
     # No network fetch, no zip download, no lab.
     # (First dry-run running after Stage 1 — that downloaded the zip;
     # now dry-run is actually execution-free.)
     if dry_run:
+        meta_override = None
+        if source["mode"] == "zip":
+            meta_override = {"slug": slug, "version": source["version"],
+                             "name": source["name"],
+                             "active_installs": "?", "source": "zip"}
         return _dry_run_plan(slug, kind, opts, audits_dir, focus, lang,
                              max_time_seconds, quiet=quiet,
-                             tactics_budget=tactics_budget)
+                             tactics_budget=tactics_budget,
+                             meta_override=meta_override)
+    # ---- Pre-audit core integrity check (wpcore): verify the lab's
+    # WordPress core files against the official wordpress.org checksums
+    # before any stage runs. WARN, never block (decision documented in
+    # wpaudit/wpcore.py): a tampered lab core makes dynamic results less
+    # representative, never unsafe — the lab is local-only with dummy
+    # data, and static analysis never touches the lab at all. The check
+    # never crashes the audit and never claims "clean" when it could not
+    # verify. --skip-core-check turns it off.
+    core_check = None
+    compat_data = {}
+    if not getattr(opts, "skip_core_check", False):
+        try:
+            from . import wpcore as _wpcore_mod
+            core_check = _wpcore_mod.pre_audit_core_check(
+                lab_url, wp_dir=getattr(opts, "wp_dir", None))
+            for _line in _wpcore_mod.format_core_check_banner(core_check):
+                _say(_line, quiet)
+        except Exception as _exc:  # never fail the audit on the check
+            _say(_t("core_integrity_check_failed_to_run_the_l", "Core integrity check failed to run (%s) — the lab "
+                 "core could NOT be verified; audit continues.") % _exc,
+                 quiet)
     # Event log (spec #9 P1): audit started (dry-run not audit).
     try:
         from . import events as _events_mod
@@ -848,18 +1205,97 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         cves = fetch_data.get("cves") or []
         warnings = fetch_data.get("warnings") or []
     else:
-        _say("Fetching plugin info for %s ... " % slug, quiet)
-        meta = (fetch_mod.fetch_plugin(slug) if kind == "plugin"
-                else fetch_mod.fetch_theme(slug))
-        if meta.get("error"):
-            _say("Fetch failed: %s" % meta["error"], quiet)
-            return 1
-        ps = fetch_mod.fetch_patchstack(slug, kind=kind)
-        cves = fetch_mod.fetch_cve_history(
-            slug, token=os.environ.get("WPSCAN_TOKEN"), kind=kind)
-        warnings = fetch_mod.freshness_gate(meta, ps)
-        fetch_data = {"meta": meta, "patchstack": ps, "cves": cves,
-                      "warnings": warnings, "date": _today()}
+        if source["mode"] in ("zip", "url"):
+            # Local file / direct URL: no wordpress.org metadata
+            # exists for this source — the identity comes from the
+            # zip headers. Patchstack + CVE history are still tried
+            # best-effort by the derived slug (their failures are
+            # recorded as "not confirmed", never fatal).
+            if source["mode"] == "url":
+                _say(_t("downloading", "Downloading %s ... ") % source["download_url"],
+                     quiet)
+                import shutil
+                import tempfile
+                from . import zipinput as _zip_mod
+                tmp_dir = tempfile.mkdtemp(prefix="wp-audit-url-")
+                tmp_zip = os.path.join(tmp_dir, "download.zip")
+                try:
+                    info = _zip_mod.download_url_zip(
+                        source["download_url"], tmp_zip)
+                except Exception:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                    raise
+                source["slug"] = info["slug"]
+                source["kind"] = info["kind"]
+                source["version"] = info["version"] or "unknown"
+                source["name"] = info["name"]
+                source["zip_path"] = tmp_zip
+                source["temp_dir"] = tmp_dir
+                slug = info["slug"]
+                kind = info["kind"]
+                _say(_t("downloaded", "Downloaded %s %s (%s).")
+                     % (info["kind"], info["slug"], source["version"]),
+                     quiet)
+                # Slug-mismatch check (same as zip mode): the download
+                # may hold a different plugin than the URL suggested.
+                # Runs here, before Stage 1 extracts or analyzes
+                # anything; a confirmed mismatch is recorded so a
+                # later resume does not ask again.
+                mismatch = _check_slug_mismatch(tmp_zip)
+                source["slug_mismatch_confirmed"] = bool(
+                    mismatch["mismatch"])
+            meta = {"kind": kind, "slug": slug, "name": source["name"],
+                    "version": source["version"],
+                    "author": None, "requires": None, "tested": None,
+                    "requires_php": None, "active_installs": None,
+                    "last_updated": None,
+                    "download_link": source.get("download_url"),
+                    "homepage": None, "changelog": "",
+                    "source": source["mode"], "is_latest": False,
+                    "error": None}
+            ps = fetch_mod.fetch_patchstack(slug, kind=kind)
+            cves = fetch_mod.fetch_cve_history(
+                slug, token=os.environ.get("WPSCAN_TOKEN"), kind=kind)
+            warnings = [
+                "Source is a %s, not a wordpress.org slug — install "
+                "counts, last-updated date and the latest-version "
+                "check are unavailable; scope checks must be done "
+                "manually before any submission."
+                % ("local zip file" if source["mode"] == "zip"
+                   else "direct download URL")]
+            if isinstance(ps, dict) and ps.get("error"):
+                warnings.append("Patchstack unconfirmed: %s"
+                                % ps["error"])
+            fetch_data = {"meta": meta, "patchstack": ps, "cves": cves,
+                          "warnings": warnings, "date": _today(),
+                          "source": {"mode": source["mode"],
+                                     "zip_path": source.get("zip_path"),
+                                     "download_url":
+                                         source.get("download_url"),
+                                     "temp_dir":
+                                         source.get("temp_dir"),
+                                     "slug_mismatch_confirmed":
+                                         bool(source.get(
+                                             "slug_mismatch_confirmed"))}}
+        else:
+            _say(_t("fetching_plugin_info_for", "Fetching plugin info for %s ... ") % slug, quiet)
+            meta = (fetch_mod.fetch_plugin(slug) if kind == "plugin"
+                    else fetch_mod.fetch_theme(slug))
+            if meta.get("error"):
+                _say(_t("fetch_failed_s", 'Fetch failed: %s') % meta["error"], quiet)
+                return 1
+            ps = fetch_mod.fetch_patchstack(slug, kind=kind)
+            cves = fetch_mod.fetch_cve_history(
+                slug, token=os.environ.get("WPSCAN_TOKEN"), kind=kind)
+            warnings = fetch_mod.freshness_gate(meta, ps)
+            fetch_data = {"meta": meta, "patchstack": ps, "cves": cves,
+                          "warnings": warnings, "date": _today()}
+    # Effective source for Stage 1: a resumed audit reads it from
+    # fetch.json (the original --zip/--url is not on the resume
+    # command line); a fresh audit uses the resolved source.
+    effective_source = source
+    if isinstance(fetch_data, dict) and fetch_data.get("source"):
+        effective_source = fetch_data["source"]
     version = meta.get("version") or "?"
     # Field mapping for report/audit.json: fetch_plugin returns
     # the latest version as-is (is_latest None) — because we always
@@ -876,9 +1312,16 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     os.makedirs(out_dir, exist_ok=True)
     log_path = os.path.join(out_dir, "progress.log")
     _write_json(os.path.join(out_dir, "fetch.json"), fetch_data)
+    if core_check:
+        # Full core-check result lives next to fetch.json; its warnings
+        # also join the report warnings so the report carries them.
+        _write_json(os.path.join(out_dir, "core-check.json"), core_check)
+        for _w in core_check.get("warnings") or []:
+            if _w not in warnings:
+                warnings.append(_w)
     _log(log_path,
-         "Stage 0 done: %s %s, %s installs, Patchstack %s present / %s "
-         "patched, %d CVE entries, %d freshness warnings."
+         _t("stage_0_done_installs_patchstack_present", "Stage 0 done: %s %s, %s installs, Patchstack %s present / %s "
+         "patched, %d CVE entries, %d freshness warnings.")
          % (meta.get("name") or slug, version,
             meta.get("active_installs") or "?",
             ps.get("present", "?"), ps.get("patched", "?"),
@@ -886,7 +1329,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                  and not c.get("error")]),
             len(warnings)), quiet)
     for warning in warnings:
-        _log(log_path, "Freshness warning: %s" % warning, quiet)
+        _log(log_path, _t("freshness_warning", "Freshness warning: %s") % warning, quiet)
     completed.add("fetch")
     stages.append({"stage": "fetch", "seconds": time.time() - t0,
                    "counts": {"cve_entries": len(cves),
@@ -908,19 +1351,69 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             os.path.join(out_dir, "probe-plan.json")) or {}
         plan = plan_data.get("plan") or []
     else:
-        if kind == "theme":
-            zip_url = meta.get("download_link") or \
-                config.WPORG_THEME_DOWNLOAD.format(slug=slug,
-                                                   version=version)
-        else:
-            zip_url = meta.get("download_link") or \
-                config.WPORG_PLUGIN_DOWNLOAD.format(slug=slug,
-                                                    version=version)
         cve_clean = [c for c in cves
                      if isinstance(c, dict) and c.get("id")
                      and not c.get("error")]
-        static_data = static_mod.run_static(out_dir, slug, zip_url,
-                                            cve_list=cve_clean)
+        if effective_source["mode"] in ("zip", "url"):
+            # Local file / direct URL: the zip is already on disk
+            # (validated in Stage 0 / at the command line) — copy it
+            # into the audit dir and extract from there, exactly like
+            # a wordpress.org download. Same safety lock as the rest
+            # of the tool: the code is only ever executed in the lab.
+            local_zip = _stage1_local_zip(effective_source, out_dir,
+                                          slug)
+            zip_url = (effective_source.get("download_url")
+                       or effective_source.get("zip_path") or "")
+            static_data = static_mod.run_static(
+                out_dir, slug, zip_url, cve_list=cve_clean,
+                local_zip=local_zip,
+                source_label=("direct URL"
+                              if effective_source["mode"] == "url"
+                              else "local zip"))
+            _cleanup_source_temp(effective_source)
+        else:
+            if kind == "theme":
+                zip_url = meta.get("download_link") or \
+                    config.WPORG_THEME_DOWNLOAD.format(slug=slug,
+                                                       version=version)
+            else:
+                zip_url = meta.get("download_link") or \
+                    config.WPORG_PLUGIN_DOWNLOAD.format(slug=slug,
+                                                        version=version)
+            # Slug-mismatch check (slug mode): a wordpress.org zip
+            # always carries the slug as its top-level folder, so a
+            # different folder means the download is not the plugin
+            # that was asked for. The zip is fetched here, to the
+            # exact path run_static will use — download_binary reuses
+            # an already-downloaded valid zip, so this costs no
+            # second download and changes nothing about the normal
+            # flow (run_static still takes the slug-mode path, with
+            # its own retry/resume + disk guards). The check runs
+            # before run_static extracts or analyzes anything. When
+            # the pre-download itself fails, or the file is not a
+            # valid plugin/theme zip, the check is skipped and
+            # run_static handles the download as before — a failed
+            # check never fails an audit that would otherwise run.
+            # Only a user who declines the warning (or a
+            # non-interactive run) aborts the audit, via ValueError.
+            _mismatch = None
+            try:
+                from .utils import download_binary as _dl_bin
+                from . import zipinput as _zip_mod
+                _pre_zip = os.path.join(out_dir, "source", slug + ".zip")
+                os.makedirs(os.path.join(out_dir, "source"),
+                            exist_ok=True)
+                _dl_bin(zip_url, _pre_zip)
+                _mismatch = _zip_mod.slug_mismatch_info(
+                    _pre_zip, requested_slug=slug)
+            except Exception as _exc:
+                _log(log_path, _t("slug_mismatch_check_skipped_continuing_w", "Slug-mismatch check skipped (%s) — "
+                     "continuing with the normal download.") % _exc,
+                     quiet)
+            if _mismatch and _mismatch["mismatch"]:
+                _confirm_slug_mismatch(_mismatch)
+            static_data = static_mod.run_static(out_dir, slug, zip_url,
+                                                cve_list=cve_clean)
         # Guard DB (spec #9 P1): skip static findings that already
         # marked false-positive / guard in audit previously — re-audit
         # not repeat hypothesis dead.
@@ -935,8 +1428,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                      "reason": f.get("skipped_by_guard")}
                     for f in _skipped]
                 _log(log_path,
-                     "Guard DB: %d static finding(s) skipped "
-                     "(known false-positive/guard)." % len(_skipped),
+                     _t("guard_db_static_finding_s_skipped_known", "Guard DB: %d static finding(s) skipped "
+                     "(known false-positive/guard).") % len(_skipped),
                      quiet)
         except Exception:
             pass
@@ -951,7 +1444,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             _top = _hotspots[:3] if isinstance(_hotspots, list) else []
             for _h in _top:
                 _log(log_path,
-                     "Hotspot: %s (score %s) — %s"
+                     _t("hotspot_score", "Hotspot: %s (score %s) — %s")
                      % (_h.get("file"), _h.get("risk_score"),
                         ", ".join((_h.get("reasons") or [])[:2])), quiet)
         except Exception:
@@ -963,12 +1456,33 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             variants_mod.run_variants(
                 out_dir, os.path.join(out_dir, "static.json"), static_root)
         except Exception as exc:
-            _log(log_path, "Variant hunter skipped: %s" % exc, quiet)
-        profile = profiler_mod.profile_plugin(meta, static_data)
-        plugin_type = profile.get("type") or "other"
+            _log(log_path, _t("variant_hunter_skipped", "Variant hunter skipped: %s") % exc, quiet)
+        if kind == "theme":
+            profile = profiler_mod.profile_theme(meta, static_data)
+            plugin_type = profile.get("type") or "theme-other"
+        else:
+            profile = profiler_mod.profile_plugin(meta, static_data)
+            plugin_type = profile.get("type") or "other"
         matrix_data = {"plugin_type": plugin_type, "profile": profile,
                        "priority_vectors": matrix_mod.priority_vectors(
                            plugin_type)}
+        # Audit preset: override the vector set — quick = core vectors
+        # only, deep = every vector in the matrix, full = the default
+        # per-type priority vectors above. Recorded in matrix.json so
+        # the report shows which preset ran.
+        if _preset_name:
+            try:
+                from . import presets as _presets_mod
+                matrix_data["priority_vectors"] = \
+                    _presets_mod.preset_vectors(
+                        _preset_name, plugin_type,
+                        default_vectors=matrix_data["priority_vectors"])
+                matrix_data["preset"] = _presets_mod.normalize_preset_choice(
+                    _preset_name)
+            except ValueError:
+                raise
+            except Exception:
+                pass
         _write_json(os.path.join(out_dir, "matrix.json"), matrix_data)
         hyp_map = {}
         for finding in static_data.get("findings") or []:
@@ -1007,8 +1521,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         _added += 1
                 if _added:
                     _log(log_path,
-                         "CVE-to-probe: %d probe(s) added from historical "
-                         "CVEs." % _added, quiet)
+                         _t("cve_to_probe_probe_s_added_from_historic", "CVE-to-probe: %d probe(s) added from historical "
+                         "CVEs.") % _added, quiet)
         except Exception:
             pass
         _write_json(os.path.join(out_dir, "probe-plan.json"),
@@ -1021,9 +1535,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 plan, allow_destructive=allow_destructive)
             if _blocked:
                 _log(log_path,
-                     "Destructive guard: %d probe(s) blocked "
+                     _t("destructive_guard_probe_s_blocked_read_o", "Destructive guard: %d probe(s) blocked "
                      "(read-only default; use --allow-destructive to run "
-                     "them in the lab)." % len(_blocked), quiet)
+                     "them in the lab).") % len(_blocked), quiet)
                 _write_json(os.path.join(out_dir, "probe-plan.json"),
                             {"plugin_type": plugin_type, "plan": plan,
                              "blocked_destructive": _blocked})
@@ -1031,8 +1545,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             pass
     static_findings = static_data.get("findings") or []
     _log(log_path,
-         "Stage 1 done: %s files / %s lines, %d static findings, "
-         "type=%s, %d probes planned."
+         _t("stage_1_done_files_lines_static_findings", "Stage 1 done: %s files / %s lines, %d static findings, "
+         "type=%s, %d probes planned.")
          % (static_data.get("files", "?"), static_data.get("lines", "?"),
             len(static_findings),
             matrix_data.get("plugin_type") or "?",
@@ -1048,6 +1562,40 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     "static"):
         return 2
 
+    # ---- Lab compatibility pre-check (v1.1): requirements of the
+    # target vs what the lab runs. Missing dependencies are
+    # AUTO-INSTALLED (wp-cli / lab upload path), never a reason to
+    # abort: what cannot be installed is warned about, recorded in
+    # compat.json + the coverage statement, and the audit continues
+    # with what is available. --skip-compat-check turns it off.
+    # Runs after Stage 1 because "Requires Plugins:" only exists in
+    # the extracted readme; the check itself never touches the lab
+    # over HTTP (wp-cli + local files only).
+    if not getattr(opts, "skip_compat_check", False):
+        try:
+            from . import compat as _compat_mod
+            _compat_path = os.path.join(out_dir, "compat.json")
+            if os.path.isfile(_compat_path):
+                compat_data = _read_json(_compat_path) or {}
+                _log(log_path,
+                     _t("compat_pre_check_loaded_from_a_previous", "Compat pre-check loaded from a previous run "
+                     "(%d unresolved item(s)).")
+                     % len(compat_data.get("unresolved") or []), quiet)
+            else:
+                _static_root = os.path.join(
+                    out_dir, static_data.get("root_dir") or "source")
+                compat_data = _compat_mod.run_compat_check(
+                    meta, _static_root, lab_url,
+                    wp_dir=getattr(opts, "wp_dir", None),
+                    install=not static_only)
+                _write_json(_compat_path, compat_data)
+            for _line in _compat_mod.format_compat_banner(compat_data):
+                _log(log_path, _line, quiet)
+        except Exception as exc:
+            _log(log_path,
+                 _t("compat_pre_check_failed_to_run_requireme", "Compat pre-check failed to run (%s) — requirements "
+                 "were not verified; audit continues.") % exc, quiet)
+
     # (dry-run old here already moved to start run_full_audit —
     # _dry_run_plan() — so that dry-run actually execution-free.)
 
@@ -1059,12 +1607,12 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         _ok, _res_report = _res_mod.check_resources(path=out_dir)
         if not _ok:
             _log(log_path,
-                 "Resource guard: low resources (%s) — pausing, "
-                 "checkpoint saved." % _res_report, quiet)
+                 _t("resource_guard_low_resources_pausing_che", "Resource guard: low resources (%s) — pausing, "
+                 "checkpoint saved.") % _res_report, quiet)
             _save_checkpoint(out_dir, slug, kind, version, completed,
                              "static")
-            _say("Paused: low RAM/disk — checkpoint saved. Free space "
-                 "(`wp-audit clean`) then `wp-audit resume %s`."
+            _say(_t("paused_low_ram_disk_checkpoint_saved_fre", "Paused: low RAM/disk — checkpoint saved. Free space "
+                 "(`wp-audit clean`) then `wp-audit resume %s`.")
                  % slug, quiet)
             return 2
     except Exception:
@@ -1081,16 +1629,20 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     context = {}
     factory_result = None
     _factory_state = {}
-    if isinstance(resume_from, dict) and resume_from.get("factory"):
-        _factory_state = {"factory": resume_from.get("factory")}
+    if isinstance(resume_from, dict):
+        if kind == "theme" and resume_from.get("theme_factory"):
+            _factory_state = {"theme_factory":
+                              resume_from.get("theme_factory")}
+        elif resume_from.get("factory"):
+            _factory_state = {"factory": resume_from.get("factory")}
     if static_only:
         dynamic_data["reason"] = "--static-only: dynamic phase skipped."
-        _log(log_path, "Stage 2 skipped: --static-only.", quiet)
+        _log(log_path, _t("stage_2_skipped_static_only", "Stage 2 skipped: --static-only."), quiet)
     elif "dynamic" in completed:
         dynamic_data = _read_json(
             os.path.join(out_dir, "dynamic.json")) or dynamic_data
         dynamic_data.setdefault("status", "done")
-        _log(log_path, "Stage 2 done (resumed): %s probes, %s confirmed."
+        _log(log_path, _t("stage_2_done_resumed_probes_confirmed", "Stage 2 done (resumed): %s probes, %s confirmed.")
              % ((dynamic_data.get("summary") or {}).get("total", 0),
                 (dynamic_data.get("summary") or {}).get("confirmed", 0)),
              quiet)
@@ -1101,7 +1653,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 "lab not running (WordPress not responding in %s) — "
                 "run `wp-audit lab up`, then `wp-audit resume %s`."
                 % (lab_url, slug))
-            _log(log_path, "Stage 2 skipped: lab down.", quiet)
+            _log(log_path, _t("stage_2_skipped_lab_down", "Stage 2 skipped: lab down."), quiet)
         else:
             cookie_dir = os.path.join(out_dir, "cookies")
             admin_jar = _lab_admin_login(lab_url, cookie_dir)
@@ -1109,10 +1661,31 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 dynamic_data["reason"] = (
                     "login admin lab failed — check WP_AUDIT_LAB_ADMIN_USER / "
                     "WP_AUDIT_LAB_ADMIN_PASS or password admin lab.")
-                _log(log_path, "Stage 2 skipped: admin login failed.",
+                _log(log_path, _t("stage_2_skipped_admin_login_failed", "Stage 2 skipped: admin login failed."),
                      quiet)
             else:
                 cookies["admin"] = admin_jar
+                # Compat pre-check retry (v1.1): plugin dependencies
+                # the pre-check could not install without wp-cli get
+                # a second attempt now that an admin session exists
+                # (wp-admin upload path). Never fails the audit:
+                # failures stay in compat.json + the coverage
+                # statement, and probing continues.
+                if compat_data.get("unresolved"):
+                    try:
+                        from . import compat as _compat_mod
+                        _compat_mod.retry_plugin_installs(
+                            compat_data, lab_url, admin_jar,
+                            wp_dir=getattr(opts, "wp_dir", None))
+                        _write_json(
+                            os.path.join(out_dir, "compat.json"),
+                            compat_data)
+                        for _line in _compat_mod.format_compat_banner(
+                                compat_data):
+                            _log(log_path, _line, quiet)
+                    except Exception as exc:
+                        _log(log_path, _t("compat_retry_skipped", "Compat retry skipped: %s") % exc,
+                             quiet)
                 roles_needed = sorted(
                     {str(p.get("role") or "unauthenticated").lower()
                      for p in plan})
@@ -1127,7 +1700,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                                 lab_url, uname, pwd, cookie_dir)
                         except Exception as exc:
                             _log(log_path,
-                                 "User %s (%s) failed prepared: %s"
+                                 _t("user_failed_prepared", "User %s (%s) failed prepared: %s")
                                  % (uname, role, exc), quiet)
                 try:
                     fixtures = lab_mod.ensure_fixtures(lab_url, admin_jar)
@@ -1139,7 +1712,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         "page_id": fixtures.get("page") or 1,
                         "user_id": 1}
                 except Exception as exc:
-                    _log(log_path, "Fixtures failed: %s" % exc, quiet)
+                    _log(log_path, _t("fixtures_failed_s", 'Fixtures failed: %s') % exc, quiet)
                     fixtures = {}
                 zip_path = os.path.join(out_dir, "source", slug + ".zip")
                 if os.path.exists(zip_path):
@@ -1147,12 +1720,12 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         installed = lab_mod.install_plugin(
                             lab_url, admin_jar, zip_path)
                         _log(log_path,
-                             "Plugin install in lab: %s"
+                             _t("plugin_install_in_lab", "Plugin install in lab: %s")
                              % ("OK" if installed else
                                 "manual steps needed (see lab.py "
                                 "LAST_MANUAL_STEPS)"), quiet)
                     except Exception as exc:
-                        _log(log_path, "Install plugin failed: %s" % exc,
+                        _log(log_path, _t("install_plugin_failed_log", 'Install plugin failed: %s') % exc,
                              quiet)
                 # Object factory (v1.1): create the plugin type's key
                 # objects (form/product/course/...) in the lab so the
@@ -1163,12 +1736,22 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     from . import factory as _factory_mod
                     _static_root = os.path.join(
                         out_dir, static_data.get("root_dir") or "source")
-                    factory_result = _factory_mod.ensure_type_fixtures(
-                        lab_url, admin_jar,
-                        matrix_data.get("plugin_type") or "other", slug,
-                        static_data=static_data,
-                        static_root=_static_root,
-                        state=_factory_state)
+                    if kind == "theme":
+                        factory_result = \
+                            _factory_mod.ensure_theme_fixtures(
+                                lab_url, admin_jar,
+                                matrix_data.get("plugin_type")
+                                or "theme-other", slug,
+                                static_data=static_data,
+                                static_root=_static_root,
+                                state=_factory_state)
+                    else:
+                        factory_result = _factory_mod.ensure_type_fixtures(
+                            lab_url, admin_jar,
+                            matrix_data.get("plugin_type") or "other", slug,
+                            static_data=static_data,
+                            static_root=_static_root,
+                            state=_factory_state)
                     for _key, _obj in (
                             factory_result.get("objects") or {}).items():
                         if isinstance(_obj, dict) and \
@@ -1180,7 +1763,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                          _factory_mod.format_factory_report(factory_result),
                          quiet)
                 except Exception as exc:
-                    _log(log_path, "Object factory skipped: %s" % exc,
+                    _log(log_path, _t("object_factory_skipped", "Object factory skipped: %s") % exc,
                          quiet)
                 mvdp = False
                 try:
@@ -1191,15 +1774,15 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 summary = probes_mod.run_plan(
                     lab_url, plan, static_findings, out_dir,
                     cookies=cookies, context=context,
-                    mvdp_confirmed=mvdp, lang=lang)
+                    mvdp_confirmed=mvdp, lang=lang, slug=slug)
                 dynamic_data = _read_json(
                     os.path.join(out_dir, "dynamic.json")) or dynamic_data
                 dynamic_data["status"] = "done"
                 _write_json(os.path.join(out_dir, "dynamic.json"),
                             dynamic_data)
                 _log(log_path,
-                     "Stage 2 done: %d probes — %d closed, %d CONFIRMED, "
-                     "%d inconclusive, %d skipped."
+                     _t("stage_2_done_probes_closed_confirmed_inc", "Stage 2 done: %d probes — %d closed, %d CONFIRMED, "
+                     "%d inconclusive, %d skipped.")
                      % (summary.get("total", 0), summary.get("closed", 0),
                         summary.get("confirmed", 0),
                         summary.get("inconclusive", 0),
@@ -1214,9 +1797,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     retest_mod.cve_retest(
                         slug, version, lab_url, out_dir, cve_clean,
                         static_root, cookies=cookies, context=context)
-                    _log(log_path, "CVE re-test done.", quiet)
+                    _log(log_path, _t("cve_re_test_done", "CVE re-test done."), quiet)
                 except Exception as exc:
-                    _log(log_path, "CVE re-test skipped: %s" % exc, quiet)
+                    _log(log_path, _t("cve_re_test_skipped", "CVE re-test skipped: %s") % exc, quiet)
                 # Binder (v1.1): mass tactics bound to the static
                 # endpoints. Library probes first, then binder mass
                 # probes within the REMAINING tactics budget.
@@ -1229,13 +1812,13 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         _deadline - time.time()) if _deadline else None
                     if _remaining_budget <= 0:
                         _log(log_path,
-                             "Binder skipped: no tactics budget left "
-                             "after the library probes.", quiet)
+                             _t("binder_skipped_no_tactics_budget_left_af", "Binder skipped: no tactics budget left "
+                             "after the library probes."), quiet)
                     elif _remaining_time is not None and \
                             _remaining_time <= 0:
                         _log(log_path,
-                             "Binder skipped: time-box already "
-                             "exceeded.", quiet)
+                             _t("binder_skipped_time_box_already_exceeded", "Binder skipped: time-box already "
+                             "exceeded."), quiet)
                     else:
                         _store = _sessions_mod.SessionStore(
                             lab_url, cookie_dir)
@@ -1248,7 +1831,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         def _binder_progress(done, total, eta, _result):
                             if done % 500 == 0:
                                 _log(log_path,
-                                     "Binder screen: %d probes done%s."
+                                     _t("binder_screen_probes_done", "Binder screen: %d probes done%s.")
                                      % (done,
                                         " (ETA %ds)" % int(eta)
                                         if eta else ""), quiet)
@@ -1295,9 +1878,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         _write_json(os.path.join(out_dir, "dynamic.json"),
                                     dynamic_data)
                         _log(log_path,
-                             "Binder done: %s — %d bindings, %d screen "
+                             _t("binder_done_bindings_screen_probes_confi", "Binder done: %s — %d bindings, %d screen "
                              "probes, %d confirmed with control pair, "
-                             "budget used %d/%d."
+                             "budget used %d/%d.")
                              % (_binder.get("status"),
                                 _binder.get("bindings", 0),
                                 (_binder.get("screen") or {}).get(
@@ -1306,12 +1889,13 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                                 _binder.get("budget_used", 0),
                                 _binder.get("budget", 0)), quiet)
                 except Exception as exc:
-                    _log(log_path, "Binder skipped: %s" % exc, quiet)
+                    _log(log_path, _t("binder_skipped", "Binder skipped: %s") % exc, quiet)
     if factory_result is not None:
         dynamic_data["factory"] = {
             k: factory_result.get(k) for k in
-            ("plugin_type", "slug", "objects", "manual",
+            ("plugin_type", "theme_type", "slug", "objects", "manual",
              "not_applicable", "errors")
+            if k in factory_result
         }
         _write_json(os.path.join(out_dir, "dynamic.json"), dynamic_data)
     if dynamic_data.get("status") == "done":
@@ -1319,7 +1903,10 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     stages.append({"stage": "dynamic", "seconds": time.time() - t0,
                    "counts": dict(dynamic_data.get("summary") or {})})
     _factory_extra = None
-    if _factory_state.get("factory"):
+    if _factory_state.get("theme_factory"):
+        _factory_extra = {"theme_factory":
+                          _factory_state.get("theme_factory")}
+    elif _factory_state.get("factory"):
         _factory_extra = {"factory": _factory_state.get("factory")}
     _save_checkpoint(out_dir, slug, kind, version, completed,
                      "dynamic" if "dynamic" in completed else "static",
@@ -1333,7 +1920,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     stage3_data = {"status": "skipped", "reason": ""}
     if static_only:
         stage3_data["reason"] = "--static-only"
-        _log(log_path, "Stage 3 skipped: --static-only.", quiet)
+        _log(log_path, _t("stage_3_skipped_static_only", "Stage 3 skipped: --static-only."), quiet)
     elif "stage3" in completed:
         stage3_data = _read_json(
             os.path.join(out_dir, "stage3.json")) or stage3_data
@@ -1345,8 +1932,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 suspected_sqli=None, throttle=throttle)
             stage3_data["status"] = "done"
             _log(log_path,
-                 "Stage 3 done: %d tools available, %d leads "
-                 "(leads are NOT findings — confirm with Stage 2 probe)."
+                 _t("stage3_done_tools_leads", 'Stage 3 done: %d tools available, %d leads (leads are NOT findings — confirm with Stage 2 probe).')
                  % ((stage3_data.get("counts") or {}).get(
                         "tools_available", 0),
                     (stage3_data.get("counts") or {}).get(
@@ -1354,17 +1940,17 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             if stage3_data.get("wpscan_skipped_no_token"):
                 # Spec #8: one line note, not error.
                 _log(log_path,
-                     "WPScan skipped — no API token configured "
-                     "(free tier is 25/day)", quiet)
+                     _t("wpscan_skipped", "WPScan skipped — no API token configured "
+                     "(free tier is 25/day)"), quiet)
         except ImportError:
             stage3_data["reason"] = "module stage3 not yet available"
-            _log(log_path, "Stage 3 skipped: module missing.", quiet)
+            _log(log_path, _t("stage_3_skipped_module_missing", "Stage 3 skipped: module missing."), quiet)
         except Exception as exc:
             stage3_data = {"status": "error", "reason": str(exc)}
-            _log(log_path, "Stage 3 error: %s" % exc, quiet)
+            _log(log_path, _t("stage_3_error", "Stage 3 error: %s") % exc, quiet)
     else:
         stage3_data["reason"] = "dynamic not running — stage 3 need lab."
-        _log(log_path, "Stage 3 skipped: no dynamic phase.", quiet)
+        _log(log_path, _t("stage_3_skipped_no_dynamic_phase", "Stage 3 skipped: no dynamic phase."), quiet)
     if stage3_data.get("status") == "done":
         completed.add("stage3")
     stages.append({"stage": "stage3", "seconds": time.time() - t0,
@@ -1391,14 +1977,14 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     slug, out_dir, lab_url, out_dir,
                     cookies=cookies or None, context=context or None)
                 retest_data["status"] = "done"
-                _log(log_path, "Stage 4 done: retest finished.", quiet)
+                _log(log_path, _t("stage_4_done_retest_finished", "Stage 4 done: retest finished."), quiet)
             except Exception as exc:
                 retest_data = {"status": "error", "reason": str(exc)}
-                _log(log_path, "Stage 4 error: %s" % exc, quiet)
+                _log(log_path, _t("stage_4_error", "Stage 4 error: %s") % exc, quiet)
     else:
         retest_data["reason"] = ("no CONFIRMED finding — retest "
                                  "only runs if a finding exists.")
-        _log(log_path, "Stage 4 skipped: no CONFIRMED findings.", quiet)
+        _log(log_path, _t("stage4_skipped", "Stage 4 skipped: no CONFIRMED findings."), quiet)
     if retest_data.get("status") == "done":
         completed.add("retest")
     stages.append({"stage": "retest", "seconds": time.time() - t0,
@@ -1432,6 +2018,10 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         except Exception:
             cves_fresh = []
         return {"patchstack": ps_fresh.get("entries") or [],
+                "patchstack_entries_partial":
+                    bool(ps_fresh.get("entries_partial")),
+                "patchstack_entries_error":
+                    ps_fresh.get("entries_error") or "",
                 "cve": [c for c in cves_fresh
                         if isinstance(c, dict) and not c.get("error")]}
 
@@ -1522,8 +2112,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 duplicate_check_result=dup)
         except Exception as exc:
             decision = {"decision": "PARK",
-                        "rationale": "Verdict evaluation failed (%s) — "
-                                     "park as static-only." % exc,
+                        "rationale": _t("verdict_evaluation_failed_rationale", 'Verdict evaluation failed (%s) — park as static-only.') % exc,
                         "warnings": [str(exc)]}
         finding["decision"] = decision.get("decision")
         finding["verdict"] = decision
@@ -1560,28 +2149,28 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         except Exception:
             pass
     if overall == "NO-FINDING":
-        rationale = "No finding: no static finding that passed " \
-                    "as finding."
+        rationale = _t("no_finding_static_none_passed", 'No finding: no static finding that passed as finding.')
     elif overall == "SUBMIT-CANDIDATE":
-        rationale = "There is a submit-candidate finding (strict gate passed) — " \
-                    "still need approval manual The user before submit."
+        rationale = _t("submit_candidate_finding", 'There is a submit-candidate finding (strict gate passed) — still need approval manual The user before submit.')
     elif overall == "DISCLOSE-TO-VENDOR":
-        rationale = "There is a lab-CONFIRMED finding but path Patchstack " \
-                    "closed — consider disclosure to vendor."
+        rationale = _t("lab_confirmed_finding_patchstack_blocked", 'There is a lab-CONFIRMED finding but path Patchstack closed — consider disclosure to vendor.')
     else:
-        rationale = "Finding parked in the ledger as static-only / " \
-                    "below gate — not for submit."
+        rationale = _t("finding_parked_static_only", 'Finding parked in the ledger as static-only / below gate — not for submit.')
     verdict_view = {"decision": overall, "rationale": rationale,
                     "decisions": decisions,
                     "findings_count": len(findings),
                     "folder_findings": len(folder_findings),
                     "duplicate_check_note": (
-                        "Same-day duplicate check uses CVE history + "
-                        "Patchstack (scraper only give counts, not "
-                        "list of entries) — check manually in Patchstack/WPScan "
-                        "still required before submit.")}
+                        "Same-day duplicate check fetches the actual "
+                        "Patchstack DB entry list (title, affected "
+                        "versions, entry link) and cross-checks matches "
+                        "against the local CVE corpus; a possible "
+                        "duplicate still needs a manual look in "
+                        "Patchstack/WPScan/NVD before submit, and public "
+                        "checks cannot rule out private/unpublished "
+                        "reports.")}
     _log(log_path,
-         "Verdict done: %s (%d findings, %d enter folder result)."
+         _t("verdict_done_findings_enter_folder_resul", "Verdict done: %s (%d findings, %d enter folder result).")
          % (overall, len(findings), len(folder_findings)), quiet)
     if focus is not None and findings:
         try:
@@ -1608,6 +2197,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     tool_versions = _collect_tool_versions()
     data = {"fetch": fetch_view, "static": static_data,
             "dynamic": dynamic_data, "verdict": verdict_view,
+            "compat": compat_data,
             "stages": stages, "tool_versions": tool_versions,
             "audit_date": _today(), "slug": slug, "kind": kind}
     report_path = report_mod.render_report(out_dir, data)
@@ -1630,9 +2220,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     try:
         from . import html_report as _html_mod
         _html_path = _html_mod.render_html_report(out_dir)
-        _log(log_path, "HTML report: %s" % _html_path, quiet)
+        _log(log_path, _t("html_report", "HTML report: %s") % _html_path, quiet)
     except Exception as exc:
-        _log(log_path, "HTML export skipped: %s" % exc, quiet)
+        _log(log_path, _t("html_export_skipped", "HTML export skipped: %s") % exc, quiet)
     _write_json(os.path.join(out_dir, "verdict.json"), verdict_view)
     results_dir = None
     if folder_findings:
@@ -1656,7 +2246,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                             finding.get("log_excerpt"))
                         if channel:
                             _log(log_path,
-                                 "Notification sent via %s for %s."
+                                 _t("notification_sent_via_for", "Notification sent via %s for %s.")
                                  % (channel, finding.get("id")), quiet)
                     elif notify_mod.notify_finding(
                             "wp-audit: %s" % slug,
@@ -1665,7 +2255,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                                finding.get("cvss_score"),
                                finding.get("title"))):
                         _log(log_path,
-                             "System notification sent for %s."
+                             _t("system_notification_sent_for", "System notification sent for %s.")
                              % finding.get("id"), quiet)
                 except Exception:
                     pass
@@ -1675,8 +2265,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             if os.path.exists(zip_path):
                 os.remove(zip_path)
                 _log(log_path,
-                     "Downloaded zip cleaned up (use --keep-zip to "
-                     "retain).", quiet)
+                     _t("downloaded_zip_cleaned_up_use_keep_zip_t", "Downloaded zip cleaned up (use --keep-zip to "
+                     "retain)."), quiet)
         except OSError:
             pass
     final_stage = ("done" if ("dynamic" in completed or static_only)
@@ -1779,58 +2369,76 @@ def build_parser(cfg=None):
         description="Audit WordPress plugins/themes deterministically "
                     "(lab-only, without AI).",
         epilog="Without arguments: interactive menu (if tty). Subcommand: "
-               "lab, theme, diff, cvss, retest, ledger, hunt, stats, "
+               "lab, theme, diff, cvss, draft-check, retest, ledger, hunt, stats, "
                "queue, list, history, resume, settings, init, update, "
                "completions, clean, backup, watchlist, bisect, autopilot, "
-               "digest, doctor, guard, credit, results, hotspots, "
+               "digest, round-report, doctor, guard, credit, results, hotspots, "
                "diff-audit, vault, h1-ready, bounty, changelog, dna, "
-               "session, note, ... (see README). `wp-audit doctor` = "
+               "session, note, multisite, submissions, ... (see README). `wp-audit doctor` = "
                "self-test CLI headless (render menu in 80x24/120x40).")
     parser.add_argument("slug", nargs="?",
-                        help="slug plugin/themes wordpress.org")
+                        help=_t("slug_help", 'slug plugin/themes wordpress.org, or a path to a local .zip file'))
+    parser.add_argument("--zip", default=None, metavar="PATH",
+                        help=_t("audit_a_local_plugin_theme_zip_file_inst", "audit a local plugin/theme zip file instead "
+                             "of a wordpress.org slug"))
+    parser.add_argument("--url", default=None, metavar="URL",
+                        help=_t("audit_a_plugin_theme_zip_from_a_direct_d", "audit a plugin/theme zip from a direct "
+                             "download URL (Google Drive share links are "
+                             "converted automatically)"))
     parser.add_argument("--kind", choices=["plugin", "theme"],
-                        default="plugin", help="type target")
+                        default="plugin", help=_t("type_target", "type target"))
     parser.add_argument("--lab-url",
                         default=(cfg.get("lab_url") or config.LAB_URL),
-                        help="URL lab WordPress local (default: %(default)s)")
+                        help=_t("lab_url_help", 'URL lab WordPress local (default: %(default)s)'))
     parser.add_argument("--static-only", action="store_true",
-                        help="without the dynamic phase (without a lab)")
+                        help=_t("static_only_help", 'without the dynamic phase (without a lab)'))
     parser.add_argument("--dry-run", action="store_true",
-                        help="show the audit plan without execution")
+                        help=_t("dry_run_help", 'show the audit plan without execution'))
     parser.add_argument("--quiet", action="store_true",
-                        help="log verbose to file just")
+                        help=_t("quiet_help", 'log verbose to file just'))
     parser.add_argument("--keep-zip", action="store_true",
-                        help="do not delete zip plugin after audit")
+                        help=_t("keep_zip_help", 'do not delete zip plugin after audit'))
     parser.add_argument("--allow-remote-lab", action="store_true",
-                        help="allow lab non-localhost (need confirmation)")
+                        help=_t("allow_remote_lab_help", 'allow lab non-localhost (need confirmation)'))
+    parser.add_argument("--skip-core-check", action="store_true",
+                        help=_t("skip_the_pre_audit_wordpress_core_integr", "skip the pre-audit WordPress core integrity "
+                             "check (not recommended)"))
+    parser.add_argument("--skip-compat-check", action="store_true",
+                        help=_t("skip_the_lab_compatibility_pre_check_req", "skip the lab compatibility pre-check "
+                             "(requirements vs lab, with auto-install of "
+                             "missing dependencies)"))
+    parser.add_argument("--wp-dir", default=None, metavar="PATH",
+                        help=_t("lab_wordpress_directory_for_the_pre_audi", "lab WordPress directory for the pre-audit "
+                             "core integrity check (default: ~/wordpress)"))
     parser.add_argument("--recheck", metavar="SLUG",
-                        help="re-check freshness + probes after a version bump")
+                        help=_t("recheck_help", 're-check freshness + probes after a version bump'))
     parser.add_argument("--severity", default=None,
-                        help="override focus severity per-run, e.g. "
-                             "'medium+' (default: from settings)")
+                        help=_t("severity_help", "override focus severity per-run, e.g. 'medium+' (default: from settings)"))
     parser.add_argument("--lang", default=None, choices=["id", "en"],
-                        help="verbose language (default: from config)")
+                        help=_t("lang_help", 'verbose language (default: from config)'))
     parser.add_argument("--no-color", action="store_true",
-                        help="turn off color ANSI in output")
+                        help=_t("no_color_help", 'turn off color ANSI in output'))
     parser.add_argument("--offline", action="store_true",
-                        help="offline mode: only uses cached data, "
-                             "without fetch wordpress.org/Patchstack")
+                        help=_t("offline_help", 'offline mode: only uses cached data, without fetch wordpress.org/Patchstack'))
     parser.add_argument("--max-time", default=None, metavar="DURATION",
-                        help="bound time audit, e.g. 30m, 2h, 90s — "
-                             "if it expires, checkpoint + clean stop "
-                             "(resumable)")
+                        help=_t("max_time_help", 'bound time audit, e.g. 30m, 2h, 90s — if it expires, checkpoint + clean stop (resumable)'))
     parser.add_argument("--tactics", default=None, metavar="N|max",
-                        help="budget tactics mutation engine per audit "
-                             "(1..99999 or 'max'; default from settings, "
-                             "50000)")
+                        help=_t("budget_tactics_mutation_engine_per_audit", "budget tactics mutation engine per audit "
+                             "(1..132125 or 'max'; default from settings, "
+                             "50000)"))
+    parser.add_argument("--preset", default=None, metavar="NAME",
+                        help=_t("audit_preset_quick_10_000_tactics_core_v", "audit preset: quick (10,000 tactics, core "
+                             "vectors), full (50,000 tactics, default "
+                             "vectors), deep (132,125 tactics, all "
+                             "vectors); overrides --tactics for the budget"))
     parser.add_argument("--allow-destructive", action="store_true",
-                        help="allow probe destructive (delete/overwrite) — "
+                        help=_t("allow_probe_destructive_delete_overwrite", "allow probe destructive (delete/overwrite) — "
                              "lab-only; default: probe read-only just "
-                             "(spec #11)")
+                             "(spec #11)"))
     parser.add_argument("--out", default=None,
-                        help="directory audit (default: audits/<slug>-<ver>)")
+                        help=_t("directory_audit_default_audits_slug_ver", "directory audit (default: audits/<slug>-<ver>)"))
     parser.add_argument("--audits-dir", default="audits",
-                        help="directory history audit")
+                        help=_t("audits_dir_help", 'directory history audit'))
     return parser
 
 
@@ -1865,29 +2473,32 @@ def history(slug, audits_dir="audits"):
         findings = verdict.get("findings_count", "?")
         rows.append((version, str(decision), str(findings), str(date)))
     if not rows:
-        print("No audit for %s in %s yet." % (slug, audits_dir))
+        print(_t("no_audit_for_yet", 'No audit for %s in %s yet.') % (slug, audits_dir))
         return 1
-    print("History audit %s:" % slug)
-    print("%-12s %-20s %-10s %s" % ("Version", "Verdict", "Findings",
-                                    "Date"))
+    print(_t("history_audit", 'History audit %s:') % slug)
+    print(_t("audit_history_header_fmt", '%-12s %-20s %-10s %s') % (_t("label_version", "Version"), _t("label_verdict", "Verdict"), _t("label_findings", "Findings"),
+                                    _t("label_date", "Date")))
     print("-" * 60)
     for version, decision, findings, date in rows:
         print("%-12s %-20s %-10s %s" % (version, decision, findings, date))
     print("")
-    print("Total: %d audit." % len(rows))
+    print(_t("total_audit", "Total: %d audit.") % len(rows))
     return 0
 
 
 def _default_wp_dir():
     """Default WordPress directory (container-aware, same as lab-up.sh):
-    $HOME/wordpress if present, then the Termux home path when visible from proot,
-    then $HOME/wordpress as fallback."""
+    $HOME/wordpress if present, then the alternate home path when
+    visible from inside a container, then $HOME/wordpress as fallback."""
     home_wp = os.path.join(os.path.expanduser("~"), "wordpress")
     if os.path.isdir(home_wp):
         return home_wp
-    termux_wp = "/data/data/com.termux/files/home/wordpress"
-    if os.path.isdir(termux_wp):
-        return termux_wp
+    # Alternate home path, visible when the lab runs inside a container
+    # whose $HOME differs from the host home (e.g. $HOME=/root). Plain
+    # path check for environment detection, not a user-facing string.
+    alt_home_wp = "/data/data/com.termux/files/home/wordpress"
+    if os.path.isdir(alt_home_wp):
+        return alt_home_wp
     return home_wp
 
 
@@ -1895,13 +2506,13 @@ def _run_lab_script(mode):
     """Run lab/lab-up.sh with mode (up/setup/check/status)."""
     script = _lab_script_path()
     if not os.path.isfile(script):
-        print("lab %s: script %s does not exist yet." % (mode, script))
+        print(_t("lab_script_missing", 'lab %s: script %s does not exist yet.') % (mode, script))
         return 1
     try:
         proc = subprocess.run(["bash", script, mode],
                               capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:
-        print("lab %s: timeout — the script did not finish within 10 minutes."
+        print(_t("lab_script_timeout", 'lab %s: timeout — the script did not finish within 10 minutes.')
               % mode)
         return 1
     print(proc.stdout, end="")
@@ -1953,27 +2564,37 @@ def _cmd_audit(rest, cfg):
     opts = parser.parse_args(rest)
     if getattr(opts, "recheck", None):
         return recheck(opts.recheck, opts)
-    if not opts.slug:
+    if not opts.slug and not getattr(opts, "zip", None) \
+            and not getattr(opts, "url", None):
         parser.print_help()
         return 2
     return run_full_audit(opts.slug, opts.kind, opts)
 
 
 def _cmd_lab(rest, cfg):
+    from . import lab_profiles as profiles_mod
     parser = argparse.ArgumentParser(prog="wp-audit lab")
     parser.add_argument("action", nargs="?", default="up",
                         choices=["up", "status", "setup", "check",
                                  "doctor", "snapshot", "restore"],
-                        help="action lab")
+                        help=_t("action_lab", "action lab"))
     parser.add_argument("--lab-url",
                         default=(cfg.get("lab_url") or config.LAB_URL))
     parser.add_argument("--wp-dir", default=None)
     parser.add_argument("--out", default=None)
     parser.add_argument("--snapshot-dir", default=None)
+    parser.add_argument("--profile", default=None, metavar="NAME",
+                        choices=profiles_mod.list_profiles(),
+                        help=_t("lab_profile_to_pre_install_after_up_setu", "lab profile to pre-install after up/setup "
+                             "(%s); see wpaudit/lab_profiles.py")
+                             % ", ".join(profiles_mod.list_profiles()))
     opts = parser.parse_args(rest)
     lab_url = validate_lab_url(opts.lab_url)
     if opts.action in ("up", "setup"):
-        return _run_lab_script("up" if opts.action == "up" else "setup")
+        rc = _run_lab_script("up" if opts.action == "up" else "setup")
+        if rc == 0 and opts.profile:
+            return lab_up_profile(lab_url, opts.profile, opts.wp_dir)
+        return rc
     if opts.action == "check":
         return _run_lab_script("check")
     if opts.action == "status":
@@ -1982,7 +2603,7 @@ def _cmd_lab(rest, cfg):
         try:
             from . import doctor as doctor_mod
         except ImportError:
-            print("lab doctor: module doctor not yet available.")
+            print(_t("lab_doctor_module_not_available", 'lab doctor: module doctor not yet available.'))
             return 2
         return doctor_mod.cmd_doctor(_ns(lab_url=lab_url,
                                          wp_dir=opts.wp_dir
@@ -1991,7 +2612,7 @@ def _cmd_lab(rest, cfg):
         try:
             from . import snapshot as snapshot_mod
         except ImportError:
-            print("lab snapshot: module snapshot not yet available.")
+            print(_t("lab_snapshot_module_not_available", 'lab snapshot: module snapshot not yet available.'))
             return 2
         return snapshot_mod.cmd_snapshot(_ns(
             lab_url=lab_url, wp_dir=opts.wp_dir or _default_wp_dir(),
@@ -2000,7 +2621,7 @@ def _cmd_lab(rest, cfg):
         try:
             from . import snapshot as snapshot_mod
         except ImportError:
-            print("lab restore: module snapshot not yet available.")
+            print(_t("lab_restore_module_not_available", 'lab restore: module snapshot not yet available.'))
             return 2
         return snapshot_mod.cmd_restore(_ns(
             lab_url=lab_url, snapshot_dir=opts.snapshot_dir,
@@ -2011,7 +2632,8 @@ def _cmd_lab(rest, cfg):
 def _cmd_theme(rest, cfg):
     parser = build_parser(cfg)
     opts = parser.parse_args(rest)
-    if not opts.slug:
+    if not opts.slug and not getattr(opts, "zip", None) \
+            and not getattr(opts, "url", None):
         parser.print_help()
         return 2
     return run_full_audit(opts.slug, "theme", opts)
@@ -2021,7 +2643,7 @@ def _cmd_diff(rest, cfg):
     try:
         from . import diff as diff_mod
     except ImportError:
-        print("diff: module diff not yet available.")
+        print(_t("diff_module_diff_not_yet_available", 'diff: module diff not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit diff")
     parser.add_argument("slug")
@@ -2038,7 +2660,7 @@ def _cmd_cvss(rest, cfg):
     try:
         from . import cvss_builder as cvss_mod
     except ImportError:
-        print("cvss: module cvss_builder not yet available.")
+        print(_t("cvss_module_not_available", 'cvss: module cvss_builder not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit cvss")
     parser.add_argument("--vector", default=None)
@@ -2046,11 +2668,21 @@ def _cmd_cvss(rest, cfg):
     return cvss_mod.cmd_cvss(parser.parse_args(rest))
 
 
+def _cmd_draft_check(rest, cfg):
+    try:
+        from . import draftcheck as draftcheck_mod
+    except ImportError:
+        print(_t("draft_check_module_not_available", "draft-check: module draftcheck not yet available."))
+        return 2
+    parser = draftcheck_mod.build_draft_check_parser()
+    return draftcheck_mod.cmd_draft_check(parser.parse_args(rest))
+
+
 def _cmd_retest(rest, cfg):
     try:
         from . import retest as retest_mod
     except ImportError:
-        print("retest: module retest not yet available.")
+        print(_t("retest_module_retest_not_yet_available", 'retest: module retest not yet available.'))
         return 2
     parser = retest_mod.build_retest_parser()
     return retest_mod.cmd_retest(parser.parse_args(rest))
@@ -2060,7 +2692,7 @@ def _cmd_cve_retest(rest, cfg):
     try:
         from . import retest as retest_mod
     except ImportError:
-        print("cve-retest: module retest not yet available.")
+        print(_t("cve_retest_module_not_available", 'cve-retest: module retest not yet available.'))
         return 2
     parser = retest_mod.build_cve_parser()
     return retest_mod.cmd_cve_retest(parser.parse_args(rest))
@@ -2070,7 +2702,7 @@ def _cmd_ledger(rest, cfg):
     try:
         from . import ledger as ledger_mod
     except ImportError:
-        print("ledger: module ledger not yet available.")
+        print(_t("ledger_module_ledger_not_yet_available", 'ledger: module ledger not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit ledger")
     parser.add_argument("show", nargs="?", default=None)
@@ -2083,11 +2715,21 @@ def _cmd_ledger(rest, cfg):
     return ledger_mod.cmd_ledger(opts)
 
 
+def _cmd_submissions(rest, cfg):
+    try:
+        from . import submissions as submissions_mod
+    except ImportError:
+        print(_t("submissions_module_not_available", "submissions: module submissions not yet available."))
+        return 2
+    parser = submissions_mod.build_submissions_parser()
+    return submissions_mod.cmd_submissions(parser.parse_args(rest))
+
+
 def _cmd_hunt(rest, cfg):
     try:
         from . import hunt as hunt_mod
     except ImportError:
-        print("hunt: module hunt not yet available.")
+        print(_t("hunt_module_hunt_not_yet_available", 'hunt: module hunt not yet available.'))
         return 2
     # Subcommand: hunt status [category] | hunt mark <slug> <status>
     if rest and rest[0] == "status":
@@ -2111,10 +2753,12 @@ def _cmd_hunt(rest, cfg):
     parser.add_argument("--kind", default="plugin",
                         choices=["plugin", "theme"])
     parser.add_argument("--no-queue", action="store_true")
+    parser.add_argument("--re-audit", action="store_true",
+                        help=_t("include_slugs_already_audited_at_the_lat", "include slugs already audited at the latest "
+                             "version (default: hunt dedupe skips them)"))
     parser.add_argument("--hunt-dir", default="hunt")
     parser.add_argument("--severity", default=None,
-                        help="override focus severity per-run, e.g. "
-                             "'medium+' (default: from settings)")
+                        help=_t("severity_help", "override focus severity per-run, e.g. 'medium+' (default: from settings)"))
     parser.add_argument("--seeds", default=None)
     parser.add_argument("--slugs", default=None)
     parser.add_argument("--out", default=None)
@@ -2125,7 +2769,7 @@ def _cmd_stats(rest, cfg):
     try:
         from . import stats as stats_mod
     except ImportError:
-        print("stats: module stats not yet available.")
+        print(_t("stats_module_stats_not_yet_available", 'stats: module stats not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit stats")
     parser.add_argument("--audits", default="audits")
@@ -2138,7 +2782,7 @@ def _cmd_disclose(rest, cfg):
     try:
         from . import disclosure as disclosure_mod
     except ImportError:
-        print("disclose: module disclosure not yet available.")
+        print(_t("disclose_module_not_available", 'disclose: module disclosure not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit disclose")
     parser.add_argument("--finding", default=None)
@@ -2153,7 +2797,7 @@ def _cmd_watch(rest, cfg):
     try:
         from . import watch as watch_mod
     except ImportError:
-        print("watch: module watch not yet available.")
+        print(_t("watch_module_watch_not_yet_available", 'watch: module watch not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit watch")
     parser.add_argument("watch_action", nargs="?", default="list",
@@ -2167,17 +2811,17 @@ def _cmd_updatedb(rest, cfg):
     try:
         from . import updatedb as updatedb_mod
     except ImportError:
-        print("updatedb: module updatedb not yet available.")
+        print(_t("updatedb_module_not_available", 'updatedb: module updatedb not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit updatedb")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--offline", action="store_true",
-                        help="with --refresh: verify/report the shipped "
-                             "corpus, no network")
+                        help=_t("with_refresh_verify_report_the_shipped_c", "with --refresh: verify/report the shipped "
+                             "corpus, no network"))
     parser.add_argument("--fetch-dir", default=None,
-                        help="directory with nvd_wordpress/ + wpvuln/ "
-                             "fetch files to rebuild from")
+                        help=_t("directory_with_nvd_wordpress_wpvuln_fetc", "directory with nvd_wordpress/ + wpvuln/ "
+                             "fetch files to rebuild from"))
     return updatedb_mod.cmd_updatedb(parser.parse_args(rest))
 
 
@@ -2185,7 +2829,7 @@ def _cmd_hackerone(rest, cfg):
     try:
         from . import hackerone as h1_mod
     except ImportError:
-        print("hackerone: module hackerone not yet available.")
+        print(_t("hackerone_module_not_available", 'hackerone: module hackerone not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit hackerone")
     parser.add_argument("h1_action", nargs="?", default="allowance",
@@ -2202,7 +2846,7 @@ def _cmd_queue(rest, cfg):
     try:
         from . import queue as queue_mod
     except ImportError:
-        print("queue: module queue not yet available.")
+        print(_t("queue_module_queue_not_yet_available", 'queue: module queue not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit queue")
     parser.add_argument("queue_action", nargs="?", default="plan",
@@ -2244,8 +2888,22 @@ def _cmd_wpcore(rest, cfg):
     try:
         from . import wpcore as wpcore_mod
     except ImportError:
-        print("wpcore: module wpcore not yet available.")
+        print(_t("wpcore_module_wpcore_not_yet_available", 'wpcore: module wpcore not yet available.'))
         return 2
+    if rest and rest[0] == "verify":
+        parser = argparse.ArgumentParser(prog="wp-audit wpcore verify")
+        parser.add_argument("--wp-dir", default=None,
+                            help=_t("lab_wordpress_directory_default_wordpres", "lab WordPress directory "
+                                 "(default: ~/wordpress)"))
+        parser.add_argument("--lab-url",
+                            default=(cfg.get("lab_url") or config.LAB_URL))
+        parser.add_argument("--locale", default="en_US",
+                            help=_t("locale_for_the_official_checksums_defaul", "locale for the official checksums "
+                                 "(default: en_US)"))
+        parser.add_argument("--version", default=None,
+                            help=_t("wordpress_version_to_verify_against_defa", "WordPress version to verify against "
+                                 "(default: read from the lab)"))
+        return wpcore_mod.cmd_wpcore_verify(parser.parse_args(rest[1:]))
     parser = argparse.ArgumentParser(prog="wp-audit wpcore")
     parser.add_argument("--lab-url",
                         default=(cfg.get("lab_url") or config.LAB_URL))
@@ -2277,18 +2935,17 @@ def _cmd_resume(rest, cfg):
     audits_dir = getattr(opts, "audits_dir", None) or "audits"
     audit_dir = checkpoint_mod.find_audit_dir(audits_dir, opts.slug)
     if not audit_dir:
-        print("resume: no audit for %s in %s."
+        print(_t("resume_no_audit", 'resume: no audit for %s in %s.')
               % (opts.slug, audits_dir))
         return 2
     cp = checkpoint_mod.load_checkpoint(audit_dir)
     if not cp:
-        print("resume: no checkpoint in %s." % audit_dir)
+        print(_t("resume_no_checkpoint", 'resume: no checkpoint in %s.') % audit_dir)
         return 2
     if cp.get("stage") == "done":
-        print("resume: audit %s already done (stage done) — run "
-              "new audit if you want to repeat." % opts.slug)
+        print(_t("resume_audit_already_done", 'resume: audit %s already done (stage done) — run new audit if you want to repeat.') % opts.slug)
         return 0
-    print("resume: continue audit %s from stage %s."
+    print(_t("resume_continue_from_stage", 'resume: continue audit %s from stage %s.')
           % (opts.slug, cp.get("stage")))
     return run_full_audit(opts.slug, cp.get("kind") or opts.kind, opts,
                           resume_from=cp)
@@ -2305,7 +2962,7 @@ def _cmd_notify(rest, cfg):
         try:
             from . import telegram as telegram_mod
         except ImportError:
-            print("notify: module telegram not yet available.")
+            print(_t("notify_module_not_available", 'notify: module telegram not yet available.'))
             return 1
         return telegram_mod.cmd_telegram(_ns(action="test"))
     return notify_cmd(opts)
@@ -2321,7 +2978,7 @@ def _cmd_stage3(rest, cfg):
     try:
         from . import stage3 as stage3_mod
     except ImportError:
-        print("stage3: module stage3 not yet available.")
+        print(_t("stage3_module_stage3_not_yet_available", 'stage3: module stage3 not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit stage3")
     parser.add_argument("--lab-url",
@@ -2335,19 +2992,32 @@ def _cmd_stage3(rest, cfg):
         print("stage3: %s" % exc)
         return 1
     counts = result.get("counts") or {}
-    print("Stage 3 done: %d tools available, %d leads "
-          "(leads are NOT findings)."
+    print(_t("stage_3_done_tools_available_leads_leads", "Stage 3 done: %d tools available, %d leads "
+          "(leads are NOT findings).")
           % (counts.get("tools_available", 0),
              counts.get("leads_total", 0)))
-    print("Result written to %s/stage3.json" % opts.audit_dir)
+    print(_t("stage3_result_written", 'Result written to %s/stage3.json') % opts.audit_dir)
     return 0
+
+
+def _cmd_multisite(rest, cfg):
+    try:
+        from . import multisite as multisite_mod
+    except ImportError:
+        print(_t("multisite_module_not_available", "multisite: module multisite not yet available."))
+        return 2
+    parser = multisite_mod.build_multisite_parser()
+    if cfg.get("lab_url"):
+        parser.set_defaults(lab_url=cfg["lab_url"])
+    opts = parser.parse_args(rest)
+    return multisite_mod.cmd_multisite(opts)
 
 
 def _cmd_telegram(rest, cfg):
     try:
         from . import telegram as telegram_mod
     except ImportError:
-        print("telegram: module telegram not yet available.")
+        print(_t("telegram_module_not_available", 'telegram: module telegram not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit telegram")
     parser.add_argument("action", nargs="?", default="test",
@@ -2359,7 +3029,7 @@ def _cmd_config(rest, cfg):
     try:
         from . import toolconfig as toolconfig_mod
     except ImportError:
-        print("config: module toolconfig not yet available.")
+        print(_t("config_module_not_available", 'config: module toolconfig not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit config")
     parser.add_argument("--init", action="store_true")
@@ -2371,7 +3041,7 @@ def _cmd_selftest(rest, cfg):
     try:
         from . import selftest as selftest_mod
     except ImportError:
-        print("selftest: module selftest not yet available.")
+        print(_t("selftest_module_not_available", 'selftest: module selftest not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit selftest")
     parser.add_argument("--send-test", action="store_true")
@@ -2384,7 +3054,7 @@ def _cmd_portfolio(rest, cfg):
     try:
         from . import portfolio as portfolio_mod
     except ImportError:
-        print("portfolio: module portfolio not yet available.")
+        print(_t("portfolio_module_not_available", 'portfolio: module portfolio not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit portfolio")
     parser.add_argument("--audits-dir", default="audits")
@@ -2397,7 +3067,7 @@ def _cmd_replay(rest, cfg):
     try:
         from . import replay as replay_mod
     except ImportError:
-        print("replay: module replay not yet available (spec update #6).")
+        print(_t("replay_module_not_available", 'replay: module replay not yet available (spec update #6).'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit replay")
     parser.add_argument("folder")
@@ -2410,10 +3080,9 @@ def _cmd_learn(rest, cfg):
     try:
         from . import learn as learn_mod
     except ImportError:
-        print("learn: module learn not yet available (stub v1.1).")
+        print(_t("learn_module_learn_not_available", "learn: module learn not available."))
         return 2
-    parser = argparse.ArgumentParser(prog="wp-audit learn")
-    parser.add_argument("slug")
+    parser = learn_mod.build_learn_parser()
     return learn_mod.cmd_learn(parser.parse_args(rest))
 
 
@@ -2421,7 +3090,7 @@ def _cmd_settings(rest, cfg):
     try:
         from . import settings as settings_mod
     except ImportError:
-        print("settings: module settings not yet available.")
+        print(_t("settings_module_not_available", 'settings: module settings not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit settings")
     parser.add_argument("subcommand", nargs="?", default=None,
@@ -2435,7 +3104,7 @@ def _cmd_init(rest, cfg):
     try:
         from . import init_wizard as init_mod
     except ImportError:
-        print("init: module init_wizard not yet available.")
+        print(_t("init_module_not_available", 'init: module init_wizard not yet available.'))
         return 2
     return init_mod.run_wizard()
 
@@ -2446,9 +3115,8 @@ def _cmd_update(rest, cfg):
     repo_root = REPO_ROOT
     git_dir = os.path.join(repo_root, ".git")
     if not os.path.isdir(git_dir):
-        print("update: this repo is not a git clone (no .git).")
-        print("Clone from GitHub first: "
-              "git clone https://github.com/21xthSerenade/wp-audit.git")
+        print(_t("update_not_a_git_clone", 'update: this repo is not a git clone (no .git).'))
+        print(_t("clone_from_github_first", 'Clone from GitHub first: git clone https://github.com/21xthSerenade/wp-audit.git'))
         return 1
     print("update: git pull ...")
     result = subprocess.run(["git", "pull", "--ff-only"],
@@ -2456,15 +3124,15 @@ def _cmd_update(rest, cfg):
     print((result.stdout or "").strip())
     if result.returncode != 0:
         print((result.stderr or "").strip())
-        print("update: git pull failed — resolve conflict manual first.")
+        print(_t("update_git_pull_failed", 'update: git pull failed — resolve conflict manual first.'))
         return 1
     print("update: refresh data (updatedb) ...")
     try:
         from . import updatedb as updatedb_mod
         updatedb_mod.update_db()
-        print("update: done (latest code + data).")
+        print(_t("update_done", 'update: done (latest code + data).'))
     except Exception as exc:
-        print("update: refresh data failed: %s" % exc)
+        print(_t("update_refresh_data_failed_s", 'update: refresh data failed: %s') % exc)
         return 1
     return 0
 
@@ -2482,7 +3150,7 @@ def _cmd_completions(rest, cfg):
             print(fh.read(), end="")
         return 0
     except OSError as exc:
-        print("completions: file not found: %s (%s)" % (path, exc))
+        print(_t("completions_file_not_found_s_s", 'completions: file not found: %s (%s)') % (path, exc))
         return 1
 
 
@@ -2490,7 +3158,7 @@ def _cmd_clean(rest, cfg):
     try:
         from . import maintenance as maint_mod
     except ImportError:
-        print("clean: module maintenance not yet available.")
+        print(_t("clean_module_not_available", 'clean: module maintenance not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit clean")
     parser.add_argument("--audits-dir", default="audits")
@@ -2504,7 +3172,7 @@ def _cmd_backup(rest, cfg):
     try:
         from . import maintenance as maint_mod
     except ImportError:
-        print("backup: module maintenance not yet available.")
+        print(_t("backup_module_not_available", 'backup: module maintenance not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit backup")
     parser.add_argument("--out-dir", default="backups")
@@ -2517,7 +3185,7 @@ def _cmd_watchlist(rest, cfg):
     try:
         from . import watchlist as watchlist_mod
     except ImportError:
-        print("watchlist: module watchlist not yet available.")
+        print(_t("watchlist_module_not_available", 'watchlist: module watchlist not yet available.'))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit watchlist")
     parser.add_argument("subcommand", nargs="?", default="list",
@@ -2534,7 +3202,7 @@ def _cmd_bisect(rest, cfg):
     try:
         from . import bisect as bisect_mod
     except ImportError:
-        print("bisect: module bisect not available yet.")
+        print(_t("bisect_module_bisect_not_available_yet", "bisect: module bisect not available yet."))
         return 2
     parser = bisect_mod.build_bisect_parser()
     return bisect_mod.cmd_bisect(parser.parse_args(rest))
@@ -2544,7 +3212,7 @@ def _cmd_cve_probes(rest, cfg):
     try:
         from . import cve_probe as cve_probe_mod
     except ImportError:
-        print("cve-probes: module cve_probe not available yet.")
+        print(_t("cve_probes_module_cve_probe_not_availabl", "cve-probes: module cve_probe not available yet."))
         return 2
     parser = cve_probe_mod.build_cve_probes_parser()
     return cve_probe_mod.cmd_cve_probes(parser.parse_args(rest))
@@ -2554,7 +3222,7 @@ def _cmd_autopilot(rest, cfg):
     try:
         from . import autopilot as autopilot_mod
     except ImportError:
-        print("autopilot: module autopilot not available yet.")
+        print(_t("autopilot_module_autopilot_not_available", "autopilot: module autopilot not available yet."))
         return 2
     parser = autopilot_mod.build_autopilot_parser()
     return autopilot_mod.cmd_autopilot(parser.parse_args(rest))
@@ -2564,17 +3232,27 @@ def _cmd_digest(rest, cfg):
     try:
         from . import digest as digest_mod
     except ImportError:
-        print("digest: module digest not available yet.")
+        print(_t("digest_module_digest_not_available_yet", "digest: module digest not available yet."))
         return 2
     parser = digest_mod.build_digest_parser()
     return digest_mod.cmd_digest(parser.parse_args(rest))
+
+
+def _cmd_round_report(rest, cfg):
+    try:
+        from . import round_report as round_report_mod
+    except ImportError:
+        print(_t("round_report_module_round_report_not_ava", "round-report: module round_report not available yet."))
+        return 2
+    parser = round_report_mod.build_round_report_parser()
+    return round_report_mod.cmd_round_report(parser.parse_args(rest))
 
 
 def _cmd_guard(rest, cfg):
     try:
         from . import guarddb as guarddb_mod
     except ImportError:
-        print("guard: module guarddb not available yet.")
+        print(_t("guard_module_guarddb_not_available_yet", "guard: module guarddb not available yet."))
         return 2
     parser = guarddb_mod.build_guard_parser()
     return guarddb_mod.cmd_guard(parser.parse_args(rest))
@@ -2584,7 +3262,7 @@ def _cmd_credit(rest, cfg):
     try:
         from . import portfolio as portfolio_mod
     except ImportError:
-        print("credit: module portfolio not available yet.")
+        print(_t("credit_module_portfolio_not_available_ye", "credit: module portfolio not available yet."))
         return 2
     parser = portfolio_mod.build_credit_parser()
     return portfolio_mod.cmd_credit(parser.parse_args(rest))
@@ -2594,17 +3272,40 @@ def _cmd_depgraph(rest, cfg):
     try:
         from . import depgraph as depgraph_mod
     except ImportError:
-        print("depgraph: module depgraph not available yet (v1.1).")
+        print(_t("depgraph_module_depgraph_not_available_y", "depgraph: module depgraph not available yet (v1.1)."))
         return 2
     parser = depgraph_mod.build_depgraph_parser()
     return depgraph_mod.cmd_depgraph(parser.parse_args(rest))
+
+
+def _cmd_fuzz(rest, cfg):
+    try:
+        from . import fuzz as fuzz_mod
+    except ImportError:
+        print(_t("fuzz_module_fuzz_not_available_yet", "fuzz: module fuzz not available yet."))
+        return 2
+    parser = fuzz_mod.build_fuzz_parser()
+    args = parser.parse_args(rest)
+    if args.lab_url is None:
+        args.lab_url = cfg.get("lab_url") or config.LAB_URL
+    return fuzz_mod.cmd_fuzz(args)
+
+
+def _cmd_threatmodel(rest, cfg):
+    try:
+        from . import threatmodel as threatmodel_mod
+    except ImportError:
+        print(_t("threatmodel_module_threatmodel_not_avail", "threatmodel: module threatmodel not available yet."))
+        return 2
+    parser = threatmodel_mod.build_threatmodel_parser()
+    return threatmodel_mod.cmd_threatmodel(parser.parse_args(rest))
 
 
 def _cmd_results(rest, cfg):
     try:
         from . import results_db as results_db_mod
     except ImportError:
-        print("results: module results_db not available yet.")
+        print(_t("results_module_results_db_not_available", "results: module results_db not available yet."))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit results")
     parser.add_argument("--show", default="interesting",
@@ -2618,11 +3319,9 @@ def _cmd_compare(rest, cfg):
     try:
         from . import compare as compare_mod
     except ImportError:
-        print("compare: module compare not yet available (stub v1.1).")
+        print(_t("compare_module_compare_not_available", "compare: module compare not available."))
         return 2
-    parser = argparse.ArgumentParser(prog="wp-audit compare")
-    parser.add_argument("slug1")
-    parser.add_argument("slug2")
+    parser = compare_mod.build_compare_parser()
     return compare_mod.cmd_compare(parser.parse_args(rest))
 
 
@@ -2630,7 +3329,7 @@ def _cmd_hotspots(rest, cfg):
     try:
         from . import hotspots as hotspots_mod
     except ImportError:
-        print("hotspots: module hotspots not available yet.")
+        print(_t("hotspots_module_hotspots_not_available_y", "hotspots: module hotspots not available yet."))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit hotspots")
     parser.add_argument("slug")
@@ -2643,7 +3342,7 @@ def _cmd_audit_diff(rest, cfg):
     try:
         from . import audit_diff as audit_diff_mod
     except ImportError:
-        print("diff-audit: module audit_diff not available yet.")
+        print(_t("diff_audit_module_audit_diff_not_availab", "diff-audit: module audit_diff not available yet."))
         return 2
     parser = audit_diff_mod.build_audit_diff_parser()
     return audit_diff_mod.cmd_audit_diff(parser.parse_args(rest))
@@ -2653,7 +3352,7 @@ def _cmd_vault(rest, cfg):
     try:
         from . import vault as vault_mod
     except ImportError:
-        print("vault: module vault not available yet.")
+        print(_t("vault_module_vault_not_available_yet", "vault: module vault not available yet."))
         return 2
     parser = vault_mod.build_vault_parser()
     return vault_mod.cmd_vault(parser.parse_args(rest))
@@ -2663,7 +3362,7 @@ def _cmd_h1ready(rest, cfg):
     try:
         from . import h1ready as h1ready_mod
     except ImportError:
-        print("h1-ready: module h1ready not available yet.")
+        print(_t("h1_ready_module_h1ready_not_available_ye", "h1-ready: module h1ready not available yet."))
         return 2
     parser = h1ready_mod.build_h1ready_parser()
     return h1ready_mod.cmd_h1ready(parser.parse_args(rest))
@@ -2673,7 +3372,7 @@ def _cmd_bounty(rest, cfg):
     try:
         from . import bounty as bounty_mod
     except ImportError:
-        print("bounty: module bounty not available yet.")
+        print(_t("bounty_module_bounty_not_available_yet", "bounty: module bounty not available yet."))
         return 2
     parser = bounty_mod.build_bounty_parser()
     return bounty_mod.cmd_bounty(parser.parse_args(rest))
@@ -2683,7 +3382,7 @@ def _cmd_changelog(rest, cfg):
     try:
         from . import changelog_mine as changelog_mod
     except ImportError:
-        print("changelog: module changelog_mine not available yet.")
+        print(_t("changelog_module_changelog_mine_not_avai", "changelog: module changelog_mine not available yet."))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit changelog")
     parser.add_argument("slug")
@@ -2696,7 +3395,7 @@ def _cmd_dna(rest, cfg):
     try:
         from . import dna as dna_mod
     except ImportError:
-        print("dna: module dna not available yet.")
+        print(_t("dna_module_dna_not_available_yet", "dna: module dna not available yet."))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit dna")
     parser.add_argument("slug")
@@ -2710,7 +3409,7 @@ def _cmd_session(rest, cfg):
     try:
         from . import audit_sessions as sessions_mod
     except ImportError:
-        print("session: module audit_sessions not available yet.")
+        print(_t("session_module_audit_sessions_not_availa", "session: module audit_sessions not available yet."))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit session")
     parser.add_argument("action", choices=["start", "list", "resume",
@@ -2725,7 +3424,7 @@ def _cmd_note(rest, cfg):
     try:
         from . import audit_sessions as sessions_mod
     except ImportError:
-        print("note: module audit_sessions not available yet.")
+        print(_t("note_module_audit_sessions_not_available", "note: module audit_sessions not available yet."))
         return 2
     parser = argparse.ArgumentParser(prog="wp-audit note")
     parser.add_argument("slug", nargs="?", default=None)
@@ -2740,7 +3439,7 @@ def _cmd_todo(rest, cfg):
     try:
         from . import todo as todo_mod
     except ImportError:
-        print("todo: module todo not available yet (v1.1).")
+        print(_t("todo_module_todo_not_available_yet_v1_1", "todo: module todo not available yet (v1.1)."))
         return 2
     parser = todo_mod.build_todo_parser()
     return todo_mod.cmd_todo(parser.parse_args(rest))
@@ -2750,7 +3449,7 @@ def _cmd_sync(rest, cfg):
     try:
         from . import sync as sync_mod
     except ImportError:
-        print("sync: module sync not available yet (v1.1).")
+        print(_t("sync_module_sync_not_available_yet_v1_1", "sync: module sync not available yet (v1.1)."))
         return 2
     parser = sync_mod.build_sync_parser()
     return sync_mod.cmd_sync(parser.parse_args(rest))
@@ -2760,7 +3459,7 @@ def _cmd_skillgap(rest, cfg):
     try:
         from . import skillgap as skillgap_mod
     except ImportError:
-        print("skillgap: module skillgap not available yet (v1.1).")
+        print(_t("skillgap_module_skillgap_not_available_y", "skillgap: module skillgap not available yet (v1.1)."))
         return 2
     parser = skillgap_mod.build_skillgap_parser()
     return skillgap_mod.cmd_skillgap(parser.parse_args(rest))
@@ -2770,7 +3469,7 @@ def _cmd_pdf(rest, cfg):
     try:
         from . import pdf_export as pdf_mod
     except ImportError:
-        print("pdf: module pdf_export not available yet (v1.1).")
+        print(_t("pdf_module_pdf_export_not_available_yet", "pdf: module pdf_export not available yet (v1.1)."))
         return 2
     parser = pdf_mod.build_pdf_parser()
     return pdf_mod.cmd_pdf(parser.parse_args(rest))
@@ -2780,7 +3479,7 @@ def _cmd_doctor(rest, cfg):
     try:
         from . import doctor_cli as doctor_mod
     except ImportError:
-        print("doctor: module doctor_cli not yet available.")
+        print(_t("doctor_module_not_available", 'doctor: module doctor_cli not yet available.'))
         return 2
     return doctor_mod.cmd_doctor(rest)
 
@@ -2790,6 +3489,8 @@ _COMMAND_HANDLERS = {
     "theme": _cmd_theme,
     "diff": _cmd_diff,
     "cvss": _cmd_cvss,
+    "draft-check": _cmd_draft_check,
+    "submissions": _cmd_submissions,
     "retest": _cmd_retest,
     "cve-retest": _cmd_cve_retest,
     "ledger": _cmd_ledger,
@@ -2824,6 +3525,7 @@ _COMMAND_HANDLERS = {
     "cve-probes": _cmd_cve_probes,
     "autopilot": _cmd_autopilot,
     "digest": _cmd_digest,
+    "round-report": _cmd_round_report,
     "guard": _cmd_guard,
     "credit": _cmd_credit,
     "depgraph": _cmd_depgraph,
@@ -2841,6 +3543,9 @@ _COMMAND_HANDLERS = {
     "sync": _cmd_sync,
     "skillgap": _cmd_skillgap,
     "pdf": _cmd_pdf,
+    "fuzz": _cmd_fuzz,
+    "threatmodel": _cmd_threatmodel,
+    "multisite": _cmd_multisite,
     "doctor": _cmd_doctor,
 }
 
@@ -2851,7 +3556,8 @@ def _action_to_argv(action):
     Descriptor from ``menu.run_main_menu()``: ``{"command": ..., "args":
     [...], "kwargs": {...}}``. Audit/theme uses kwargs -> CLI flags
     (kind -> --kind, static_only -> --static-only, dry_run ->
-    --dry-run, tactics -> --tactics N, severity -> --severity X);
+    --dry-run, tactics -> --tactics N, preset -> --preset NAME,
+    severity -> --severity X);
     command other -> [command] + args. ``{"command": "quit"}``
     handled caller (return 0 before until here).
     """
@@ -2868,6 +3574,8 @@ def _action_to_argv(action):
             flags.append("--dry-run")
         if kwargs.get("tactics"):
             flags += ["--tactics", str(kwargs["tactics"])]
+        if kwargs.get("preset"):
+            flags += ["--preset", str(kwargs["preset"])]
         if kwargs.get("severity"):
             flags += ["--severity", str(kwargs["severity"])]
         if command == "theme":
@@ -2882,6 +3590,25 @@ def main(argv=None):
     if "--version" in argv or "-V" in argv:
         print("wp-audit %s" % __version__)
         return 0
+    # Config + language (spec #9): load the config BEFORE the menu and
+    # the dispatch, so `settings set language id` switches the wired
+    # strings to Indonesian for every subcommand (and the menu), not
+    # just for the audit flow. The audit flow may still override this
+    # with its own --lang flag.
+    cfg = {}
+    try:
+        from . import toolconfig as toolconfig_mod
+        cfg = toolconfig_mod.load_tool_config()
+    except Exception:
+        cfg = {}
+    try:
+        from . import i18n as _i18n
+        from . import settings as _settings_mod
+        _i18n.set_lang(_settings_mod.load_language(cfg))
+    except Exception:
+        pass
+    if cfg.get("wpscan_token") and not os.environ.get("WPSCAN_TOKEN"):
+        os.environ["WPSCAN_TOKEN"] = str(cfg["wpscan_token"])
     # Interactive menu (spec #12/#13): without arguments -> menu style
     # Cantarella (tty). Not a tty (piped/scripted) -> instructions, exit 2
     # (menu need terminal interactive; subcommand still scriptable).
@@ -2891,20 +3618,12 @@ def main(argv=None):
             action = menu_mod.run_main_menu()
         except RuntimeError as exc:
             print(exc)
-            print("Run `wp-audit --help` for the list of commands.")
+            print(_t("run_help_hint", 'Run `wp-audit --help` for the list of commands.'))
             return 2
         if action.get("command") == "quit":
             return 0
         argv = _action_to_argv(action)
         # Continue to the normal dispatch below (wizard + handler).
-    cfg = {}
-    try:
-        from . import toolconfig as toolconfig_mod
-        cfg = toolconfig_mod.load_tool_config()
-    except Exception:
-        cfg = {}
-    if cfg.get("wpscan_token") and not os.environ.get("WPSCAN_TOKEN"):
-        os.environ["WPSCAN_TOKEN"] = str(cfg["wpscan_token"])
     cmd, rest = _split_command(argv)
     # First-run wizard (spec #8): offer setup when first time
     # run audit/queue/hunt without config. Never block
@@ -2921,16 +3640,16 @@ def main(argv=None):
         else:
             handler = _COMMAND_HANDLERS.get(cmd)
             if handler is None:
-                print("Command not known: %s" % cmd)
-                print("Run `wp-audit --help` for the list of commands.")
+                print(_t("command_not_known", 'Command not known: %s') % cmd)
+                print(_t("run_help_hint", 'Run `wp-audit --help` for the list of commands.'))
                 code = 2
             else:
                 code = handler(rest, cfg)
     except ValueError as exc:
-        print("Error: %s" % exc)
+        print(_t("error", "Error: %s") % exc)
         code = 1
     except KeyboardInterrupt:
-        print("\nCancelled by user.")
+        print(_t("cancelled_by_user", '\nCancelled by user.'))
         code = 130
     # Event log (spec #9 P1): each command + exit code (JSONL).
     try:

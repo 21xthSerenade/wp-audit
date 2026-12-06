@@ -29,6 +29,26 @@ Python 3.8+ stdlib only. Comments in English.
 import shutil
 import subprocess
 
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
 
 def notify_available():
     """True if `termux-notification` exists in PATH (termux-api installed)."""
@@ -88,7 +108,7 @@ def cmd_notify(args):
         try:
             from . import telegram as telegram_mod
         except Exception:
-            print("notify: telegram module not available")
+            print(_t("notify_telegram_module_not_available", 'notify: telegram module not available'))
             return 1
         import argparse as _argparse
         test_args = _argparse.Namespace(action="test")
@@ -96,9 +116,9 @@ def cmd_notify(args):
     title = getattr(args, "title", None) or "wp-audit"
     body = getattr(args, "body", None) or ""
     if notify_finding(title, body):
-        print("notify: sent — %s" % title)
+        print(_t("notify_sent_s", 'notify: sent — %s') % title)
         return 0
-    print("notify: system-notification command not available — skipped")
+    print(_t("notify_system_notification_command_not_a", "notify: system-notification command not available — skipped"))
     return 1
 
 

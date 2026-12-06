@@ -21,14 +21,15 @@ import urllib.parse
 
 # Default run budget for tactics (spec #11): the CLI exposes this as
 # --tactics N / --tactics max and a `tactics_budget` settings key.
-# 50,000 sits in the middle of the 10,000–99,999 range.
+# 50,000 sits in the middle of the 10,000–132,125 range.
 DEFAULT_TACTICS_BUDGET = 50000
 
 # Tactic counts are a RANGE, not a cap: the engine supports
-# 10,000–99,999 tactics (100,000 would already be hundreds of
-# thousands). There is no hard cap at 10k anywhere in this module.
+# 10,000–132,125 tactics (the true total of the tactic space:
+# 72 templates x 12 operators, single/pair/triple chains).
+# There is no hard cap at 10k anywhere in this module.
 MIN_TACTICS_RANGE = 10000
-MAX_TACTICS_RANGE = 99999
+MAX_TACTICS_RANGE = 132125
 
 # ---------------------------------------------------------------------------
 # Base tactics: bug class -> list of payload templates.
@@ -404,7 +405,7 @@ def _variants_for_template(template, param, base_value):
                     add(variant, [name1, name2])
     # Ordered triples: op1 then op2 then op3 (spec #11 scale — the
     # depth-3 chains are what lift the library from ~13k to the
-    # 10,000–99,999 tactic range; they stream last by score, so a
+    # 10,000–132,125 tactic range; they stream last by score, so a
     # small budget never pays the noise cost of deep chains).
     for name1 in PAIR_OPERATORS:
         func1 = MUTATION_OPERATORS[name1]
@@ -428,7 +429,7 @@ def generate_tactics(bug_class, base_value=None, limit=None,
     hash across templates of the same run). Generator-based: tens of
     thousands of tactics without holding them all in memory.
     ``limit`` caps the total number yielded (None = no cap — there is
-    NO hard cap at 10k; the supported range is 10,000–99,999).
+    NO hard cap at 10k; the supported range is 10,000–132,125).
     ``plugin_type`` / ``history`` feed score_tactic() so scores match
     the audit being run. Raises ValueError for an unknown bug class.
     """
@@ -522,6 +523,78 @@ PLUGIN_TYPE_BOOSTS = {
                    "business-logic": 0.10},
     "security": {"auth-bypass": 0.15, "csrf": 0.10, "xss": 0.05},
     "forum": {"xss": 0.20, "idor": 0.10, "csrf": 0.10},
+    "accessibility": {"idor": 0.10, "xss": 0.15},
+    "advertising": {"idor": 0.10, "ssrf": 0.05, "xss": 0.15},
+    "affiliate": {"business-logic": 0.10, "idor": 0.15, "xss": 0.05},
+    "ai": {"idor": 0.10, "rce": 0.05, "ssrf": 0.20, "xss": 0.10},
+    "antispam": {"auth-bypass": 0.15, "xss": 0.05},
+    "api": {"auth-bypass": 0.15, "idor": 0.20, "info-disclosure": 0.10},
+    "auctions": {"business-logic": 0.25, "csrf": 0.05, "idor": 0.15},
+    "auth": {"auth-bypass": 0.25, "csrf": 0.10, "xss": 0.05},
+    "automation": {"auth-bypass": 0.10, "idor": 0.10, "rce": 0.05, "ssrf": 0.15},
+    "booking": {"business-logic": 0.15, "csrf": 0.05, "idor": 0.20},
+    "comments": {"csrf": 0.10, "idor": 0.05, "xss": 0.20},
+    "community": {"auth-bypass": 0.10, "idor": 0.20, "xss": 0.15},
+    "content-types": {"auth-bypass": 0.05, "idor": 0.15, "xss": 0.10},
+    "crm": {"idor": 0.20, "info-disclosure": 0.15, "xss": 0.05},
+    "custom-fields": {"idor": 0.10, "sqli": 0.05, "xss": 0.15},
+    "dev-tools": {"auth-bypass": 0.05, "idor": 0.10, "info-disclosure": 0.20},
+    "directory-listings": {"idor": 0.15, "info-disclosure": 0.10, "xss": 0.15},
+    "donations": {"business-logic": 0.20, "idor": 0.15, "xss": 0.05},
+    "downloads": {"idor": 0.15, "info-disclosure": 0.10, "xss": 0.05},
+    "events": {"business-logic": 0.10, "idor": 0.15, "xss": 0.10},
+    "file-manager": {"idor": 0.10, "lfi": 0.20, "rce": 0.05},
+    "image-optimization": {"file-upload": 0.15, "lfi": 0.05, "ssrf": 0.15, "xss": 0.10},
+    "import-export": {"csrf": 0.05, "file-upload": 0.15, "idor": 0.10, "xxe": 0.15},
+    "invoicing": {"business-logic": 0.05, "idor": 0.20, "info-disclosure": 0.15},
+    "jobs": {"idor": 0.15, "info-disclosure": 0.10, "xss": 0.10},
+    "knowledge-base": {"idor": 0.10, "info-disclosure": 0.05, "xss": 0.15},
+    "live-chat": {"idor": 0.10, "ssrf": 0.05, "xss": 0.20},
+    "maintenance": {"auth-bypass": 0.15, "xss": 0.05},
+    "maps": {"idor": 0.05, "ssrf": 0.15, "xss": 0.15},
+    "marketplace": {"auth-bypass": 0.05, "business-logic": 0.20, "idor": 0.20},
+    "multisite": {"auth-bypass": 0.15, "idor": 0.20},
+    "newsletter": {"csrf": 0.05, "idor": 0.10, "xss": 0.15},
+    "payment-gateway": {"auth-bypass": 0.15, "business-logic": 0.20, "idor": 0.05},
+    "performance": {"cache-poisoning": 0.20, "info-disclosure": 0.10, "ssrf": 0.05},
+    "podcast": {"file-upload": 0.05, "idor": 0.10, "ssrf": 0.10, "xss": 0.10},
+    "polls-surveys": {"business-logic": 0.20, "idor": 0.10, "xss": 0.10},
+    "popup": {"csrf": 0.05, "idor": 0.05, "xss": 0.20},
+    "privacy": {"idor": 0.10, "info-disclosure": 0.15, "xss": 0.05},
+    "project-management": {"idor": 0.20, "info-disclosure": 0.10, "xss": 0.05},
+    "push": {"auth-bypass": 0.05, "idor": 0.10, "xss": 0.10},
+    "reviews": {"csrf": 0.05, "idor": 0.10, "xss": 0.20},
+    "search": {"info-disclosure": 0.15, "sqli": 0.20, "xss": 0.05},
+    "shipping": {"business-logic": 0.20, "idor": 0.10},
+    "slider": {"file-upload": 0.05, "idor": 0.10, "xss": 0.15},
+    "sms": {"auth-bypass": 0.10, "idor": 0.10, "ssrf": 0.05},
+    "subscriptions": {"auth-bypass": 0.05, "business-logic": 0.25, "idor": 0.15},
+    "support": {"idor": 0.20, "info-disclosure": 0.10, "xss": 0.10},
+    "tables": {"idor": 0.10, "sqli": 0.10, "xss": 0.15},
+    "testimonials": {"idor": 0.05, "xss": 0.20},
+    "theme-blog": {"idor": 0.05, "xss": 0.20},
+    "theme-builder-base": {"idor": 0.05, "xss": 0.15},
+    "theme-business": {"csrf": 0.05, "idor": 0.10, "xss": 0.15},
+    "theme-community": {"auth-bypass": 0.05, "idor": 0.20, "xss": 0.15},
+    "theme-directory": {"idor": 0.20, "info-disclosure": 0.10, "xss": 0.05},
+    "theme-ecommerce": {"business-logic": 0.20, "idor": 0.15, "xss": 0.05},
+    "theme-education": {"idor": 0.20, "info-disclosure": 0.10, "xss": 0.05},
+    "theme-entertainment": {"idor": 0.05, "ssrf": 0.15, "xss": 0.15},
+    "theme-events": {"business-logic": 0.10, "idor": 0.15, "xss": 0.10},
+    "theme-food": {"csrf": 0.10, "idor": 0.05, "xss": 0.15},
+    "theme-landing": {"csrf": 0.10, "idor": 0.05, "xss": 0.15},
+    "theme-minimal": {"idor": 0.05, "xss": 0.10},
+    "theme-multipurpose": {"file-upload": 0.10, "xss": 0.15, "xxe": 0.05},
+    "theme-news": {"idor": 0.05, "info-disclosure": 0.10, "xss": 0.20},
+    "theme-nonprofit": {"business-logic": 0.15, "idor": 0.10, "xss": 0.10},
+    "theme-other": {},
+    "theme-personal": {"idor": 0.05, "xss": 0.15},
+    "theme-photography": {"file-upload": 0.10, "idor": 0.05, "xss": 0.15},
+    "theme-portfolio": {"idor": 0.10, "xss": 0.20},
+    "translation": {"cache-poisoning": 0.05, "idor": 0.10, "xss": 0.10},
+    "user-profiles": {"idor": 0.20, "info-disclosure": 0.10, "xss": 0.10},
+    "utilities": {"idor": 0.05, "ssrf": 0.10, "xss": 0.15},
+    "video": {"idor": 0.05, "ssrf": 0.15, "xss": 0.15},
     "general": {},
 }
 
@@ -661,7 +734,7 @@ def generate_stream(bug_classes, budget=None, plugin_type="general",
 
     ``bug_classes``: one class, "all", or a list of classes.
     ``budget``: max tactics to yield (None = DEFAULT_TACTICS_BUDGET
-    = 50000; the supported range is 10,000–99,999 — no hard cap at
+    = 50000; the supported range is 10,000–132,125 — no hard cap at
     10k, and a budget above the available total simply exhausts the
     library). Ordering by score works without materialising because a
     tactic's score depends only on its bug class: classes are visited

@@ -148,17 +148,62 @@ _WP_PATH_RE = re.compile(r"\bwp-(admin|content|includes|json|login|ajax)",
 
 # Endpoint / parameter extraction from a description.
 _PARAM_RE = re.compile(
-    r"(?:via the|through the|the)\s+([A-Za-z0-9_\-\[\]]{2,40})\s+parameter",
+    r"(?:via the|through the|the)\s+[\"'`\u2018\u2019]?"
+    r"([A-Za-z0-9_\-\[\]]{2,40})[\"'`\u2018\u2019]?\s+parameters?",
     re.IGNORECASE)
 # Enumerated style, very common in NVD text: "via the (1) redirect_to,
 # text, popupurl, or popuptitle parameters to wp-login.php".
 _ENUM_PARAM_RE = re.compile(
-    r"via the\s+(?:\(\d+\)\s*)?([A-Za-z0-9_\-]{2,40})\b[^.]{0,120}?"
+    r"via the\s+(?:\(\d+\)\s*)?[\"'`\u2018\u2019]?([A-Za-z0-9_\-]{2,40})"
+    r"[\"'`\u2018\u2019]?\b[^.]{0,120}?"
     r"\bparameters?\s+to\s+([A-Za-z0-9_\-/\.]+\.php)",
     re.IGNORECASE)
 _PHP_FILE_RE = re.compile(
     r"(?:to|in|via)\s+([A-Za-z0-9_\-/]+\.php)\b", re.IGNORECASE)
-_ACTION_RE = re.compile(r"wp_ajax_([A-Za-z0-9_]+)", re.IGNORECASE)
+_ACTION_RE = re.compile(
+    r"wp_ajax_(?:nopriv_)?([A-Za-z0-9_\-]*[A-Za-z0-9])", re.IGNORECASE)
+# A prefixed nopriv hook written with the plugin's own prefix, e.g.
+# "the `wu_ajax_nopriv_wu_validate_form` AJAX handler": the WordPress
+# hook is wp_ajax_nopriv_<action>, so the action is the trailing part.
+_PREFIXED_ACTION_RE = re.compile(
+    r"[A-Za-z0-9_]+_ajax_nopriv_([A-Za-z0-9_\-]+)", re.IGNORECASE)
+# An AJAX action named in prose: "the 'add_image_to_library' AJAX
+# action", "via the bitforms_trigger_workflow AJAX action". The quoted
+# name is the action itself (no wp_ajax_ prefix in the text).
+_AJAX_ACTION_RE = re.compile(
+    r"[\"'`\u2018\u2019]?([A-Za-z0-9_\-]{3,60})[\"'`\u2018\u2019]?\s+AJAX action",
+    re.IGNORECASE)
+# A handler function/method named in prose: "via the
+# 'qcld_openai_upload_pagetraining_file' function", "on the
+# 'call_webhook' method of the Automator_Send_Webhook class". The name
+# must be snake_case (contain an underscore): bare English words such
+# as "update" are not handler names. A trailing _callback is stripped
+# by the caller — WordPress convention names the AJAX action after the
+# handler minus that suffix — and the probe notes record the
+# derivation so an auditor can verify it against the plugin source.
+_FUNCTION_RE = re.compile(
+    r"(?:via|on|in|through|of)\s+the\s+[\"'`\u2018\u2019]?"
+    r"([a-z][a-z0-9_]*_[a-z0-9_]{1,58})[\"'`\u2018\u2019]?\s+"
+    r"(?:function|method)\b",
+    re.IGNORECASE)
+# A shortcode named in prose: "via the 'article_builder_generate_data'
+# shortcode", "the plugin's 'text_prompter' shortcode", "a malicious
+# [wpie_function] shortcode". The name must be quoted, bracketed, or
+# contain an underscore: an unquoted plain word before "shortcode" is
+# usually a stopword or adjective ("the shortcode", "a two-stage
+# shortcode check"), not a name.
+_SHORTCODE_RE = re.compile(
+    r"(?:[\"'`\u2018\u2019]([A-Za-z0-9_\-]{2,40})[\"'`\u2018\u2019]"
+    r"|\[([A-Za-z0-9_\-]{2,40})\]"
+    r"|([A-Za-z0-9_]*_[A-Za-z0-9_\-]{1,39}))\s+shortcode",
+    re.IGNORECASE)
+# A versioned REST route named without its /wp-json prefix: "registers
+# the /webhook/v2/order_info/ route". WordPress serves REST routes
+# under /wp-json, so the prefix is added by the caller.
+_BARE_ROUTE_RE = re.compile(
+    r"(?:registers?\s+the|the)\s+(/[A-Za-z0-9_\-/]+v\d+"
+    r"(?:/[A-Za-z0-9_\-/]*)?/?)\s+route",
+    re.IGNORECASE)
 _ROUTE_RE = re.compile(r"(/wp-json/[A-Za-z0-9_\-/\{\}]+)", re.IGNORECASE)
 _ADMIN_RE = re.compile(r"(/wp-admin/[A-Za-z0-9_\-/\.\?=&]+)",
                        re.IGNORECASE)
@@ -232,24 +277,80 @@ def _severity(cvss):
     return "Low"
 
 
+def _is_ajax_handler(description, name):
+    """True when a function named in prose is plausibly an AJAX handler.
+
+    A bare function name is not an endpoint on its own: the same name
+    can be a REST handler, a webhook listener, or a hook callback.
+    Only derive a ``wp_ajax_`` action when at least one AJAX signal
+    holds: the name ends in ``_callback`` (the WordPress convention
+    for ``wp_ajax_<action>`` handlers), the name itself contains
+    ``ajax``, or the description mentions AJAX at all. Without a
+    signal the endpoint stays empty — the record is not promoted.
+    """
+    lowered = description.lower()
+    return (name.endswith("_callback")
+            or "ajax" in name.lower()
+            or "ajax" in lowered)
+
+
 def _extract_endpoint_param(description):
     """Best-effort (endpoint, param) from a CVE description.
 
     Returns ("", "") when nothing recognizable is present — the caller
     must not invent values. Endpoint is a REST route, an admin path or
-    an ajax action name; param is a parameter name.
+    an ajax action name; param is a parameter name. A handler function
+    named in prose yields a derived ``wp_ajax_<action>`` endpoint only
+    when an AJAX signal holds (see ``_is_ajax_handler``): the
+    WordPress convention that the action is the handler name minus a
+    trailing ``_callback``. Callers that build probes from it must
+    record the derivation in the probe notes.
     """
     endpoint = ""
     param = ""
     match = _ROUTE_RE.search(description)
     if match:
         endpoint = match.group(1)
+    elif _AJAX_ACTION_RE.search(description):
+        name = _AJAX_ACTION_RE.search(description).group(1)
+        # The prose sometimes already carries the hook prefix
+        # ("the wp_ajax_nopriv_X action") — strip it before adding
+        # our own, so the endpoint never becomes wp_ajax_wp_ajax_*.
+        for prefix in ("wp_ajax_nopriv_", "wp_ajax_"):
+            if name.startswith(prefix):
+                name = name[len(prefix):]
+                break
+        endpoint = "wp_ajax_" + name
     elif _ACTION_RE.search(description):
         endpoint = "wp_ajax_" + _ACTION_RE.search(description).group(1)
+    elif _PREFIXED_ACTION_RE.search(description):
+        endpoint = ("wp_ajax_"
+                    + _PREFIXED_ACTION_RE.search(description).group(1))
     else:
-        match = _ADMIN_RE.search(description)
-        if match:
-            endpoint = match.group(1)
+        match = _FUNCTION_RE.search(description)
+        if match and _is_ajax_handler(description, match.group(1)):
+            name = match.group(1)
+            if name.endswith("_callback"):
+                name = name[:-len("_callback")]
+            endpoint = "wp_ajax_" + name
+        else:
+            match = _SHORTCODE_RE.search(description)
+            if match:
+                name = (match.group(1) or match.group(2)
+                        or match.group(3))
+                endpoint = "shortcode:" + name
+            else:
+                match = _BARE_ROUTE_RE.search(description)
+                if match:
+                    endpoint = "/wp-json" + match.group(1)
+                else:
+                    match = _ADMIN_RE.search(description)
+                    if match:
+                        endpoint = match.group(1)
+    if endpoint in ("wp_ajax_nopriv", "wp_ajax_"):
+        # A bare hook prefix ("registered with wp_ajax_nopriv_ hooks")
+        # names no action; it is not an endpoint.
+        endpoint = ""
     match = _ENUM_PARAM_RE.search(description)
     if match:
         param = match.group(1)
@@ -674,7 +775,14 @@ def iter_records(db_path, bug_class=None, tier=None, slug=None):
 
     A generator — rows are fetched one at a time, so callers can
     process tens of thousands of records without loading them all.
+
+    ``db_path`` of None means the default shipped corpus
+    (``_db_path()``) — callers that have no path to pass (compare.py,
+    the duplicate check) get real rows instead of a TypeError from
+    ``os.path.exists(None)``.
     """
+    if db_path is None:
+        db_path = _db_path()
     db_path = _ensure_db(db_path)
     if not os.path.exists(db_path):
         return

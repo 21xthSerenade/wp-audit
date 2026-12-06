@@ -194,6 +194,105 @@ def query_popular(kind="plugin", page=1, per_page=50, browse="popular"):
 # Patchstack Vulnerability Database (scrape — NO public API)
 # ---------------------------------------------------------------------------
 
+# Entry links on a Patchstack plugin/theme page look like:
+#   /database/wordpress/plugin/<slug>/vulnerability/<slugified-title>
+# The link text carries title + affected versions + publication date, e.g.
+#   "Contributor+ Stored XSS vulnerability < 4.3.6 11/11/2026"
+#   "Race Condition vulnerability 11.0.0-11.2.2 13/11/2026"
+#   "Shop Manager+ Customer Password Disclosure vulnerability < 11.3.1 1 day ago"
+# The list page shows the full history (checked: 51/51 entries for
+# Elementor, 50/50 for WooCommerce) — no pagination was observed, but
+# the caller still compares the parsed count against present+patched
+# and flags entries_partial when they disagree.
+_ANCHOR_RE = re.compile(
+    r'<a\s[^>]*?href="([^"]+)"[^>]*>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL)
+_ENTRY_HREF_RE = re.compile(
+    r"/database/wordpress/(?:plugin|theme)/[^/\"?#]+/vulnerability/"
+    r"[^/\"?#]+", re.IGNORECASE)
+_ENTRY_DATE_RE = re.compile(
+    r"(\d{1,2}/\d{1,2}/\d{4}"
+    r"|\d+\s+(?:day|days|hour|hours|week|weeks|month|months)\s+ago"
+    r"|just now|yesterday)\s*$", re.IGNORECASE)
+_ENTRY_VERSION_RE = re.compile(
+    r"(<=|>=|<|>|≤|≥)?\s*"
+    r"(\d+(?:\.\d+){0,3}(?:\s*-\s*\d+(?:\.\d+){0,3})?)\s*$")
+_CVE_ID_RE = re.compile(r"CVE-\d{4}-\d+", re.IGNORECASE)
+
+
+def _parse_patchstack_entry_text(text, url):
+    """Parse one Patchstack history entry's link text.
+
+    Returns a dict {title, class, affected, date, url, cve_id} or None
+    when the text carries neither an affected version nor a date —
+    such a link is not recognizably a history entry, so it is skipped
+    rather than guessed at.
+    """
+    text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return None
+    cve_match = _CVE_ID_RE.search(text)
+    cve_id = cve_match.group(0).upper() if cve_match else None
+    # A trailing "(CVE-...)" reference sits after the date — drop it
+    # before the date/version are stripped from the end.
+    if cve_id:
+        text = re.sub(r"\(\s*%s\s*\)\s*$" % re.escape(cve_id), "",
+                      text, flags=re.IGNORECASE).strip()
+    date = ""
+    m = _ENTRY_DATE_RE.search(text)
+    if m:
+        date = m.group(1)
+        text = text[:m.start()].strip()
+    affected = ""
+    m = _ENTRY_VERSION_RE.search(text)
+    if m:
+        operator = (m.group(1) or "").replace("≤", "<=").replace("≥", ">=")
+        affected = (operator + m.group(2)).strip()
+        text = text[:m.start()].strip()
+    if not affected and not date:
+        return None
+    title = text
+    return {
+        "title": title,
+        "class": title,
+        "affected": affected,
+        "date": date,
+        "url": url,
+        "cve_id": cve_id,
+    }
+
+
+def parse_patchstack_entries(html_text, slug, kind="plugin"):
+    """Parse the vulnerability-history entries off a Patchstack DB page.
+
+    Pure function (no network) — takes the raw page HTML, returns a list
+    of entry dicts {title, class, affected, date, url, cve_id}, in page
+    order (newest first), deduplicated by entry URL. Links that are not
+    vulnerability entries are ignored; a link text with no version and
+    no date is skipped, never invented. Returns [] when the page has no
+    recognizable entry links (markup may have changed) — the caller
+    must fall back to count-only and say so.
+    """
+    if not html_text:
+        return []
+    base = "https://patchstack.com"
+    entries = []
+    seen = set()
+    for href, inner in _ANCHOR_RE.findall(html_text):
+        if not _ENTRY_HREF_RE.search(href):
+            continue
+        url = urllib.parse.urljoin(base, href.strip())
+        if url in seen:
+            continue
+        entry = _parse_patchstack_entry_text(inner, url)
+        if entry is None:
+            continue
+        seen.add(url)
+        entries.append(entry)
+    return entries
+
+
 def fetch_patchstack(slug, kind="plugin"):
     """Scrape the Patchstack DB page for one plugin/theme.
 
@@ -208,7 +307,12 @@ def fetch_patchstack(slug, kind="plugin"):
 
     Returns a dict: slug, kind, url, present (int|None),
     patched (int|None), vdp_status ("active"|"none"|"not confirmed"),
-    error (when present).
+    entries (list of {title, class, affected, date, url, cve_id} parsed
+    from the vulnerability-history list), entries_partial (True when the
+    page lists fewer entries than present+patched — the rest may be
+    paginated or hidden), entries_error (when the entry list could not
+    be parsed at all — the duplicate check then falls back to
+    count-only), error (when present).
     """
     if kind == "theme":
         url = config.PATCHSTACK_THEME_URL.format(slug=slug)
@@ -221,6 +325,8 @@ def fetch_patchstack(slug, kind="plugin"):
         "present": None,
         "patched": None,
         "vdp_status": "not confirmed",
+        "entries": [],
+        "entries_partial": False,
     }
     status, html = http_get(url, timeout=config.HTTP_TIMEOUT)
     if status == 0:
@@ -273,6 +379,21 @@ def fetch_patchstack(slug, kind="plugin"):
     if m:
         label = re.sub(r"\s+", " ", m.group(1)).lower()
         result["vdp_status"] = "active" if label == "active vdp" else "none"
+    # Vulnerability-history entries: the actual list, not just the counts.
+    # Parsed from the raw HTML (anchors), before the text was stripped.
+    entries = parse_patchstack_entries(html, slug, kind=kind)
+    result["entries"] = entries
+    total = (result["present"] or 0) + (result["patched"] or 0)
+    if entries and total and len(entries) < total:
+        # The page lists fewer entries than the recorded counts — the
+        # rest may be paginated or hidden. Say so; do not pretend the
+        # list is complete.
+        result["entries_partial"] = True
+    if not entries and total:
+        result["entries_error"] = (
+            "Patchstack: entry list could not be parsed from the page "
+            "HTML (%d recorded entries) — markup may have changed; "
+            "duplicate check falls back to counts only" % total)
     # When no pattern matches, stay "not confirmed" — do not guess.
     if result["present"] is None and result["patched"] is None \
             and result["vdp_status"] == "not confirmed":

@@ -9,7 +9,10 @@ Already REAL in this v1:
 1. ``switch_scope(program)`` — known program scope rules from
 ~/workspace/hackerone/shortlist-starter.md (snapshot 2026-12-04; scope
 is a contract — ALWAYS re-read the program scope tab before hunting,
-because scope can change).
+because scope can change). Scope gate: only WordPress-plugin programs
+(example: Automattic) are allowed — Airbnb, PayPal, Shopify, GitLab
+and any unknown non-WordPress-plugin program are auto-rejected with
+``ProgramOutOfScopeError`` before any scope rules are returned.
 2. Trial-report tracker — JSON state with a pooled 3 trial report
 allowance, refill, and 90-day pause. These are the HackerOne rules
 Corrected on 2026-12-04 ("report quota, at least 1, 2, 3")
@@ -43,7 +46,9 @@ import json
 import os
 from datetime import date, timedelta
 
-__all__ = ["PROGRAMS", "TRIAL_ALLOWANCE", "PAUSE_DAYS",
+__all__ = ["PROGRAMS", "WP_PLUGIN_PROGRAMS", "ProgramOutOfScopeError",
+           "out_of_scope_message", "is_wp_plugin_program",
+           "check_program_scope", "TRIAL_ALLOWANCE", "PAUSE_DAYS",
            "default_trials_path", "switch_scope", "record_spend",
            "record_outcome", "allowance", "cmd_hackerone"]
 
@@ -127,6 +132,43 @@ PROGRAMS = {
 # Outcomes that refill the allowance to 3.
 _TRIAGE_OUTCOMES = ("triaged", "resolved")
 
+# WP-plugin-only scope gate (user decision 2026-12-06): HackerOne mode
+# in wp-audit covers WordPress plugins that run in the local lab only
+# (example: Automattic). Any other program — Airbnb, PayPal, Shopify,
+# GitLab, or any unknown non-WordPress-plugin program — is
+# AUTO-REJECTED, never silently accepted. A new program is allowed
+# only when it is added to WP_PLUGIN_PROGRAMS explicitly AND has its
+# scope data in PROGRAMS. The PROGRAMS entries for the rejected
+# programs stay below as reference data only; the gate fires before
+# any of their scope rules are returned.
+WP_PLUGIN_PROGRAMS = ("automattic",)
+
+
+class ProgramOutOfScopeError(ValueError):
+    """Raised when a HackerOne program is out of scope for this tool."""
+
+
+def out_of_scope_message(program):
+    """Clear rejection message for a non-WordPress-plugin program."""
+    return ("HackerOne mode in wp-audit covers WordPress plugins that "
+            "run in the local lab only (e.g. Automattic). %r is out of "
+            "scope for this tool." % program)
+
+
+def is_wp_plugin_program(program):
+    """True only for programs allowed in HackerOne mode."""
+    return str(program).strip().lower() in WP_PLUGIN_PROGRAMS
+
+
+def check_program_scope(program):
+    """Raise ProgramOutOfScopeError unless the program is allowed.
+
+    The gate fires before any scope rules are returned or any trial
+    report is spent for that program.
+    """
+    if not is_wp_plugin_program(program):
+        raise ProgramOutOfScopeError(out_of_scope_message(program))
+
 
 def default_trials_path():
     """Default tracker state path (JSON in data/ repo)."""
@@ -184,18 +226,21 @@ def _spent_count(state):
 def switch_scope(program):
     """Return a program scope rules as a dict (real, from the data above).
 
-    ``program`` slug name (automattic/airbnb/paypal/shopify/gitlab),
-    case-insensitive. Raises KeyError when the program is unknown —
-    a new program MUST be added explicitly to PROGRAMS after reading
-    its scope tab, never guessed.
+    ``program`` slug name (e.g. automattic), case-insensitive. The
+    WP-plugin-only scope gate fires first: Airbnb, PayPal, Shopify,
+    GitLab and any unknown non-WordPress-plugin program raise
+    ProgramOutOfScopeError with a clear message. Raises KeyError only
+    when a program is allowed in WP_PLUGIN_PROGRAMS but has no scope
+    data in PROGRAMS yet — scope data must be added explicitly after
+    reading that program scope tab, never guessed.
     """
     key = str(program).strip().lower()
+    check_program_scope(key)
     if key not in PROGRAMS:
         raise KeyError(
-            "HackerOne program %r not known to wp-audit (known: %s). "
-            "Read that program scope tab first, then add it to "
-            "wpaudit/hackerone.py PROGRAMS." % (
-                program, ", ".join(sorted(PROGRAMS))))
+            "HackerOne program %r is allowed but has no scope data in "
+            "wpaudit/hackerone.py PROGRAMS. Read that program scope tab "
+            "first, then add it to PROGRAMS." % program)
     rules = dict(PROGRAMS[key])
     rules["slug"] = key
     rules["trial_allowance_pooled"] = TRIAL_ALLOWANCE
@@ -214,7 +259,12 @@ def record_spend(program, report_id, state_path=None):
     only be used for a high-confidence report. When the allowance is
     already 0 (pause active), the spend is REJECTED (return {"allowed":
     False} and state unchanged) — do not submit during a pause.
+
+    The WP-plugin-only scope gate fires first: spending a trial report
+    for a non-WordPress-plugin program raises ProgramOutOfScopeError
+    and writes nothing.
     """
+    check_program_scope(program)
     path = state_path or default_trials_path()
     state = _load_state(path)
     today = date.today()
@@ -362,7 +412,7 @@ def cmd_hackerone(args):
     if action == "scope":
         try:
             rules = switch_scope(args.program)
-        except KeyError as exc:
+        except (KeyError, ProgramOutOfScopeError) as exc:
             print("hackerone: %s" % exc)
             return 1
         print("Program: %s (%s)" % (rules["name"], rules["url"]))
@@ -379,8 +429,12 @@ def cmd_hackerone(args):
               "the program scope tab before hunting.")
         return 0
     if action == "spend":
-        result = record_spend(args.program, args.report_id,
-                              state_path=path)
+        try:
+            result = record_spend(args.program, args.report_id,
+                                  state_path=path)
+        except ProgramOutOfScopeError as exc:
+            print("hackerone: %s" % exc)
+            return 1
         if not result.get("allowed"):
             print("SPEND REJECTED: %s" % result.get("warning"))
             return 1

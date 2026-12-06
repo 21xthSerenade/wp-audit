@@ -87,13 +87,22 @@ def build_sync_parser():
 
 
 def cmd_sync(args):
-    """Handler CLI `wp-audit sync` (STUB — always returns 2)."""
+    """Handler CLI `wp-audit sync` (STUB — always returns 2).
+
+    Multi-device sync genuinely needs a server to merge state
+    between devices, and no such server exists — so this stays an
+    honest stub. Use `wp-audit backup` to move state manually.
+    """
     print("sync: v1.1 — not implemented yet.")
-    print("  Design: export = tarball of hunt/state.json + audits index")
-    print("  + credits + notes (same set as backup, minus audit dirs);")
-    print("  import = merge, never overwrite newer state (per-record")
-    print("  merge for state JSON, conflicts kept as *.imported-*).")
-    print("  See the module docstring of wpaudit/sync.py.")
+    print("  Multi-device sync needs a server to merge state between")
+    print("  devices, and no sync server exists — sync is not")
+    print("  implemented. Use `wp-audit backup` to move state")
+    print("  manually. Design: export = tarball of hunt/state.json +")
+    print("  audits index + credits + notes (same set as backup,")
+    print("  minus audit dirs); import = merge, never overwrite newer")
+    print("  state (per-record merge for state JSON, conflicts kept")
+    print("  as *.imported-*). See the module docstring of")
+    print("  wpaudit/sync.py.")
     return 2
 
 

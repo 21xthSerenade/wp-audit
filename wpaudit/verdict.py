@@ -50,8 +50,29 @@ try:  # used as a package (wp-audit/wpaudit/...)
 except ImportError:  # used as module lepas (python3 verdict.py)
     from cvss import parse_vector, severity
 
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
 __all__ = ["evaluate", "draft_patchstack_report", "load_gate",
-           "duplicate_check", "out_of_scope_warnings", "confidence_for"]
+           "duplicate_check", "cross_check_corpus",
+           "out_of_scope_warnings", "confidence_for"]
 
 # Roles that are always in scope for the standard Patchstack program.
 _STANDARD_ROLES = ("unauthenticated", "subscriber", "customer")
@@ -191,13 +212,12 @@ def _normalise_evidence(dynamic_evidence, finding):
 def _check_lab_confirmed(evidence):
     status = evidence.get("status", "")
     if status == "confirmed":
-        return "PASS", "Proven in lab (CONFIRMED)."
+        return "PASS", _t("verdict_pass_proven_in_lab_confirmed", 'Proven in lab (CONFIRMED).')
     if status == "blocked":
-        return "FAIL", ("Dynamic evidence BLOCKED — finding not yet proven "
-                        "or refuted; park as static-only.")
+        return "FAIL", (_t("verdict_fail_dynamic_evidence_blocked_finding", 'Dynamic evidence BLOCKED — finding not yet proven or refuted; park as static-only.'))
     if status == "dead":
-        return "FAIL", "Chain proven dead in lab (dead)."
-    return "FAIL", ("Not yet CONFIRMED in the lab (status: %s) — static-only."
+        return "FAIL", _t("verdict_fail_chain_proven_dead", 'Chain proven dead in lab (dead).')
+    return "FAIL", (_t("verdict_fail_not_yet_confirmed", 'Not yet CONFIRMED in the lab (status: %s) — static-only.')
                     % (status or "unknown"))
 
 
@@ -205,13 +225,12 @@ def _check_substantive_impact(finding, evidence):
     # Explicit flag from the dynamic phase / finding takes precedence over everything.
     for src in (evidence, finding):
         if src.get("substantive_impact") is True:
-            return "PASS", "Evidence shows real impact."
+            return "PASS", _t("verdict_pass_evidence_shows_real_impact", 'Evidence shows real impact.')
         if src.get("substantive_impact") is False:
-            return "FAIL", "Impact declared not substantive."
+            return "FAIL", _t("verdict_fail_impact_declared_not_substantive", 'Impact declared not substantive.')
     # Without an explicit flag, this gate fails closed: an impact that is not
     # declared same its danger with impact that not present.
-    return "FAIL", ("Substantive impact not yet declared/proven — "
-                    "the substantive_impact contents on the dynamic evidence.")
+    return "FAIL", (_t("verdict_fail_substantive_impact_not_yet", 'Substantive impact not yet declared/proven — the substantive_impact contents on the dynamic evidence.'))
 
 
 def _check_cvss(finding, cvss_score, cvss_vector, gate):
@@ -222,39 +241,36 @@ def _check_cvss(finding, cvss_score, cvss_vector, gate):
         return ("PASS", "Zero Day (meets guideline 22.4) — "
                         "threshold CVSS not valid.")
     if cvss_score is None:
-        return "FAIL", "Score CVSS not yet counted."
+        return "FAIL", _t("verdict_fail_score_cvss_not_yet", 'Score CVSS not yet counted.')
     ac = None
     if cvss_vector:
         try:
             ac = parse_vector(cvss_vector).get("AC")
         except ValueError as exc:
-            return "FAIL", "CVSS vector not valid: %s" % exc
+            return "FAIL", _t("verdict_fail_cvss_vector_not_valid", 'CVSS vector not valid: %s') % exc
     if ac is None:
-        return ("FAIL", "Attack Complexity unknown (vector "
-                        "not included) — cannot passed gate.")
+        return ("FAIL", _t("verdict_fail_attack_complexity_unknown_vector", 'Attack Complexity unknown (vector not included) — cannot passed gate.'))
     if float(cvss_score) >= float(min_cvss) and ac == min_ac:
-        return ("PASS", "CVSS %.1f >= %.1f with AC %s."
+        return ("PASS", _t("verdict_pass_cvss_above_threshold", 'CVSS %.1f >= %.1f with AC %s.')
                 % (float(cvss_score), float(min_cvss), ac))
-    return ("FAIL", "CVSS %.1f / AC %s — need >= %.1f with AC %s."
+    return ("FAIL", _t("verdict_fail_cvss_below_threshold", 'CVSS %.1f / AC %s — need >= %.1f with AC %s.')
             % (float(cvss_score), ac, float(min_cvss), min_ac))
 
 
 def _check_role(finding, ps, gate):
     role = str(finding.get("role") or "").strip().lower()
     if not role:
-        return "FAIL", "Role attacker not declared on finding."
+        return "FAIL", _t("verdict_fail_role_attacker_not_declared", 'Role attacker not declared on finding.')
     standard = gate.get("roles_in_scope", {}).get(
         "standard", list(_STANDARD_ROLES))
     if role in standard:
-        return "PASS", "Role %s in scope standard." % role
+        return "PASS", _t("verdict_pass_role_in_scope_standard", 'Role %s in scope standard.') % role
     extra = gate.get("roles_in_scope", {}).get("mvdp_extra", ["contributor"])
     if role in extra:
         if _is_mvdp(ps):
-            return "PASS", "Role %s in scope because plugin mVDP." % role
-        return ("FAIL", "Role %s is only in scope if the plugin is mVDP — "
-                        "mVDP not confirmed." % role)
-    return ("FAIL", "Role %s out of scope (need Admin/Author/Editor "
-                    "or higher)." % role)
+            return "PASS", _t("verdict_pass_role_in_scope_mvdp", "Role %s in scope because plugin mVDP.") % role
+        return ("FAIL", _t("verdict_fail_role_only_if_mvdp", 'Role %s is only in scope if the plugin is mVDP — mVDP not confirmed.') % role)
+    return ("FAIL", _t("verdict_fail_role_out_of_scope", 'Role %s out of scope (need Admin/Author/Editor or higher).') % role)
 
 
 def _check_eligibility(meta, gate):
@@ -266,60 +282,58 @@ def _check_eligibility(meta, gate):
     problems = []
     installs = _parse_int((meta or {}).get("active_installs"))
     if installs is None:
-        problems.append("count installs unknown")
+        problems.append(_t("count_installs_unknown", 'count installs unknown'))
     elif installs < int(min_installs):
         problems.append("installs %d < %d" % (installs, int(min_installs)))
     version = (meta or {}).get("version")
     latest = (meta or {}).get("latest_version")
     is_latest = (meta or {}).get("is_latest")
     if is_latest is False or (latest and version and version != latest):
-        problems.append("version %s is not the latest (%s)"
+        problems.append(_t("version_not_latest", 'version %s is not the latest (%s)')
                         % (version, latest))
     elif is_latest is None and not latest:
-        problems.append("status latest version not confirmed")
+        problems.append(_t("status_latest_version_not_confirmed", 'status latest version not confirmed'))
     updated = (meta or {}).get("last_updated")
     if updated:
         try:
             year = int(str(updated)[:4])
             if date.today().year - year > 3:
-                problems.append("last updated %s (> 3 year)" % updated)
+                problems.append(_t("last_updated_over_3_years", 'last updated %s (> 3 year)') % updated)
         except ValueError:
-            problems.append("date last_updated cannot read: %s"
+            problems.append(_t("last_updated_unreadable", 'date last_updated cannot read: %s')
                             % updated)
     else:
-        problems.append("last_updated date not available")
+        problems.append(_t("last_updated_date_not_available", 'last_updated date not available'))
     if problems:
-        return "FAIL", "Eligibility failed: " + "; ".join(problems) + "."
+        return "FAIL", _t("verdict_fail_eligibility_failed", 'Eligibility failed: ') + "; ".join(problems) + "."
     note = ""
     if installs is not None and installs < 100000:
         # Info just (spec #8): below preference 100K The user, but
         # still passed gate — focus severity that determines.
         note = (" (below preference 100K The user — info just, still "
                 "passed gate)")
-    return ("PASS", "Latest version, %s installs, updated %s.%s"
+    return ("PASS", _t("verdict_pass_latest_version_installs", 'Latest version, %s installs, updated %s.%s')
             % (installs, updated, note))
 
 
 def _check_duplicate(duplicate_notes):
     if duplicate_notes is None:
-        return ("FAIL", "Duplicate check not yet run — required in day "
-                        "on the same day as the submit decision.")
+        return ("FAIL", _t("verdict_fail_duplicate_check_not_run", 'Duplicate check not yet run — required in day on the same day as the submit decision.'))
     if isinstance(duplicate_notes, dict):
         if duplicate_notes.get("likely_duplicate") is True:
             entries = duplicate_notes.get("entries") or []
             detail = "; ".join(str(e) for e in entries[:3])
-            return ("FAIL", "Possible duplicate: %s"
+            return ("FAIL", _t("verdict_fail_possible_duplicate", 'Possible duplicate: %s')
                     % (detail or "same class + version range found."))
         if duplicate_notes.get("checked") is True:
             when = duplicate_notes.get("checked_date") or "today"
-            return ("PASS", "Duplicate check %s: no entry with "
-                            "the same class + version range." % when)
-        return "FAIL", "Duplicate check not yet done (checked=false)."
+            return ("PASS", _t("verdict_pass_duplicate_check_no_entry", 'Duplicate check %s: no entry with the same class + version range.') % when)
+        return "FAIL", _t("verdict_fail_duplicate_check_not_done", "Duplicate check not yet done (checked=false).")
     text = str(duplicate_notes).strip()
     lowered = text.lower()
     if "no duplicates" in lowered or "no duplicate" in lowered:
         return "PASS", "Duplicate check: %s" % text
-    return "FAIL", "Duplicate check not convincing: %s" % text
+    return "FAIL", _t("verdict_fail_duplicate_check_not_convincing", 'Duplicate check not convincing: %s') % text
 
 
 def _match_never_submit(finding, gate):
@@ -356,10 +370,10 @@ def _match_never_submit(finding, gate):
 def _check_never_submit(finding, gate):
     matched = _match_never_submit(finding, gate)
     if matched:
-        return ("FAIL", "Match pattern never-submit %s: %s (%s)."
+        return ("FAIL", _t("verdict_fail_match_pattern_never_submit", 'Match pattern never-submit %s: %s (%s).')
                 % (matched.get("id"), matched.get("pattern"),
                    matched.get("rule", "")))
-    return "PASS", "Does not match a never-submit pattern."
+    return "PASS", _t("verdict_pass_no_never_submit_pattern", 'Does not match a never-submit pattern.')
 
 
 def _check_freshness(meta, ps):
@@ -369,14 +383,13 @@ def _check_freshness(meta, ps):
             warnings.extend(src.get("freshness_warnings") or [])
     if warnings:
         return ("FAIL", "Warning freshness: " + "; ".join(warnings) + ".")
-    return "PASS", "Latest version, without disclosure cluster last 30 days."
+    return "PASS", _t("verdict_pass_latest_version_without_disclosure", 'Latest version, without disclosure cluster last 30 days.')
 
 
 def _check_approval(finding):
     if finding.get("user_approved") is True:
-        return "PASS", "The user approved this submission."
-    return ("FAIL", "The user's manual approval for this draft is not yet present — "
-                    "required before submit whatever.")
+        return "PASS", _t("verdict_pass_user_approved_submission", 'The user approved this submission.')
+    return ("FAIL", _t("verdict_fail_user_approval_missing", "The user's manual approval for this draft is not yet present — required before submit whatever."))
 
 
 def _class_keywords(finding):
@@ -435,32 +448,195 @@ def _version_in_affected(version, affected_text):
     return any(_as_tuple(n) == audited for n in numbers)
 
 
-def duplicate_check(slug, finding, fetch_fn):
+def _load_corpus_records(slug):
+    """Corpus rows keyed to one slug (list) — raises when the corpus
+    cannot be read. Kept as a tiny seam so tests can monkeypatch it
+    instead of touching the real on-disk corpus."""
+    try:
+        from . import cve_corpus
+    except ImportError:  # used as a standalone module
+        import cve_corpus
+    # iter_records needs an explicit DB path (None is not accepted);
+    # _db_path() resolves the shipped data dir.
+    return list(cve_corpus.iter_records(cve_corpus._db_path(),
+                                        slug=slug))
+
+
+def _corpus_tables():
+    """(CWE_TO_CLASS, KEYWORD_TO_CLASS) from cve_corpus, or ({}, ())
+    when the module is unavailable — class matching is then skipped
+    and only CVE-ID matching still runs."""
+    try:
+        from . import cve_corpus
+    except ImportError:  # used as a standalone module
+        try:
+            import cve_corpus
+        except ImportError:
+            return {}, ()
+    return (getattr(cve_corpus, "CWE_TO_CLASS", {}),
+            getattr(cve_corpus, "KEYWORD_TO_CLASS", ()))
+
+
+def _entry_bug_class(entry_text):
+    """Bug class of one Patchstack entry title, using the same
+    CWE/keyword tables as the corpus classifier.
+
+    Hyphens are normalized to spaces on both sides first, so "Cross
+    Site Scripting" matches the "cross-site scripting" keyword.
+    Returns "other" when nothing matches — a class of "other" never
+    counts as a class match (only a CVE-ID match can then link it).
+    """
+    import re
+    text = (entry_text or "").lower().replace("-", " ")
+    cwe_to_class, keyword_to_class = _corpus_tables()
+    cwe = re.search(r"CWE-\d+", text, re.IGNORECASE)
+    if cwe and cwe_to_class.get(cwe.group(0).upper()):
+        return cwe_to_class[cwe.group(0).upper()]
+    for keyword, cls in keyword_to_class:
+        if keyword.replace("-", " ") in text:
+            return cls
+    return "other"
+
+
+def _corpus_link(record):
+    """Best link for one corpus record: first source link, else the
+    NVD detail page for a CVE id, else empty."""
+    for source in record.get("sources") or []:
+        link = (source or {}).get("link") or ""
+        if link:
+            return link
+    record_id = (record.get("id") or "").upper()
+    if record_id.startswith("CVE-"):
+        return "https://nvd.nist.gov/vuln/detail/%s" % record_id
+    return ""
+
+
+def cross_check_corpus(slug, entries, version, corpus_records=None):
+    """Match Patchstack entries against local CVE corpus records.
+
+    ``entries`` is a list of Patchstack entry dicts (title/class/
+    affected/url/cve_id) or plain strings. ``corpus_records`` is an
+    iterable of corpus record dicts (as yielded by
+    ``cve_corpus.iter_records``); when None, the real corpus is loaded
+    for ``slug`` — that load may raise (missing/corrupt DB) and the
+    caller must handle it.
+
+    A corpus record matches an entry when EITHER:
+      - the CVE IDs are identical (strong match), OR
+      - the bug classes agree AND the audited version falls in the
+        record's vulnerable range (``fixed_version`` when present,
+        else the version range named in the record description).
+
+    Returns a list with one dict per entry that has at least one
+    corpus match: {entry, url, cve_id, corpus: [{id, title,
+    fixed_version, link, match ("cve-id" | "class+version"),
+    version ("confirmed" | "unknown")}]}. Entries with no corpus
+    match are left out — absence of a corpus match is NOT proof of
+    absence, it only means this corpus holds nothing for that entry.
+    """
+    import re
+    if corpus_records is None:
+        corpus_records = _load_corpus_records(slug)
+    records = [r for r in corpus_records if isinstance(r, dict)]
+    out = []
+    for entry in entries or []:
+        if isinstance(entry, dict):
+            title = (entry.get("title") or entry.get("class") or "")
+            url = entry.get("url") or entry.get("link") or ""
+            entry_cve = (entry.get("cve_id") or "")
+            if not entry_cve:
+                found = re.search(r"CVE-\d{4}-\d+", title,
+                                  re.IGNORECASE)
+                entry_cve = found.group(0).upper() if found else ""
+        else:
+            title, url, entry_cve = str(entry), "", ""
+            found = re.search(r"CVE-\d{4}-\d+", title, re.IGNORECASE)
+            entry_cve = found.group(0).upper() if found else ""
+        entry_class = _entry_bug_class(title)
+        matches = []
+        for record in records:
+            record_id = (record.get("id") or "").upper()
+            fixed = record.get("fixed_version") or ""
+            if fixed:
+                version_text = "<" + str(fixed)
+            else:
+                version_text = record.get("description") or ""
+            if entry_cve and record_id and entry_cve == record_id:
+                kind = "cve-id"
+            elif (entry_class != "other"
+                    and record.get("bug_class") == entry_class
+                    and _version_in_affected(version, version_text)):
+                kind = "class+version"
+            else:
+                continue
+            if fixed:
+                version_state = ("confirmed" if _version_in_affected(
+                    version, "<" + str(fixed)) else "unknown")
+            else:
+                version_state = "unknown"
+            matches.append({
+                "id": record.get("id") or "",
+                "title": (record.get("title") or "")[:160],
+                "fixed_version": fixed,
+                "link": _corpus_link(record),
+                "match": kind,
+                "version": version_state,
+            })
+        if matches:
+            out.append({"entry": title[:200], "url": url,
+                        "cve_id": entry_cve or None,
+                        "corpus": matches})
+    return out
+
+
+def duplicate_check(slug, finding, fetch_fn, corpus_records=None):
     """Same-day duplicate check before finalizing a finding (REQUIRED).
 
     Re-query the Patchstack DB + CVE feed on the finalization date via
     ``fetch_fn`` (a callable owned by fetch.py — this module does not know how
     its scrape). ``fetch_fn(slug, finding)`` must return a dict
     with key ``"patchstack"`` and/or ``"cve"`` containing a list of entries;
-    each entry is a dict (``title``/``class``/``affected``) or a string.
+    each entry is a dict (``title``/``class``/``affected``/``url``/
+    ``cve_id``) or a string. Patchstack entries are the ACTUAL entries
+    parsed off the DB page (see ``fetch.parse_patchstack_entries``), not
+    just a count. The dict may also carry ``"patchstack_entries_partial"``
+    (the page listed fewer entries than the recorded counts) and
+    ``"patchstack_entries_error"`` (the entry list could not be parsed
+    at all — the check then falls back to count-only and says so).
     May also return a plain list (considered one source).
+
+    ``corpus_records`` is an optional iterable of local CVE corpus
+    records for ``slug`` (as yielded by ``cve_corpus.iter_records``);
+    when None, the real corpus is loaded — a load failure is recorded
+    as ``corpus_error`` and the check continues without it. Each
+    Patchstack match is cross-checked against the corpus (see
+    ``cross_check_corpus``) and matching CVE records are attached to
+    the match under ``"corpus"``.
 
     Return a dict recorded in verdict.json::
 
         {"date": "2026-12-06", "sources": ["patchstack", "cve"],
          "result": "clear" | "possible-duplicate",
-         "matches": [...], "fetch_error": "..." (if the fetch fails)}
+         "matches": [{"source", "entry", "affected", "shared_keywords",
+                      "url", "cve_id", "corpus": [...]}],
+         "entries_checked": <int>, "corpus_checked": <bool>,
+         "corpus_matches": <int>,
+         "fetch_error": "..." (if the fetch fails),
+         "entries_error": "..." (if the entry list could not be parsed),
+         "entries_partial": <bool>, "corpus_error": "..."}
 
     ``"possible-duplicate"`` if there is an entry with the same class AND
     version range that overlaps (or range unknown).
     If the fetch fails, the result is still "clear" BUT ``fetch_error`` is filled —
-    CLI required display warning that, and check manual still required
-    before submit (check public cannot prove not present
-    duplicate private).
+    the CLI must display that warning, and a manual check is still
+    required before submit (public checks cannot prove there is no
+    private duplicate).
     """
+    import re
     today = date.today().isoformat()
     result = {"date": today, "sources": [], "result": "clear",
-              "matches": []}
+              "matches": [], "entries_checked": 0,
+              "corpus_checked": False, "corpus_matches": 0}
     try:
         raw = fetch_fn(slug, finding)
     except Exception as exc:  # noqa: BLE001 — external fetch may fail
@@ -475,21 +651,55 @@ def duplicate_check(slug, finding, fetch_fn):
         sources = {"patchstack": raw}
     else:
         sources = {}
+    if sources.get("patchstack_entries_partial"):
+        result["entries_partial"] = True
+    entries_error = sources.get("patchstack_entries_error")
+    if entries_error:
+        result["entries_error"] = str(entries_error)
     keywords = _class_keywords(finding)
     version = finding.get("version")
+    patchstack_entries = []
     for source_name in ("patchstack", "cve"):
         entries = sources.get(source_name) or []
         if entries:
             result["sources"].append(source_name)
+        if source_name == "patchstack":
+            patchstack_entries = entries
+            result["entries_checked"] = len(entries)
         for entry in entries:
             if isinstance(entry, dict):
-                entry_text = " ".join(str(entry.get(k) or "") for k in
-                                      ("title", "class", "type", "summary"))
+                # Join the text fields, dropping exact repeats (the
+                # Patchstack parser sets title == class, so a naive
+                # join would print the title twice).
+                parts = []
+                for key in ("title", "class", "type", "summary",
+                            "description", "id"):
+                    value = str(entry.get(key) or "").strip()
+                    if value and value not in parts:
+                        parts.append(value)
+                entry_text = " ".join(parts)
+                title = (entry.get("title") or entry.get("class")
+                         or entry_text)
                 affected = (entry.get("affected")
                             or entry.get("affected_versions")
                             or entry.get("versions") or "")
+                if not affected and entry.get("fixed_in"):
+                    # A "fixed in X" bound means vulnerable below X.
+                    affected = "<" + str(entry.get("fixed_in"))
+                url = entry.get("url") or entry.get("link") or ""
+                cve_id = entry.get("cve_id") or ""
+                if not cve_id:
+                    found = re.search(r"CVE-\d{4}-\d+", entry_text,
+                                      re.IGNORECASE)
+                    cve_id = found.group(0).upper() if found else ""
             else:
                 entry_text, affected = str(entry), ""
+                title = entry_text
+                url, cve_id = "", ""
+                found = re.search(r"CVE-\d{4}-\d+", entry_text,
+                                  re.IGNORECASE)
+                if found:
+                    cve_id = found.group(0).upper()
             entry_words = set(entry_text.lower().split())
             # Same class = a class keyword exists that overlaps.
             shared = keywords & entry_words
@@ -500,10 +710,50 @@ def duplicate_check(slug, finding, fetch_fn):
             if _version_in_affected(version, affected):
                 result["matches"].append({
                     "source": source_name,
+                    "title": str(title).strip()[:200],
                     "entry": entry_text.strip()[:200],
                     "affected": str(affected)[:120],
                     "shared_keywords": sorted(shared),
+                    "url": url,
+                    "cve_id": cve_id or None,
+                    "corpus": [],
                 })
+    # Cross-check the Patchstack matches against the local CVE corpus.
+    # A corpus failure never fails the check — it is recorded and the
+    # Patchstack matches stand on their own.
+    if patchstack_entries:
+        corpus_error = None
+        records = corpus_records
+        if records is None:
+            try:
+                records = _load_corpus_records(slug)
+            except Exception as exc:  # noqa: BLE001 — DB may be missing
+                records = []
+                corpus_error = ("local CVE corpus could not be read: %s"
+                                % exc)
+        if corpus_error:
+            result["corpus_error"] = corpus_error
+        else:
+            result["corpus_checked"] = True
+            try:
+                corpus_hits = cross_check_corpus(
+                    slug, patchstack_entries, version,
+                    corpus_records=records)
+            except Exception as exc:  # noqa: BLE001 — never fail the gate
+                corpus_hits = []
+                result["corpus_error"] = ("CVE corpus cross-check "
+                                          "failed: %s" % exc)
+                result["corpus_checked"] = False
+            by_entry = {}
+            for hit in corpus_hits:
+                by_entry[(hit.get("entry") or "")[:200]] = hit
+                result["corpus_matches"] += len(hit.get("corpus") or [])
+            for match in result["matches"]:
+                if match.get("source") != "patchstack":
+                    continue
+                hit = by_entry.get((match.get("title") or "")[:200])
+                if hit:
+                    match["corpus"] = hit.get("corpus") or []
     if result["matches"]:
         result["result"] = "possible-duplicate"
     if not result["sources"]:
@@ -533,30 +783,25 @@ def out_of_scope_warnings(finding, ps, cvss_score=None, cvss_vector=None):
     if not mvdp and ("payment bypass" in haystack
                      or "price tamper" in haystack
                      or kind == "payment-bypass"):
-        warnings.append("Payment bypass outside mVDP — Patchstack not "
-                        "process class this outside mVDP.")
+        warnings.append(_t("payment_bypass_outside_mvdp", 'Payment bypass outside mVDP — Patchstack not process class this outside mVDP.'))
     if not mvdp and ("private post" in haystack
                      or "private-post" in haystack
                      or "draft post" in haystack
                      or kind == "private-post-disclosure"):
-        warnings.append("Private-post / draft-post disclosure outside mVDP "
-                        "— Patchstack not process class this outside "
-                        "mVDP.")
+        warnings.append(_t("private_post_disclosure_outside_mvdp", 'Private-post / draft-post disclosure outside mVDP — Patchstack not process class this outside mVDP.'))
     role = str(finding.get("role") or "").strip().lower()
     if role == "contributor" and not mvdp:
-        warnings.append("Contributor+ without mVDP — role out of scope "
-                        "program standard Patchstack.")
+        warnings.append(_t("contributor_without_mvdp_warning", 'Contributor+ without mVDP — role out of scope program standard Patchstack.'))
     if role in ("author", "editor", "admin"):
-        warnings.append("Role %s out of scope — need role Admin/Author/"
-                        "Editor." % role)
+        warnings.append(_t("role_out_of_scope_warning", 'Role %s out of scope — need role Admin/Author/Editor.') % role)
     if cvss_score is not None and float(cvss_score) < min_cvss:
-        warnings.append("CVSS %.1f below threshold %.1f."
+        warnings.append(_t("cvss_below_threshold", 'CVSS %.1f below threshold %.1f.')
                         % (float(cvss_score), min_cvss))
     if cvss_vector:
         try:
             ac = parse_vector(cvss_vector).get("AC")
             if ac == "H":
-                warnings.append("Attack Complexity High — gate need AC Low.")
+                warnings.append(_t("attack_complexity_high_warning", 'Attack Complexity High — gate need AC Low.'))
         except ValueError:
             pass
     return warnings
@@ -591,6 +836,19 @@ def draft_patchstack_report(finding, meta, ps, cvss_score, cvss_vector,
     fix = (finding.get("suggested_fix")
            or "Add a capability check (current_user_can) and a nonce check "
               "on the affected handler, and escape output on render.")
+    # Fixed-version statement (required by `wp-audit draft-check`):
+    # use a real fixed version when the finding carries one; otherwise
+    # state honestly that the audited version is not fixed and no
+    # fixed version has been released yet. Never invent a version.
+    fixed_version = str(finding.get("fixed_version") or "").strip()
+    if fixed_version:
+        fixed_line = "- Fixed version: %s" % fixed_version
+    elif version and version != "?":
+        fixed_line = ("- Fixed version: not fixed in %s — no fixed "
+                      "version has been released yet." % version)
+    else:
+        fixed_line = ("- Fixed version: not fixed in the audited "
+                      "version — no fixed version has been released yet.")
     lines = [
         "> **DRAFT — DO NOT SUBMIT.** This report framework was created by "
         "wp-audit and MUST be approved by the user manually before being sent "
@@ -613,6 +871,7 @@ def draft_patchstack_report(finding, meta, ps, cvss_score, cvss_vector,
         "- CVSS v3.1: %.1f %s (`%s`)"
         % (float(cvss_score), sev, vector) if cvss_score is not None
         else "- CVSS v3.1: not yet assessed",
+        fixed_line,
         "",
         "## Preconditions",
         "",
@@ -688,17 +947,42 @@ def evaluate(finding, meta, ps, cvss_score, cvss_vector=None,
         dup_error = duplicate_check_result.get("fetch_error")
         if dup_error:
             warnings.append(dup_error)
+        entries_error = duplicate_check_result.get("entries_error")
+        if entries_error:
+            warnings.append(entries_error)
+        if duplicate_check_result.get("entries_partial"):
+            warnings.append(
+                "Patchstack entry list is partial — the page lists "
+                "fewer entries than the recorded counts, so the "
+                "duplicate check may have missed entries; check "
+                "manually in Patchstack before submit.")
+        corpus_error = duplicate_check_result.get("corpus_error")
+        if corpus_error:
+            warnings.append(corpus_error)
 
     # Gate duplicate: result same-day check takes precedence over duplicate_notes.
     if isinstance(duplicate_check_result, dict):
         if duplicate_check_result.get("result") == "possible-duplicate":
             matches = duplicate_check_result.get("matches") or []
-            detail = "; ".join(m.get("entry", "") for m in matches[:2])
+            detail = "; ".join(
+                (m.get("entry", "")
+                 + (" <%s>" % m["url"] if m.get("url") else ""))
+                for m in matches[:2])
             dup_gate = ("FAIL", "Likely duplicate (check same-day %s): %s"
                         % (duplicate_check_result.get("date"), detail))
         else:
-            dup_gate = ("PASS", "Same-day duplicate check %s: clear."
-                        % duplicate_check_result.get("date"))
+            checked = duplicate_check_result.get("entries_checked") or 0
+            note = ("Same-day duplicate check %s: clear."
+                    % duplicate_check_result.get("date"))
+            if checked:
+                note += (" (%d Patchstack entries checked, %d CVE "
+                         "corpus matches attached; corpus %s.)"
+                         % (checked,
+                            duplicate_check_result.get("corpus_matches")
+                            or 0,
+                            "checked" if duplicate_check_result.get(
+                                "corpus_checked") else "not checked"))
+            dup_gate = ("PASS", note)
     else:
         dup_gate = _check_duplicate(duplicate_notes)
 
@@ -736,43 +1020,27 @@ def evaluate(finding, meta, ps, cvss_score, cvss_vector=None,
     if not technical_failed:
         decision = "SUBMIT-CANDIDATE"
         if approved:
-            rationale = ("All strict-gate items passed and the user already "
-                         "approved this submission — the draft below is ready "
-                         "sent manual to Patchstack.")
+            rationale = (_t("all_gates_passed_user_approved", 'All strict-gate items passed and the user already approved this submission — the draft below is ready sent manual to Patchstack.'))
         else:
-            rationale = ("All technical gates passed — this finding is a submit candidate "
-                         "submit. The draft below is still a DRAFT: DO NOT submit "
-                         "before the user approves it manually. Tool "
-                         "this never submit own.")
+            rationale = (_t("all_gates_passed_submit_candidate", 'All technical gates passed — this finding is a submit candidate submit. The draft below is still a DRAFT: DO NOT submit before the user approves it manually. Tool this never submit own.'))
     elif "duplicate_check" in failed and isinstance(
             duplicate_notes, dict) and duplicate_notes.get(
                 "likely_duplicate") is True:
         decision = "SKIP"
-        rationale = ("Likely duplicate of a report that already exists — "
-                     "submit only waste quota and time. Discard.")
+        rationale = (_t("likely_duplicate_existing_report", 'Likely duplicate of a report that already exists — submit only waste quota and time. Discard.'))
     elif lab_ok and impact_ok and technical_failed <= {"freshness"}:
         decision = "PARK"
-        rationale = ("Lab-CONFIRMED finding with real impact, but there is "
-                     "warning freshness (e.g. disclosure cluster new / "
-                     "release security-fix fresh). Park in ledger and "
-                     "revisit again after window duplicate cold.")
+        rationale = (_t("lab_confirmed_finding_freshness_warning", 'Lab-CONFIRMED finding with real impact, but there is warning freshness (e.g. disclosure cluster new / release security-fix fresh). Park in ledger and revisit again after window duplicate cold.'))
     elif lab_ok and impact_ok:
         decision = "DISCLOSE-TO-VENDOR"
-        rationale = ("Lab-CONFIRMED finding with real impact, but path "
-                     "Patchstack closed (%s). Path Zephyr: disclosure "
-                     "directly to vendor %s for changelog credit — "
-                     "not submit to Patchstack. The user decides "
-                     "finally disclose or just park it in the ledger."
+        rationale = (_t("lab_confirmed_finding_zephyr_disclosure", "Lab-CONFIRMED finding with real impact, but path Patchstack closed (%s). Path Zephyr: disclosure directly to vendor %s for changelog credit — not submit to Patchstack. The user decides finally disclose or just park it in the ledger.")
                      % (", ".join(sorted(technical_failed)), name))
     elif (finding.get("status") or evidence.get("status")) == "dead":
         decision = "SKIP"
-        rationale = "Chain proven dead in lab — not finding."
+        rationale = _t("chain_proven_dead_in_lab_not_finding", 'Chain proven dead in lab — not finding.')
     else:
         decision = "PARK"
-        rationale = ("Finding has not yet passed the strict gate (%s) and not yet "
-                     "proven full in lab. Park in ledger as "
-                     "static-only — not proven, not refuted — "
-                     "for discussed again later."
+        rationale = (_t("finding_not_yet_passed_strict_gate", 'Finding has not yet passed the strict gate (%s) and not yet proven full in lab. Park in ledger as static-only — not proven, not refuted — for discussed again later.')
                      % ", ".join(sorted(technical_failed)))
 
     # Same-day duplicate check takes precedence over everything: a possible
@@ -783,13 +1051,9 @@ def evaluate(finding, meta, ps, cvss_score, cvss_vector=None,
                     == "possible-duplicate")
     if dup_possible and decision != "SKIP":
         decision = "PARK"
-        rationale = ("Same-day duplicate check finds a possible "
-                     "duplicate (%s) — decision lowered to PARK. "
-                     "Do not submit before match this checked "
-                     "manual in Patchstack/WPScan/NVD."
+        rationale = (_t("same_day_duplicate_possible", 'Same-day duplicate check finds a possible duplicate (%s) — decision lowered to PARK. Do not submit before match this checked manual in Patchstack/WPScan/NVD.')
                      % duplicate_check_result.get("date"))
-        warnings.append("Possible duplicate (same-day check %s) — "
-                        "decision lowered to PARK."
+        warnings.append(_t("possible_duplicate_same_day_check_s", 'Possible duplicate (same-day check %s) — decision lowered to PARK.')
                         % duplicate_check_result.get("date"))
 
     return {

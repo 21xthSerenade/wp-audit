@@ -6,6 +6,11 @@ the heading "## N. <Title> — PARKED/SKIPPED/...". This module ONLY reads —
 it never writes the ledger (adding entries stays manual / with the user's
 approval, via render_ledger_entry in report.py).
 
+Design rule: the ledger is a parking lot, not a retest queue —
+retesting parked findings is the hunter's own job during a hunt.
+The ledger starts EMPTY before a hunt. There is deliberately no
+ledger-retest command, queue, or reminder in this tool.
+
 Parsed format (matching the real ledger.md):
 - Entry heading: "## 7. Duplicate Post 4.7 — ... — PARKED (...)"
 - Severity: the "- **Severity:** CVSS 3.1 Low ..." line (when present) or

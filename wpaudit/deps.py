@@ -215,6 +215,9 @@ def audit_js_deps(root_dir, query_osv=True):
         {"libraries": [{"name", "version", "file", "ecosystem"}],
          "vulns": [{"library", "version", "id", "summary",
                     "aliases": [...], "severity_hint", "cvss_score"}],
+         "osv_queried": True when the OSV API was actually asked
+            (False with query_osv=False — "no vulns" then means
+            "not checked", never "clean"),
          "error": "..."}   # only when OSV fails / is unreachable
 
     - `query_osv=False`: only detect libraries, without asking OSV
@@ -247,10 +250,11 @@ def audit_js_deps(root_dir, query_osv=True):
                 "file": os.path.relpath(path, root_dir),
                 "ecosystem": "npm",
             })
-    result = {"libraries": libraries, "vulns": []}
+    result = {"libraries": libraries, "vulns": [], "osv_queried": False}
     if not query_osv:
         return result
     # Ask OSV per library with a known version.
+    result["osv_queried"] = True
     for lib in libraries:
         if not lib.get("version"):
             continue
@@ -301,6 +305,123 @@ def deps_to_leads(result, target=""):
             "note": _LEAD_NOTE,
         })
     return leads
+
+
+def js_vuln_lib_to_osv(js_findings, deps_result):
+    """Map js-vuln-lib static findings to the Stage 3 OSV result.
+
+    The JS bundle miner (jsmine.js_findings) flags a shipped library
+    version below its offline safe floor; this function cross-checks
+    each such finding against an audit_js_deps() result — the
+    authoritative version check — and records what OSV actually said
+    about that library+version. It never claims more than the OSV
+    result supports.
+
+    Args:
+        js_findings: static finding dicts of kind "js-vuln-lib"
+            (title "Vulnerable JS library shipped: <name> <version>
+            (<cve>)"; name/version keys are also accepted when
+            present). Findings of other kinds are ignored.
+        deps_result: dict from audit_js_deps() (libraries / vulns /
+            error). None is treated as "OSV was not run".
+
+    Returns a list with one dict per js-vuln-lib finding:
+        {"finding": <title>, "library": <name>, "version": <version>,
+         "cve": <cve from the finding, or "">,
+         "osv_status": "confirmed-vulnerable" | "osv-clean" |
+                       "not-in-osv-scope" | "osv-unchecked",
+         "osv_vulns": [<vuln ids from the OSV result>],
+         "note": <one-line explanation>}
+
+    - "confirmed-vulnerable": OSV returned vulns for this lib+version.
+    - "osv-clean": OSV was queried for this lib+version and returned
+      no vulns. (That means "no known vuln in OSV", not "safe".)
+    - "not-in-osv-scope": deps did not detect this library (unknown
+      to deps KNOWN_LIBS, or no readable version), so OSV never
+      checked it.
+    - "osv-unchecked": the OSV query failed / was not run (the
+      deps_result carries an error, or is missing).
+
+    Never raises on malformed input — an unparsable finding is
+    reported with empty library/version and status "osv-unchecked".
+    """
+    findings = js_findings or []
+    result = deps_result or {}
+    error = result.get("error")
+    queried = bool(result.get("osv_queried"))
+    libraries = result.get("libraries") or []
+    vulns = result.get("vulns") or []
+    out = []
+    for finding in findings:
+        if not isinstance(finding, dict):
+            continue
+        if finding.get("kind") != "js-vuln-lib":
+            continue
+        title = str(finding.get("title") or "")
+        name = (finding.get("library") or finding.get("name") or "")
+        version = (finding.get("version") or "")
+        cve = (finding.get("cve") or "")
+        if not name or not version:
+            match = re.search(
+                r"Vulnerable JS library shipped:\s+(\S+)\s+(\S+)",
+                title)
+            if match:
+                name = name or match.group(1)
+                version = version or match.group(2).rstrip(")")
+        if not cve:
+            match = re.search(r"\((CVE-[\d-]+)\)", title)
+            if match:
+                cve = match.group(1)
+        name = str(name).strip().lower()
+        version = str(version).strip()
+        if not name or not version:
+            out.append({
+                "finding": title, "library": name, "version": version,
+                "cve": cve, "osv_status": "osv-unchecked",
+                "osv_vulns": [],
+                "note": ("could not parse the library name/version from "
+                         "the finding — OSV check not possible"),
+            })
+            continue
+        matched_vulns = [
+            v for v in vulns
+            if isinstance(v, dict)
+            and str(v.get("library") or "").strip().lower() == name
+            and str(v.get("version") or "").strip() == version]
+        vuln_ids = [v.get("id") or "?" for v in matched_vulns]
+        detected = any(
+            isinstance(lib, dict)
+            and str(lib.get("name") or "").strip().lower() == name
+            and str(lib.get("version") or "").strip() == version
+            for lib in libraries)
+        if matched_vulns:
+            status = "confirmed-vulnerable"
+            note = ("OSV reports %d known vuln(s) for %s %s"
+                    % (len(matched_vulns), name, version))
+        elif error:
+            status = "osv-unchecked"
+            note = "OSV check failed: %s" % error
+        elif not queried:
+            status = "osv-unchecked"
+            note = ("OSV was not queried for this audit (offline run "
+                    "or query_osv=False) — no vulns recorded means "
+                    "\"not checked\", not \"clean\"")
+        elif detected:
+            status = "osv-clean"
+            note = ("OSV was queried for %s %s and returned no known "
+                    "vulns (no known vuln in OSV, not proof of safe)"
+                    % (name, version))
+        else:
+            status = "not-in-osv-scope"
+            note = ("%s is not in the Stage 3 OSV scope (deps.py "
+                    "KNOWN_LIBS) or its version could not be read, so "
+                    "OSV never checked it" % name)
+        out.append({
+            "finding": title, "library": name, "version": version,
+            "cve": cve, "osv_status": status, "osv_vulns": vuln_ids,
+            "note": note,
+        })
+    return out
 
 
 if __name__ == "__main__":

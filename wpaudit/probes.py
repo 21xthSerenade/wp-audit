@@ -28,6 +28,7 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
+import uuid
 
 # run_curl from utils.py (owner: fetch/cli). Its contract: args WITHOUT "curl"
 # in front — utils that add ["curl", "-sS", "--max-time", ...].
@@ -54,6 +55,27 @@ try:
 except Exception:  # pragma: no cover
     STANDARD_ROLES = {"unauthenticated", "subscriber", "customer"}
 
+
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
     def probe_scope(probe, mvdp_confirmed=False):
         declared = (probe or {}).get("scope", "in-scope")
         role = str((probe or {}).get("role") or "").strip().lower()
@@ -64,8 +86,8 @@ except Exception:  # pragma: no cover
                 "contributor", "author", "editor", "admin"):
             if mvdp_confirmed:
                 return "in-scope", "mVDP confirmed — in scope"
-            return "out-of-scope", "Contributor+ without mVDP"
-        return "in-scope", note or "role Unauthenticated/Subscriber/Customer"
+            return "out-of-scope", _t("out_of_scope", 'Contributor+ without mVDP')
+        return "in-scope", note or _t("scope_note_standard_roles", 'role Unauthenticated/Subscriber/Customer')
 
 try:
     from .lab import _require_local
@@ -76,7 +98,7 @@ except Exception:  # pragma: no cover
         host = urllib.parse.urlparse(lab_url).hostname or ""
         if (host.lower() not in {"127.0.0.1", "localhost", "::1"}
                 and os.environ.get("WP_AUDIT_ALLOW_REMOTE_LAB") != "1"):
-            raise ValueError("lab_url must localhost, not %r" % host)
+            raise ValueError(_t("lab_url_must_localhost", 'lab_url must localhost, not %r') % host)
 
 def _clean_curl_args(args):
     """Discard pair -o <file-body>, -w %{http_code}, and -D <file-header>
@@ -102,6 +124,54 @@ def _clean_curl_args(args):
 def _clean_curl_command(args):
     """Command curl complete as string, ready copy-paste manual."""
     return "curl " + " ".join(shlex.quote(str(a)) for a in _clean_curl_args(args))
+
+
+def build_multipart_body(fields=None, files=None, boundary=None):
+    """Build a multipart/form-data body (RFC 7578). Pure function.
+
+    ``fields``: {name: value} plain text form fields.
+    ``files``: {field: (filename, content, mime)} — content is str
+        (text dummy content only) or bytes; bytes are decoded latin-1
+        so the str body keeps the exact byte values, and the caller
+        sends it with --data-binary (see _execute_request).
+    ``boundary``: explicit boundary (tests / reproducible runs); when
+        None a random one is generated.
+
+    Returns (body_str, content_type) where content_type carries the
+    boundary. The body ends with the closing "--boundary--" line and
+    the Content-Length is len(body_str.encode("latin-1")) — callers
+    that need the length should compute it that way, since curl sets
+    it from the data it is given.
+    """
+    if boundary is None:
+        boundary = "----wp-audit-%s" % uuid.uuid4().hex
+    boundary = str(boundary)
+    parts = []
+    for name, value in (fields or {}).items():
+        parts.append(
+            "--%s\r\n"
+            'Content-Disposition: form-data; name="%s"\r\n'
+            "\r\n"
+            "%s\r\n" % (boundary, name, value))
+    for field, spec in (files or {}).items():
+        if isinstance(spec, (list, tuple)):
+            filename, content, mime = (list(spec) + ["", ""])[:3]
+        else:  # a bare filename: empty text content, generic mime
+            filename, content, mime = spec, "", "application/octet-stream"
+        if isinstance(content, bytes):
+            content = content.decode("latin-1")
+        mime = mime or "application/octet-stream"
+        parts.append(
+            "--%s\r\n"
+            'Content-Disposition: form-data; name="%s"; '
+            'filename="%s"\r\n'
+            "Content-Type: %s\r\n"
+            "\r\n"
+            "%s\r\n" % (boundary, field,
+                        str(filename).replace('"', ""), mime, content))
+    body = "".join(parts) + "--%s--\r\n" % boundary
+    content_type = ("multipart/form-data; boundary=%s" % boundary)
+    return body, content_type
 
 
 def _record_probe(output_dir, probe_id, args, status_code, verdict):
@@ -224,8 +294,103 @@ def _ensure_library():
             pass
 
 
+def _controls_path():
+    """Path of the per-probe controls overlay (tracked, plain JSON)."""
+    return os.path.join(os.path.dirname(_library_path()),
+                        "probe_controls.json")
+
+
+_DEFAULT_POSITIVE_CONTROL = {
+    "role": "admin",
+    "expected_status": 200,
+    "note": ("Positive control: an admin calls the same endpoint and "
+             "succeeds — proves the endpoint exists and the lab fixture "
+             "works."),
+}
+
+
+# Generic probes defined in code (not in data/probe_library.json).
+#
+# The shipped library only has plugin-type-specific probes for some
+# classes (e.g. open-redirect-*-ajax-nopriv, one per plugin type) and
+# no secret-exposure probe at all — but the JS bundle miner
+# (wpaudit/jsmine.py) produces findings of kinds "js-secret" and
+# "js-open-redirect" for ANY plugin type, so those findings need
+# type-independent probes. These two live here instead of in the
+# generated library so `update-db` (which regenerates the library
+# from its templates, 4393 probes) never drops them and the
+# integrity manifest for the shipped snapshot stays valid. A library
+# entry with the same id always wins over the built-in below.
+#
+# Both are verification-capped probes, like dom-xss-hash and
+# dom-prototype-pollution: a curl run only confirms the page loads,
+# and the verdict stays inconclusive — the real proof is a browser
+# step (open-redirect) or a manual step (secret-exposure). They have
+# no vector_id: no attack-matrix vector covers these generic JS
+# classes, and inventing one would be a false link.
+_BUILTIN_PROBES = {
+    "open-redirect": {
+        "id": "open-redirect",
+        "title": "Client-side open redirect via a URL-controlled value",
+        "class": "open-redirect",
+        "method": "GET",
+        "url_template": "{lab}/?p={post_id}&redirect=https://example.com",
+        "role": "unauthenticated",
+        "auth": "none",
+        "expected_status": 200,
+        "cvss_vector": "AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
+        "scope": "in-scope",
+        "scope_note": ("Unauthenticated/Subscriber/Customer roles — "
+                       "in standard Patchstack scope."),
+        "source": "builtin",
+        "evaluation": "browser",
+        "notes": ("Generic open-redirect probe for js-open-redirect "
+                  "findings from the JS bundle miner. An HTTP probe "
+                  "only confirms that the page + its script load. Full "
+                  "proof needs a browser: open a page that runs this "
+                  "script with a payload URL in the redirect parameter "
+                  "and confirm the browser follows it to the attacker "
+                  "site."),
+    },
+    "secret-exposure": {
+        "id": "secret-exposure",
+        "title": "Hardcoded secret in shipped JavaScript (manual check)",
+        "class": "secret-exposure",
+        "method": "GET",
+        "url_template": "{lab}/?p={post_id}",
+        "role": "unauthenticated",
+        "auth": "none",
+        "expected_status": 200,
+        "cvss_vector": "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        "scope": "in-scope",
+        "scope_note": ("Unauthenticated/Subscriber/Customer roles — "
+                       "in standard Patchstack scope."),
+        "source": "builtin",
+        "evaluation": "manual",
+        "notes": ("Manual check for js-secret findings from the JS "
+                  "bundle miner. Open the shipped JS file named in the "
+                  "finding (file/line) and confirm the secret is still "
+                  "served in the release zip; then confirm the key is a "
+                  "live credential (not a test/public key) and what it "
+                  "grants access to. This probe only fetches the page; "
+                  "it never claims CONFIRMED from curl alone."),
+    },
+}
+
+
 def load_library():
-    """Read data/probe_library.json. Return a dict {id: probe}."""
+    """Read data/probe_library.json. Return a dict {id: probe}.
+
+    The per-probe controls overlay (data/probe_controls.json) is
+    merged in at load time: positive_control / negative_control /
+    depends_on land on the matching probe. The overlay is a compact
+    form — positive_control true means the default admin/200
+    control; an explicit dict overrides it. Probes with no overlay
+    entry are unchanged, and a missing overlay file is not an error.
+
+    The built-in generic probes (_BUILTIN_PROBES) are merged in
+    last: a library entry with the same id wins over the built-in.
+    """
     global _LIBRARY_CACHE
     if _LIBRARY_CACHE is not None:
         return _LIBRARY_CACHE
@@ -235,6 +400,29 @@ def load_library():
     library = {}
     for probe in raw.get("probes", []):
         library[probe["id"]] = probe
+    overlay_path = _controls_path()
+    if os.path.exists(overlay_path):
+        try:
+            with open(overlay_path, "r", encoding="utf-8") as handle:
+                overlay = json.load(handle)
+        except (OSError, ValueError):
+            overlay = {}
+        for probe_id, entry in (overlay.get("controls") or {}).items():
+            probe = library.get(probe_id)
+            if probe is None or not isinstance(entry, dict):
+                continue
+            positive = entry.get("positive_control")
+            if positive is True:
+                probe["positive_control"] = dict(_DEFAULT_POSITIVE_CONTROL)
+            elif isinstance(positive, dict):
+                probe["positive_control"] = positive
+            if isinstance(entry.get("negative_control"), dict):
+                probe["negative_control"] = entry["negative_control"]
+            if isinstance(entry.get("depends_on"), list):
+                probe["depends_on"] = list(entry["depends_on"])
+    for probe_id, probe in _BUILTIN_PROBES.items():
+        if probe_id not in library:
+            library[probe_id] = dict(probe)
     _LIBRARY_CACHE = library
     return library
 
@@ -318,7 +506,12 @@ def _execute_request(lab_url, probe, cookies, context, output_dir,
     for header in probe.get("headers") or []:
         args += ["-H", _fill(header, base, context)]
     if probe.get("data") is not None:
-        args += ["--data", _fill(probe["data"], base, context)]
+        # Multipart (and other binary) bodies must travel verbatim:
+        # --data strips newlines, --data-binary does not. The flag is
+        # set by the massprobe adapter when it builds a multipart
+        # body; plain urlencoded probes keep using --data as before.
+        flag = "--data-binary" if probe.get("data_binary") else "--data"
+        args += [flag, _fill(probe["data"], base, context)]
     auth = (auth_override if auth_override is not None
             else probe.get("auth", "none"))
     jar = _cookie_jar_for(cookies, auth)
@@ -329,7 +522,9 @@ def _execute_request(lab_url, probe, cookies, context, output_dir,
             args += ["-H", "Cookie: %s" % jar]
     args.append(url)
 
+    _exec_start = time.monotonic()
     returncode, stdout, stderr = run_curl(args, timeout=35)
+    elapsed_ms = int((time.monotonic() - _exec_start) * 1000)
     try:
         status_code = int(stdout.strip().splitlines()[-1]) if stdout.strip() else 0
     except ValueError:
@@ -360,11 +555,27 @@ def _execute_request(lab_url, probe, cookies, context, output_dir,
         "status_code": status_code,
         "body": body,
         "headers": headers_text,
+        "elapsed_ms": elapsed_ms,
         "returncode": returncode,
         "stderr": stderr,
         "args": args,
         "raw_request": "curl " + " ".join(args),
     }
+
+
+def _urlencode(mapping):
+    """urlencode that leaves {placeholder} values intact.
+
+    Control overrides carry the probe's own placeholders ({post_id},
+    {nonce}, ...) in values that were not replaced; a plain
+    urlencode would percent-encode the braces and _fill could no
+    longer replace them. quote() with safe="{}" keeps the braces
+    literal.
+    """
+    return urllib.parse.urlencode(
+        mapping, doseq=True,
+        quote_via=lambda s, safe="", encoding=None, errors=None:
+            urllib.parse.quote(s, safe="{}"))
 
 
 def _run_control(lab_url, probe, control, cookies, context, output_dir):
@@ -388,6 +599,21 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
       response body.
     A status mismatch or a failed marker check sets passed=False
     and records which check failed in the note.
+
+    Raw overrides (used by the controls overlay in
+    data/probe_controls.json):
+    - "url_template": full URL template replacing the probe's own
+      (e.g. a public-post read instead of a private-post read).
+    - "method": HTTP method replacing the probe's own.
+    - "data": raw request body replacing the probe's own (e.g. a
+      benign JSON body for a JSON probe).
+    - "headers": header list replacing the probe's own (e.g. the
+      same request without poisoned forwarding headers).
+    Marker scope: when the probe sets marker_scope "headers", the
+    marker checks run against the response headers (captured with
+    -D) instead of the body. The returned dict also carries
+    "elapsed_ms" (the control's round-trip time) so timing probes
+    can compare it against the main probe's time.
     """
     role = str(control.get("role") or "unauthenticated").strip().lower()
     expected = control.get("expected_status")
@@ -397,8 +623,9 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
         if not (cookies or {}).get(role):
             return {"role": role, "expected_status": expected,
                     "status_code": None, "passed": False,
-                    "note": ("cookie jar for role %r not available — "
-                             "control cannot run" % role),
+                    "elapsed_ms": None,
+                    "note": (_t("cookie_jar_for_role_not_available_contro", "cookie jar for role %r not available — "
+                             "control cannot run") % role),
                     "raw_request": ""}
         auth = "cookie:%s" % role
     # Benign-baseline override: same endpoint, different params.
@@ -409,39 +636,86 @@ def _run_control(lab_url, probe, control, cookies, context, output_dir):
         if method == "GET":
             template = eff_probe.get("url_template", "")
             base = template.split("?", 1)[0]
-            query = urllib.parse.urlencode(override, doseq=True)
+            query = _urlencode(override)
             eff_probe["url_template"] = base + ("?" + query if query
                                                 else "")
+        elif eff_probe.get("multipart"):
+            # Multipart probe: rebuild the body with the override
+            # applied, keeping the same boundary. A file field in
+            # the override becomes a BENIGN file (harmless text
+            # content, same field name) — the negative control must
+            # upload something harmless, not the attack content
+            # under a different filename.
+            spec = dict(eff_probe["multipart"])
+            fields = dict(spec.get("fields") or {})
+            files = dict(spec.get("files") or {})
+            for key, value in override.items():
+                if key in files:
+                    files[key] = (str(value), "benign test file\n",
+                                  "text/plain")
+                else:
+                    fields[key] = value
+            spec["fields"] = fields
+            spec["files"] = files
+            body, content_type = build_multipart_body(
+                fields, files, boundary=spec.get("boundary"))
+            eff_probe["multipart"] = spec
+            eff_probe["data"] = body
+            eff_probe["data_binary"] = True
+            headers = [h for h in (eff_probe.get("headers") or [])
+                       if not h.lower().startswith("content-type:")]
+            headers.append("Content-Type: %s" % content_type)
+            eff_probe["headers"] = headers
         else:
-            eff_probe["data"] = urllib.parse.urlencode(override,
-                                                       doseq=True)
+            eff_probe["data"] = _urlencode(override)
+    # Raw overrides from the control dict (overlay-generated negative
+    # controls): a full URL template, HTTP method, request body or
+    # header list replaces the probe's own value for this run.
+    if control.get("url_template"):
+        eff_probe["url_template"] = control["url_template"]
+    if control.get("method"):
+        eff_probe["method"] = control["method"]
+    if control.get("data") is not None:
+        eff_probe["data"] = control["data"]
+    if control.get("headers") is not None:
+        eff_probe["headers"] = list(control["headers"])
+    # Header marker scope: the proof of the finding travels in the
+    # response headers (e.g. a session cookie), so capture them and
+    # check the markers against them instead of the body.
+    marker_scope = (probe.get("marker_scope") or "body").strip().lower()
+    capture = marker_scope == "headers"
     try:
         result = _execute_request(lab_url, eff_probe, cookies, context,
-                                  output_dir, auth_override=auth)
+                                  output_dir, capture_headers=capture,
+                                  auth_override=auth)
     except Exception as exc:  # lab dead / URL not valid
         return {"role": role, "expected_status": expected,
                 "status_code": None, "passed": False,
+                "elapsed_ms": None,
                 "note": "control failed executed: %s" % exc,
                 "raw_request": ""}
     status = result["status_code"]
-    body = result["body"]
+    check_text = result["headers"] if capture else result["body"]
     passed = status == expected
     fail_reasons = []
     if not passed:
         fail_reasons.append("status %s != expected %s"
                             % (status, expected))
     marker_absent = control.get("expected_marker_absent")
-    if marker_absent and marker_absent in body:
+    if marker_absent and marker_absent in check_text:
         passed = False
-        fail_reasons.append("marker %r present in body but must be "
-                            "absent" % marker_absent)
+        fail_reasons.append("marker %r present in %s but must be "
+                            "absent" % (marker_absent,
+                                        "headers" if capture else "body"))
     marker_present = control.get("expected_marker_present")
-    if marker_present and marker_present not in body:
+    if marker_present and marker_present not in check_text:
         passed = False
-        fail_reasons.append("marker %r absent from body but must be "
-                            "present" % marker_present)
+        fail_reasons.append("marker %r absent from %s but must be "
+                            "present" % (marker_present,
+                                         "headers" if capture else "body"))
     return {"role": role, "expected_status": expected,
             "status_code": status, "passed": passed,
+            "elapsed_ms": result.get("elapsed_ms"),
             "note": ("; ".join(fail_reasons) if fail_reasons else ""),
             "raw_request": result["raw_request"]}
 
@@ -480,8 +754,8 @@ def run_differential(lab_url, probe, cookies, context=None, keep_body=False):
             return {"role_a": role_a, "role_b": role_b, "status_a": None,
                     "status_b": None, "body_diff": False,
                     "leaked_markers": [], "verdict": "inconclusive",
-                    "note": ("cookie jar for role %r not available — "
-                             "differential cannot run" % role)}
+                    "note": (_t("cookie_jar_for_role_not_available_differ", "cookie jar for role %r not available — "
+                             "differential cannot run") % role)}
     # role low = rank smaller (should sees fewer)
     if _PRIVILEGE_RANK.get(role_a, 99) <= _PRIVILEGE_RANK.get(role_b, 99):
         low_role, high_role = role_a, role_b
@@ -573,21 +847,19 @@ def _extract_variable(spec, results_by_id):
     = failed, NOT guessed.
     """
     if not isinstance(spec, dict):
-        return None, "variable specification is not a dict"
+        return None, _t("variable_spec_not_dict", 'variable specification is not a dict')
     source_id = spec.get("from_probe")
     pattern = spec.get("extract")
     source_field = str(spec.get("from") or "body").strip().lower()
     source = results_by_id.get(source_id)
     if source is None:
-        return None, "probe source %r not yet run" % source_id
+        return None, _t("probe_source_not_yet_run", 'probe source %r not yet run') % source_id
     if source.get("verdict") == "skipped":
-        return None, "probe source %r skipped (skipped)" % source_id
+        return None, _t("probe_source_skipped", 'probe source %r skipped (skipped)') % source_id
     if source_field == "headers":
         text = source.get("response_headers") or ""
         if not text:
-            return None, ("header response probe %r not recorded — "
-                          "make sure the probe source runs with "
-                          "capture_headers" % source_id)
+            return None, (_t("header_response_probe_not_recorded", 'header response probe %r not recorded — make sure the probe source runs with capture_headers') % source_id)
     elif source_field == "body":
         text = source.get("response_body")
         if text is None:
@@ -595,21 +867,19 @@ def _extract_variable(spec, results_by_id):
             # use a fragment of the evidence (500 characters) as-is
             text = source.get("evidence") or ""
     else:
-        return None, "field source %r not known (use body/headers)" % source_field
+        return None, _t("field_source_not_known", 'field source %r not known (use body/headers)') % source_field
     if not pattern:
-        return None, "variable without pattern extract"
+        return None, _t("variable_without_pattern_extract", 'variable without pattern extract')
     try:
         compiled = re.compile(pattern)
     except re.error as exc:
-        return None, "regex extract not valid %r: %s" % (pattern, exc)
+        return None, _t("regex_extract_not_valid", 'regex extract not valid %r: %s') % (pattern, exc)
     if compiled.groups < 1:
-        return None, ("regex extract %r not has group capture — "
-                      "write one group, e.g. nonce=([a-z0-9]+)"
+        return None, (_t("regex_extract_no_capture_group", 'regex extract %r not has group capture — write one group, e.g. nonce=([a-z0-9]+)')
                       % pattern)
     match = compiled.search(text)
     if not match:
-        return None, ("regex %r not match in %s probe %r — variable "
-                      "cannot extracted" % (pattern, source_field,
+        return None, (_t("regex_not_match_in_probe", 'regex %r not match in %s probe %r — variable cannot extracted') % (pattern, source_field,
                                                 source_id))
     return match.group(1), None
 
@@ -623,7 +893,7 @@ def _resolve_variables(probe, results_by_id):
     for name, spec in (probe.get("variables") or {}).items():
         value, error = _extract_variable(spec, results_by_id)
         if error is not None:
-            return {}, "variable %r failed: %s" % (name, error)
+            return {}, _t("variable_failed", 'variable %r failed: %s') % (name, error)
         extracted[name] = value
     return extracted, None
 
@@ -766,13 +1036,33 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
     chaining variables from the header). keep_body: True if the full body must
     saved in result["response_body"] (for chaining variable).
 
-    Control pair (spec update #6): if the probe declares
-    positive_control + negative_control, second control run after
-    probe main (one curl each control). Verdict CONFIRMED only
-    kept if BOTH controls pass; if either one fails, the verdict
-    drops to "inconclusive". The control result exists in result["controls"].
-    If the probe does not declare a control, the old behavior still
-    (CONFIRMED from status+marker) and note record "without control pair".
+    Control pair (spec update #6): if the probe declares a
+    positive_control and/or a negative_control, each one runs after
+    the probe main (one curl each). Verdict CONFIRMED only kept if
+    every control that RAN passed; a control that ran and failed
+    drops it to "inconclusive". A control that could not run at all
+    (no cookie jar: status_code None) is recorded as unavailable —
+    it does not demote the verdict, because "could not check" is
+    not "checked and failed". The control results live in
+    result["controls"]. If the probe declares no control, the old
+    behavior still holds (CONFIRMED from status+marker) and the
+    note records "without control pair".
+
+    Timing (timing_threshold_ms): a blind timing probe confirms
+    only when the main request took at least the threshold longer
+    than the negative control (the benign baseline). A marker hit
+    confirms on its own; timing only upgrades a closed /
+    inconclusive verdict without marker evidence. Without a
+    baseline the delay cannot be attributed — inconclusive.
+
+    Evaluation cap: a probe with evaluation "browser" (DOM XSS,
+    postMessage — client-side) or "manual" (needs a human step)
+    can never be CONFIRMED or closed from a curl run; the verdict
+    stays inconclusive and the note says how to verify it.
+
+    Marker scope: a probe with marker_scope "headers" checks its
+    markers against the response headers (e.g. a session cookie),
+    not the body.
     """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
@@ -783,21 +1073,28 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
         context.setdefault(key, 1)
 
     # --- ONE curl for probe main (built _execute_request) ---
+    # Header marker scope: the proof travels in the response headers
+    # (e.g. a session cookie), so capture them and check the markers
+    # against them instead of the body.
+    marker_scope = (probe.get("marker_scope") or "body").strip().lower()
+    capture = bool(capture_headers) or marker_scope == "headers"
     exec_result = _execute_request(lab_url, probe, cookies, context,
                                    output_dir,
-                                   capture_headers=capture_headers)
+                                   capture_headers=capture)
     status_code = exec_result["status_code"]
     body = exec_result["body"]
     args = exec_result["args"]
     returncode = exec_result["returncode"]
     stderr = exec_result["stderr"]
+    elapsed_ms = exec_result.get("elapsed_ms")
 
     expected = probe.get("expected_status")
     expected_marker = probe.get("expected_marker")
     vulnerable_marker = probe.get("vulnerable_marker")
 
-    marker_found = bool(expected_marker) and expected_marker in body
-    vuln_found = bool(vulnerable_marker) and vulnerable_marker in body
+    check_text = exec_result["headers"] if marker_scope == "headers" else body
+    marker_found = bool(expected_marker) and expected_marker in check_text
+    vuln_found = bool(vulnerable_marker) and vulnerable_marker in check_text
 
     # --- verdict (logic old, not changes for probe without field new) ---
     if vuln_found and status_code == 200:
@@ -819,38 +1116,104 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
             if verdict == "inconclusive" else "")
 
     # --- control pair: run AFTER probe main ---
+    # Each declared control runs on its own. A control that could not
+    # run (no cookie jar: status_code None) is recorded as
+    # unavailable — it does NOT demote a CONFIRMED verdict, because
+    # "could not check" is not "checked and failed". Only a control
+    # that ran and failed demotes CONFIRMED to inconclusive.
     controls = None
     positive = probe.get("positive_control")
     negative = probe.get("negative_control")
-    if isinstance(positive, dict) and isinstance(negative, dict):
-        controls = {
-            "positive": _run_control(lab_url, probe, positive, cookies,
-                                     context, output_dir),
-            "negative": _run_control(lab_url, probe, negative, cookies,
-                                     context, output_dir),
-        }
-        pos_ok = bool(controls["positive"].get("passed"))
-        neg_ok = bool(controls["negative"].get("passed"))
-        if verdict == "CONFIRMED" and not (pos_ok and neg_ok):
+    if isinstance(positive, dict) or isinstance(negative, dict):
+        controls = {}
+        if isinstance(positive, dict):
+            controls["positive"] = _run_control(lab_url, probe, positive,
+                                                cookies, context,
+                                                output_dir)
+        if isinstance(negative, dict):
+            controls["negative"] = _run_control(lab_url, probe, negative,
+                                                cookies, context,
+                                                output_dir)
+        ran_failed = []
+        unavailable = []
+        for name, ctrl in controls.items():
+            if ctrl.get("status_code") is None:
+                unavailable.append(name)
+            elif not ctrl.get("passed"):
+                ran_failed.append(name)
+        if verdict == "CONFIRMED" and ran_failed:
             # control failed = evidence cannot be trusted — lower the verdict
             verdict = "inconclusive"
-            note = ("control pair failed — do not claim finding "
-                    "(positive %s: %s; negative %s: %s)"
-                    % (controls["positive"].get("role"),
-                       "passed" if pos_ok else "FAILED",
-                       controls["negative"].get("role"),
-                       "passed" if neg_ok else "FAILED"))
-        elif not (pos_ok and neg_ok):
+            note = ("control failed — do not claim finding (%s)"
+                    % ", ".join("%s (%s)" % (name, controls[name].get("role"))
+                                for name in ran_failed))
+        elif ran_failed:
             # verdict not CONFIRMED: control failed still recorded so that
             # the reader knows the endpoint / its control is problematic
-            fail_note = ("control pair failed (positive %s, negative %s) — "
-                         "this probe result cannot be trusted yet"
-                         % ("passed" if pos_ok else "FAILED",
-                            "passed" if neg_ok else "FAILED"))
+            fail_note = ("control failed (%s) — this probe result "
+                         "cannot be trusted yet"
+                         % ", ".join(ran_failed))
             note = (note + "; " + fail_note) if note else fail_note
+        if unavailable:
+            unavail_note = (_t("control_unavailable_verdict_not_checked", "control unavailable (%s) — verdict not "
+                            "checked against it")
+                            % ", ".join(unavailable))
+            note = (note + "; " + unavail_note) if note else unavail_note
     else:
         # behavior old still — but honest recorded: without control pair
-        note = (note + "; without control pair") if note else "without control pair"
+        note = (note + _t("suffix_without_control_pair", "; without control pair")) if note else _t("without_control_pair", "without control pair")
+
+    # --- timing threshold: blind detection needs a baseline ---
+    # A timing probe (timing_threshold_ms) confirms only when the
+    # main request took at least the threshold longer than the
+    # negative control (the same request with benign values). A
+    # marker hit confirms on its own; timing only upgrades a
+    # closed/inconclusive verdict that has no marker evidence. No
+    # baseline (control missing or unavailable) means the delay
+    # cannot be attributed — inconclusive, never CONFIRMED.
+    threshold = probe.get("timing_threshold_ms")
+    if threshold is not None and status_code == 200 and not vuln_found:
+        neg_elapsed = None
+        if controls and controls.get("negative"):
+            neg_elapsed = controls["negative"].get("elapsed_ms")
+        if neg_elapsed is None:
+            if verdict != "CONFIRMED":
+                verdict = "inconclusive"
+                timing_note = ("timing probe without a baseline — "
+                               "cannot attribute the delay")
+                note = (note + "; " + timing_note) if note else timing_note
+        else:
+            delay = (elapsed_ms or 0) - neg_elapsed
+            if delay >= threshold:
+                verdict = "CONFIRMED"
+                note = ("timing delay %d ms >= threshold %d ms "
+                        "(baseline %d ms)"
+                        % (delay, threshold, neg_elapsed))
+            else:
+                verdict = "closed"
+                timing_note = ("timing delay %d ms < threshold %d ms "
+                               "(baseline %d ms)"
+                               % (delay, threshold, neg_elapsed))
+                note = (note + "; " + timing_note) if note else timing_note
+
+    # --- evaluation cap: client-side / manual probes ---
+    # A curl run can only check that the endpoint responds; it cannot
+    # execute client-side JavaScript (browser) or perform the human
+    # step (manual). Neither a hit nor a miss from curl proves or
+    # disproves the finding — the verdict stays inconclusive and the
+    # note says how to verify it.
+    evaluation = (probe.get("evaluation") or "").strip().lower()
+    if evaluation in ("browser", "manual"):
+        verdict = "inconclusive"
+        cap_note = ("evaluation=%s — curl cannot prove or disprove "
+                    "this finding; verify it %s"
+                    % (evaluation,
+                       "in a browser with JavaScript enabled"
+                       if evaluation == "browser" else "by hand"))
+        if vuln_found:
+            cap_note += (" (the payload was reflected in the response — "
+                         "check whether it executes in the browser)")
+        note = cap_note if not note else note + "; " + cap_note
 
     # --- label scope (used report.py for place finding to
     # folder severity + prevent out-of-scope results from entering the submittable draft).
@@ -867,10 +1230,11 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
         "role": probe.get("role", "unauthenticated"),
         "status_code": status_code,
         "expected": expected,
+        "elapsed_ms": elapsed_ms,
         "marker_found": marker_found,
         "vulnerable_marker_found": vuln_found,
         "verdict": verdict,
-        "evidence": body[:500],
+        "evidence": check_text[:500],
         "raw_request": "curl " + " ".join(args),
         "curl_returncode": returncode,
         "curl_stderr": stderr[:300] if stderr else "",
@@ -909,7 +1273,76 @@ _KIND_TO_PROBES = {
     "sink-cache": ["cache-poisoning"],
     "sink-race": ["race-double-apply"],
     "sink-import": ["import-xxe"],
-    "sink-ai": ["ai-endpoint-abuse"],
+    "sink-ai": ["ai-endpoint-abuse",
+                "cve-2026-96561-ai-engine-prompt-injection",
+                "cve-2026-9109-gptranslate-stored-xss",
+                "cve-2026-89278-gptranslate-key-exposure",
+                "cve-2026-6639-aiwu-task-key",
+                "cve-2026-1336-ays-api-key",
+                "cve-2026-6393-betterdocs-openai-quota",
+                "cve-2025-5018-hive-ai-settings",
+                "cve-2025-12360-rtafar-openai",
+                "cve-2024-12471-post-saint-upload",
+                "cve-2024-12473-ai-scribe-sqli",
+                "cve-2023-5241-ai-chatbot-traversal",
+                "cve-2024-0451-ai-chatbot-file-list",
+                "cve-2024-0452-ai-chatbot-file-upload",
+                "cve-2024-0453-ai-chatbot-file-delete",
+                "cve-2025-11504-quickcreator-key",
+                "cve-2025-6206-aiomatic-upload",
+                "cve-2025-12113-atgai-delete-key"],
+    "sink-webhook": ["cve-2025-7441-storychief-webhook",
+                     "cve-2025-14078-paygent-webhook",
+                     "cve-2025-6187-bsecure-webhook",
+                     "cve-2024-13411-zapier-ssrf",
+                     "cve-2024-4789-cost-calculator-webhook",
+                     "cve-2025-9539-automatorwp-import-url",
+                     "cve-2025-14901-bitform-workflow",
+                     "cve-2017-6514-oembed-author",
+                     "cve-2024-13681-uncode-oembed"],
+    "sink-dom": ["dom-xss-hash",
+                 "cve-2022-29455-elementor-lightbox-dom",
+                 "cve-2024-1038-beaver-builder-dom",
+                 "cve-2025-5062-woocommerce-postmessage",
+                 "cve-2025-5096-tablepress-dom",
+                 "cve-2020-28707-stockdio-postmessage",
+                 "cve-2025-5314-dear-flipbook-dom",
+                 "cve-2024-13156-html5-video-dom",
+                 "cve-2025-0321-elementskit-dom",
+                 "cve-2024-4334-supreme-modules-dom",
+                 "cve-2025-1261-ht-mega-dom",
+                 "dom-postmessage-origin",
+                 "dom-prototype-pollution",
+                 "dom-post-param"],
+    # JS bundle miner (jsmine.py) finding kinds -> probes.
+    # js-secret: no curl probe can prove a key is live — the generic
+    # secret-exposure probe is a manual-verification probe.
+    # js-open-redirect: the generic open-redirect probe (browser
+    # proof); the library only has plugin-type-specific
+    # open-redirect-*-ajax-nopriv probes, which do not fit a
+    # client-side redirect in shipped JS.
+    # js-vuln-lib: NOT a Stage 2 probe — it maps to the Stage 3 OSV
+    # result (deps.js_vuln_lib_to_osv, wired in stage3.run_stage3).
+    # js-logic-flaw, js-sourcemap, js-sensitive-data: manual /
+    # browser verification only, no probe yet — they stay as static
+    # findings with candidate status.
+    "js-secret": ["secret-exposure"],
+    "js-open-redirect": ["open-redirect"],
+    "sink-timing": ["cve-2021-24199-wdtable-time-sqli",
+                    "cve-2026-4361-divi-timing-oracle",
+                    "timing-blind-sqli"],
+    "sink-session": ["cve-2026-107644-bizuno-reset-token",
+                     "cve-2026-110009-unzer-wc-api",
+                     "cve-2026-104014-ceovw-reset",
+                     "cve-2026-109516-woo-telegram",
+                     "cve-2026-15964-tng-ssoprocess",
+                     "cve-2026-12415-pravel-invoice-email",
+                     "cve-2026-12417-pravel-change-password",
+                     "cve-2026-7459-simple-history-react",
+                     "cve-2026-14281-wawp-signup",
+                     "cve-2026-97637-jsonapi-auth-cookie",
+                     "cve-2025-15671-welcart-fixation",
+                     "cve-2026-110018-ablocks-registration"],
 }
 
 # attack vector matrix -> probe id (used build_plan).
@@ -928,7 +1361,69 @@ _VECTOR_TO_PROBES = {
     "second-order": ["second-order-diff", "stored-xss-display"],
     "business-logic": ["race-double-apply"],
     "cache": ["cache-poisoning"],
-    "ai-endpoint": ["ai-endpoint-abuse"],
+    "ai-endpoint": ["ai-endpoint-abuse",
+                    "cve-2026-96561-ai-engine-prompt-injection",
+                    "cve-2026-9109-gptranslate-stored-xss",
+                    "cve-2026-89278-gptranslate-key-exposure",
+                    "cve-2026-6639-aiwu-task-key",
+                    "cve-2026-1336-ays-api-key",
+                    "cve-2026-6393-betterdocs-openai-quota",
+                    "cve-2025-5018-hive-ai-settings",
+                    "cve-2025-12360-rtafar-openai",
+                    "cve-2024-12471-post-saint-upload",
+                    "cve-2024-12473-ai-scribe-sqli",
+                    "cve-2023-5241-ai-chatbot-traversal",
+                    "cve-2024-0451-ai-chatbot-file-list",
+                    "cve-2024-0452-ai-chatbot-file-upload",
+                    "cve-2024-0453-ai-chatbot-file-delete",
+                    "cve-2025-11504-quickcreator-key",
+                    "cve-2025-6206-aiomatic-upload",
+                    "cve-2025-12113-atgai-delete-key"],
+    "ai-prompt-injection": ["cve-2026-96561-ai-engine-prompt-injection",
+                            "ai-endpoint-abuse"],
+    "ai-tool-abuse": ["cve-2026-6393-betterdocs-openai-quota",
+                      "cve-2026-6639-aiwu-task-key",
+                      "ai-endpoint-abuse"],
+    "dom-hash-xss": ["cve-2022-29455-elementor-lightbox-dom",
+                     "cve-2024-1038-beaver-builder-dom",
+                     "cve-2025-5096-tablepress-dom",
+                     "cve-2025-5314-dear-flipbook-dom",
+                     "cve-2024-13156-html5-video-dom",
+                     "cve-2025-0321-elementskit-dom",
+                     "cve-2024-4334-supreme-modules-dom",
+                     "cve-2025-1261-ht-mega-dom",
+                     "dom-post-param"],
+    "dom-postmessage-proto": ["cve-2025-5062-woocommerce-postmessage",
+                              "cve-2020-28707-stockdio-postmessage",
+                              "dom-postmessage-origin"],
+    "timing-oracle": ["cve-2026-4361-divi-timing-oracle",
+                      "cve-2021-24199-wdtable-time-sqli",
+                      "timing-blind-sqli"],
+    "webhook-incoming-auth": ["cve-2025-7441-storychief-webhook",
+                              "cve-2025-14078-paygent-webhook",
+                              "cve-2025-6187-bsecure-webhook",
+                              "cve-2025-9539-automatorwp-import-url",
+                              "cve-2025-14901-bitform-workflow"],
+    "webhook-outgoing-ssrf": ["cve-2024-13411-zapier-ssrf",
+                              "cve-2024-4789-cost-calculator-webhook",
+                              "cve-2024-13681-uncode-oembed",
+                              "cve-2017-6514-oembed-author"],
+    "wh-signature-bypass": ["cve-2025-14078-paygent-webhook",
+                            "cve-2025-6187-bsecure-webhook"],
+    "wh-ssrf-oembed": ["cve-2017-6514-oembed-author",
+                       "cve-2024-13681-uncode-oembed"],
+    "auth-reset-token": ["cve-2026-107644-bizuno-reset-token",
+                         "cve-2026-104014-ceovw-reset",
+                         "cve-2026-15964-tng-ssoprocess",
+                         "cve-2026-12417-pravel-change-password",
+                         "cve-2026-7459-simple-history-react"],
+    "auth-session-fixation": ["cve-2025-15671-welcart-fixation"],
+    "email-session": ["cve-2026-110009-unzer-wc-api",
+                      "cve-2026-109516-woo-telegram",
+                      "cve-2026-12415-pravel-invoice-email",
+                      "cve-2026-14281-wawp-signup",
+                      "cve-2026-97637-jsonapi-auth-cookie",
+                      "cve-2026-110018-ablocks-registration"],
 }
 
 
@@ -1007,7 +1502,8 @@ def build_plan(plugin_type, static_findings, matrix, focus=None):
 
 def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
              context=None, roles_allowed=None, mvdp_confirmed=False,
-             include_out_of_scope=False, lang="en"):
+             include_out_of_scope=False, lang="en", slug=None,
+             guard_store=None):
     """Run probe one by one (sequential, pause 1 second antar probe).
 
     Patchstack role-scope enforcement (REQUIRED):
@@ -1038,6 +1534,24 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
     os.makedirs(audit_dir, exist_ok=True)
     results = []
     results_by_id = {}
+    # Guard DB auto-skip (v1.1): when the caller passes the plugin
+    # slug, probes whose guard signature was already confirmed dead
+    # are recorded as skipped before they run. Never breaks a run:
+    # any guard-DB error falls back to running the full plan.
+    guard_skipped = []
+    if slug:
+        try:
+            from . import guarddb as _guard_mod
+            plan, guard_skipped = _guard_mod.filter_probes(
+                slug, plan, store_path=guard_store)
+        except Exception:
+            guard_skipped = []
+    for probe in guard_skipped:
+        skipped = _skipped_result(
+            probe, "probe skipped: %s"
+            % (probe.get("skipped_by_guard") or "guard recorded"))
+        results.append(skipped)
+        results_by_id[probe["id"]] = skipped
     variables = {}  # nama_var -> value, extracted from probe previously
     # --- chaining DSL: sort the plan following depends_on ---
     ordered_plan, cycle_ids, missing_deps = _order_plan(plan)
@@ -1081,9 +1595,9 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
                 "curl_stderr": "",
                 "control": probe.get("control"),
                 "scope": "out-of-scope",
-                "scope_reason": ("mVDP confirmed — in scope"
+                "scope_reason": (_t("mvdp_confirmed_in_scope", "mVDP confirmed — in scope")
                                  if mvdp_confirmed else
-                                 "Contributor+ without mVDP"),
+                                 _t("out_of_scope", "Contributor+ without mVDP")),
                 "scope_note": probe.get("scope_note", ""),
                 "severity_hint": probe.get("cvss_vector"),
                 "static_ref": [],

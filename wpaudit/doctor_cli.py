@@ -25,6 +25,11 @@ no lab touches) — and asserts:
   wrap mid-value onto column 0),
 * the key parser handles arrows, Enter, Esc, q, digits, Ctrl+C and
   pasted multi-key sequences.
+* the probe-library + CVE-corpus snapshots decode, unpack and load
+  with the counts and sha256 checksums recorded in
+  data/integrity.json — a corrupt or truncated snapshot fails
+  doctor (regenerate the manifest after a data update with
+  `wp-audit doctor --update-manifest`).
 
 ``run_cli_selftest()`` returns ``(passed, failures)``;
 ``cmd_doctor(args)`` prints PASS/FAIL per check + an overall
@@ -33,17 +38,41 @@ verdict and returns 0/1.  It is wired by the coordinator into
 build report) — this module never touches ``cli.py`` itself.
 """
 
+import argparse
+import base64
+import datetime
+import gzip
+import hashlib
 import io
 import json
 import os
 import re
+import sqlite3
+import tempfile
 
 from .banner import banner_text
 from .info_block import (DATA_DIR, get_cached_counts, render_info_block)
 from .menu import (ALL_MENUS, MenuItem, parse_key_stream, render_menu,
                    run_menu)
 from .ui import (get_clear_sequence, clear_screen, terminal_size,
+
                  visible_length, wrap_text)
+
+try:
+    from . import i18n as _i18n
+except ImportError:
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent."""
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
 
 # Fake lab status used by every headless render (no network, no lab).
 FAKE_LAB_STATUS = {"wordpress": True, "mariadb": True, "php": False}
@@ -589,6 +618,357 @@ def _check_windowing(failures):
     return "windowing: selection stays visible, >= 3 rows on short terminals"
 
 
+# ---------------------------------------------------------------------------
+# Corpus integrity (probe library + CVE corpus snapshots)
+# ---------------------------------------------------------------------------
+# `wp-audit doctor` also verifies the shipped data snapshots — the probe
+# library (data/probe_library.json.gz.b64) and the CVE corpus
+# (data/cve_corpus.sqlite3.gz.b64, one file or .part00/.part01/... chunks)
+# — against data/integrity.json: per-file sha256 + byte size, plus the
+# counts obtained by actually decoding, unpacking and loading each
+# snapshot (probe count; CVE rows, CVE ids, tier breakdown). A corrupt
+# or truncated snapshot FAILS doctor (exit 1) — it never warns and
+# passes, because every audit trusts these files.
+#
+# The manifest is the source of truth, never hardcoded counts: after
+# any legitimate probe-library or corpus update, regenerate it with
+# one command: `wp-audit doctor --update-manifest`.
+
+MANIFEST_FILENAME = "integrity.json"
+MANIFEST_VERSION = 1
+PROBE_SNAPSHOT_FILENAME = "probe_library.json.gz.b64"
+CORPUS_SNAPSHOT_BASE = "cve_corpus.sqlite3.gz.b64"
+
+
+def _data_dir(data_dir=None):
+    """Data directory: explicit ``data_dir`` or the repo data dir."""
+    return data_dir or DATA_DIR
+
+
+def _manifest_path(data_dir=None):
+    return os.path.join(_data_dir(data_dir), MANIFEST_FILENAME)
+
+
+def _sha256_file(path):
+    """sha256 hex digest of a file, streamed (snapshots are megabytes)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _corpus_snapshot_files(data_dir):
+    """Corpus snapshot files present in ``data_dir``, in order.
+
+    Returns a list of file names: either the single
+    ``cve_corpus.sqlite3.gz.b64`` file, or the numbered chunks
+    ``cve_corpus.sqlite3.gz.b64.part00`` ... in index order. A gap in
+    the chunk numbering is an error (a missing middle part must not
+    silently decode as a shorter corpus). Raises ValueError naming
+    the missing part when the numbering is not contiguous from part00.
+    """
+    data_dir = _data_dir(data_dir)
+    single = os.path.join(data_dir, CORPUS_SNAPSHOT_BASE)
+    if os.path.exists(single):
+        return [CORPUS_SNAPSHOT_BASE]
+    parts = []
+    for name in sorted(os.listdir(data_dir)):
+        if name.startswith(CORPUS_SNAPSHOT_BASE + ".part"):
+            suffix = name[len(CORPUS_SNAPSHOT_BASE) + len(".part"):]
+            if suffix.isdigit():
+                parts.append((int(suffix), name))
+    if not parts:
+        return []
+    parts.sort()
+    indices = [index for index, _name in parts]
+    if indices != list(range(len(parts))):
+        missing = sorted(set(range(max(indices) + 1)) - set(indices))
+        raise ValueError(
+            _t("cve_corpus_snapshot_is_missing_chunk_s", "CVE corpus snapshot is missing chunk(s): %s")
+            % ", ".join("%s.part%02d" % (CORPUS_SNAPSHOT_BASE, i)
+                        for i in missing))
+    return [name for _index, name in parts]
+
+
+def _decode_probe_snapshot(data_dir):
+    """Decode + unpack the probe-library snapshot; return (count, error).
+
+    ``count`` is the number of probes in the unpacked library, ``error``
+    is None on success or a message naming the snapshot file. The
+    plain data/probe_library.json is never read or written here — the
+    check verifies the shipped snapshot itself.
+    """
+    data_dir = _data_dir(data_dir)
+    path = os.path.join(data_dir, PROBE_SNAPSHOT_FILENAME)
+    if not os.path.exists(path):
+        return None, "probe library snapshot missing: %s" % path
+    try:
+        with open(path, "r", encoding="ascii") as handle:
+            b64_text = "".join(handle.read().split())
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, ("cannot read probe library snapshot %s: %s"
+                      % (PROBE_SNAPSHOT_FILENAME, exc))
+    try:
+        gz_bytes = base64.b64decode(b64_text, validate=True)
+    except Exception as exc:
+        return None, ("probe library snapshot %s is not valid base64 "
+                      "(corrupt file?): %s" % (PROBE_SNAPSHOT_FILENAME, exc))
+    try:
+        plain = gzip.decompress(gz_bytes)
+    except Exception as exc:
+        return None, ("probe library snapshot %s does not decompress "
+                      "(corrupt or truncated file?): %s"
+                      % (PROBE_SNAPSHOT_FILENAME, exc))
+    try:
+        library = json.loads(plain.decode("utf-8"))
+    except Exception as exc:
+        return None, ("probe library snapshot %s does not unpack to valid "
+                      "JSON (corrupt or truncated file?): %s"
+                      % (PROBE_SNAPSHOT_FILENAME, exc))
+    probes = library.get("probes") if isinstance(library, dict) else None
+    if not isinstance(probes, list):
+        return None, ("probe library snapshot %s has no 'probes' list "
+                      "(corrupt file?)" % PROBE_SNAPSHOT_FILENAME)
+    return len(probes), None
+
+
+def _decode_corpus_snapshot(data_dir):
+    """Decode + unpack the CVE corpus snapshot; return (counts, error).
+
+    ``counts`` is {"cve_records", "cve_ids", "tiers": {...}} counted
+    from the unpacked SQLite database (opened read-only, in a temp
+    file that is deleted afterwards). ``error`` names the snapshot
+    file(s) on failure.
+    """
+    data_dir = _data_dir(data_dir)
+    try:
+        files = _corpus_snapshot_files(data_dir)
+    except ValueError as exc:
+        return None, str(exc)
+    if not files:
+        return None, ("CVE corpus snapshot missing: %s (.part00-...)"
+                      % CORPUS_SNAPSHOT_BASE)
+    try:
+        b64_text = ""
+        for name in files:
+            with open(os.path.join(data_dir, name), "r",
+                      encoding="ascii") as handle:
+                b64_text += handle.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, ("cannot read CVE corpus snapshot (%s): %s"
+                      % (", ".join(files), exc))
+    try:
+        gz_bytes = base64.b64decode("".join(b64_text.split()),
+                                    validate=True)
+    except Exception as exc:
+        return None, ("CVE corpus snapshot (%s) is not valid base64 "
+                      "(corrupt file?): %s" % (", ".join(files), exc))
+    try:
+        plain = gzip.decompress(gz_bytes)
+    except Exception as exc:
+        return None, ("CVE corpus snapshot (%s) does not decompress "
+                      "(corrupt or truncated file?): %s"
+                      % (", ".join(files), exc))
+    tmp_path = None
+    try:
+        fd, tmp_path = tempfile.mkstemp(prefix="wp-audit-corpus-",
+                                        suffix=".sqlite3")
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(plain)
+        conn = sqlite3.connect("file:%s?mode=ro" % tmp_path, uri=True)
+        try:
+            total = conn.execute("SELECT COUNT(*) FROM cves").fetchone()[0]
+            cve_ids = conn.execute(
+                "SELECT COUNT(*) FROM cves WHERE cve_id LIKE 'CVE-%'"
+                ).fetchone()[0]
+            tiers = dict(conn.execute(
+                "SELECT tier, COUNT(*) FROM cves GROUP BY tier").fetchall())
+        finally:
+            conn.close()
+    except Exception as exc:
+        return None, ("CVE corpus snapshot (%s) does not open as a "
+                      "SQLite corpus (corrupt or truncated file?): %s"
+                      % (", ".join(files), exc))
+    finally:
+        if tmp_path:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+    return {"cve_records": total, "cve_ids": cve_ids, "tiers": tiers}, None
+
+
+def build_manifest(data_dir=None):
+    """Build the integrity manifest from the current snapshots.
+
+    Returns the manifest dict (version, generated_at, files with
+    sha256 + bytes, counts). Raises ValueError when a snapshot is
+    missing or corrupt — a manifest must never be generated from
+    broken data. Reads the snapshot files only.
+    """
+    data_dir = _data_dir(data_dir)
+    probe_count, error = _decode_probe_snapshot(data_dir)
+    if error is not None:
+        raise ValueError(_t("cannot_build_integrity_manifest", "cannot build integrity manifest: %s") % error)
+    corpus_counts, error = _decode_corpus_snapshot(data_dir)
+    if error is not None:
+        raise ValueError(_t("cannot_build_integrity_manifest", "cannot build integrity manifest: %s") % error)
+    files = {}
+    probe_path = os.path.join(data_dir, PROBE_SNAPSHOT_FILENAME)
+    files[PROBE_SNAPSHOT_FILENAME] = {
+        "sha256": _sha256_file(probe_path),
+        "bytes": os.path.getsize(probe_path),
+    }
+    for name in _corpus_snapshot_files(data_dir):
+        path = os.path.join(data_dir, name)
+        files[name] = {"sha256": _sha256_file(path),
+                       "bytes": os.path.getsize(path)}
+    return {
+        "version": MANIFEST_VERSION,
+        "generated_at": datetime.datetime.now(
+            datetime.timezone.utc).isoformat(),
+        "generated_by": "wp-audit doctor --update-manifest",
+        "note": ("Regenerate after any probe-library or CVE-corpus "
+                 "update: wp-audit doctor --update-manifest"),
+        "files": files,
+        "counts": {
+            "probes": probe_count,
+            "cve_records": corpus_counts["cve_records"],
+            "cve_ids": corpus_counts["cve_ids"],
+            "tiers": corpus_counts["tiers"],
+        },
+    }
+
+
+def update_manifest(data_dir=None):
+    """Regenerate data/integrity.json from the current snapshots.
+
+    Returns (path, manifest). Raises ValueError when a snapshot is
+    missing or corrupt.
+    """
+    data_dir = _data_dir(data_dir)
+    manifest = build_manifest(data_dir)
+    path = _manifest_path(data_dir)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+    return path, manifest
+
+
+def load_manifest(data_dir=None):
+    """Load data/integrity.json. None when the file is missing.
+
+    Raises ValueError when the file exists but is not valid JSON or
+    does not have the expected shape.
+    """
+    path = _manifest_path(data_dir)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise ValueError(_t("integrity_manifest_is_not_valid_json", "integrity manifest %s is not valid JSON: %s")
+                         % (MANIFEST_FILENAME, exc))
+    if (not isinstance(manifest, dict)
+            or manifest.get("version") != MANIFEST_VERSION
+            or not isinstance(manifest.get("files"), dict)
+            or not isinstance(manifest.get("counts"), dict)):
+        raise ValueError(
+            _t("integrity_manifest_has_an_unexpected_sha", "integrity manifest %s has an unexpected shape (version %r) — "
+            "regenerate it with: wp-audit doctor --update-manifest")
+            % (MANIFEST_FILENAME,
+               manifest.get("version") if isinstance(manifest, dict)
+               else None))
+    return manifest
+
+
+def verify_corpus_integrity(data_dir=None):
+    """Verify the snapshots against data/integrity.json.
+
+    Returns (failures, detail): ``failures`` is a list of messages
+    (empty = the corpus is intact); ``detail`` is a one-line summary
+    for the PASS case. Every failure names the file it is about.
+    """
+    data_dir = _data_dir(data_dir)
+    failures = []
+    try:
+        manifest = load_manifest(data_dir)
+    except ValueError as exc:
+        return ["%s" % exc], ""
+    if manifest is None:
+        return (["integrity manifest missing: %s — regenerate it with: "
+                 "wp-audit doctor --update-manifest"
+                 % _manifest_path(data_dir)], "")
+    # 1. Per-file sha256 + byte size.
+    for name, expected in sorted(manifest["files"].items()):
+        path = os.path.join(data_dir, name)
+        if not os.path.exists(path):
+            failures.append("snapshot file missing: %s (listed in %s)"
+                            % (name, MANIFEST_FILENAME))
+            continue
+        size = os.path.getsize(path)
+        if size != expected.get("bytes"):
+            failures.append(
+                "snapshot file %s has %d bytes, manifest expects %d "
+                "(truncated or replaced file?)"
+                % (name, size, expected.get("bytes")))
+        digest = _sha256_file(path)
+        if digest != expected.get("sha256"):
+            failures.append(
+                "snapshot file %s sha256 mismatch: got %s, manifest "
+                "expects %s (corrupt file?)"
+                % (name, digest, expected.get("sha256")))
+    # 2. Decode the probe snapshot and compare the probe count.
+    probe_count, error = _decode_probe_snapshot(data_dir)
+    if error is not None:
+        failures.append(error)
+    elif probe_count != manifest["counts"].get("probes"):
+        failures.append(
+            "probe library snapshot %s holds %d probes, manifest expects "
+            "%d (snapshot changed without a manifest update?)"
+            % (PROBE_SNAPSHOT_FILENAME, probe_count,
+               manifest["counts"].get("probes")))
+    # 3. Decode the corpus snapshot and compare its counts.
+    corpus_counts, error = _decode_corpus_snapshot(data_dir)
+    if error is not None:
+        failures.append(error)
+    else:
+        for key in ("cve_records", "cve_ids"):
+            if corpus_counts.get(key) != manifest["counts"].get(key):
+                failures.append(
+                    "CVE corpus snapshot holds %d %s, manifest expects %d "
+                    "(snapshot changed without a manifest update?)"
+                    % (corpus_counts.get(key), key,
+                       manifest["counts"].get(key)))
+        tiers = manifest["counts"].get("tiers") or {}
+        if corpus_counts.get("tiers") != tiers:
+            failures.append(
+                "CVE corpus tier breakdown %s does not match manifest %s"
+                % (corpus_counts.get("tiers"), tiers))
+    if failures:
+        return failures, ""
+    counts = manifest["counts"]
+    tiers = counts.get("tiers") or {}
+    detail = ("probe library %d probes + CVE corpus %d records "
+              "(%d CVE ids, tiers A/B/C %d/%d/%d) match %s "
+              "(sha256 + counts verified)"
+              % (counts.get("probes"), counts.get("cve_records"),
+                 counts.get("cve_ids"), tiers.get("A", 0),
+                 tiers.get("B", 0), tiers.get("C", 0),
+                 MANIFEST_FILENAME))
+    return [], detail
+
+
+def _check_corpus_integrity(failures):
+    """Doctor check: probe-library + CVE-corpus snapshot integrity."""
+    check_failures, detail = verify_corpus_integrity()
+    failures.extend(check_failures)
+    return detail or ("corpus integrity vs %s (see failures)"
+                      % MANIFEST_FILENAME)
+
+
 CHECKS = [
     ("banner", _check_banner),
     ("menus", _check_menus),
@@ -598,6 +978,7 @@ CHECKS = [
     ("key parser", _check_keys),
     ("ui helpers", _check_ui_helpers),
     ("windowing", _check_windowing),
+    ("corpus integrity", _check_corpus_integrity),
 ]
 
 
@@ -628,19 +1009,55 @@ def run_cli_selftest():
     return (not failures), failures
 
 
+def build_doctor_parser():
+    """Argument parser for `wp-audit doctor`."""
+    parser = argparse.ArgumentParser(
+        prog="wp-audit doctor",
+        description="Headless CLI self-test (no lab, no execution). "
+                    "Also verifies the probe-library + CVE-corpus "
+                    "snapshots against data/integrity.json.")
+    parser.add_argument("--update-manifest", action="store_true",
+                        help=_t("regenerate_data_integrity_json_from_the", "regenerate data/integrity.json from the "
+                             "current snapshots and exit (run this after "
+                             "any probe-library or CVE-corpus update)"))
+    return parser
+
+
 def cmd_doctor(args=None):
     """`wp-audit doctor` handler: print PASS/FAIL per check + overall
-    verdict, return 0/1.  ``args`` is accepted (and ignored) so the
-    cli.py wiring can pass its parsed args through."""
-    print("wp-audit doctor — CLI self-test (headless, no lab, no audit)")
+    verdict, return 0/1.  ``args`` is the rest of the command line
+    after "doctor" (a list, or None); `--update-manifest` regenerates
+    data/integrity.json instead of running the checks."""
+    if args:
+        parsed = build_doctor_parser().parse_args(list(args))
+        if parsed.update_manifest:
+            try:
+                path, manifest = update_manifest()
+            except ValueError as exc:
+                print(_t("doctor_update_manifest_failed", "doctor --update-manifest FAILED: %s") % exc)
+                return 1
+            counts = manifest["counts"]
+            print(_t("integrity_manifest_written", "integrity manifest written: %s") % path)
+            print(_t("probes", "  probes: %d") % counts["probes"])
+            print(_t("cve_records_cve_ids", "  CVE records: %d (%d CVE ids)")
+                  % (counts["cve_records"], counts["cve_ids"]))
+            print(_t("files", "  files: %s") % ", ".join(sorted(manifest["files"])))
+            print(_t("run_wp_audit_doctor_again_to_verify_the", "Run `wp-audit doctor` again to verify the new "
+                  "manifest."))
+            return 0
+    print(_t("wp_audit_doctor_cli_self_test_headless_n", "wp-audit doctor — CLI self-test (headless, no lab, no audit)"))
     passed_all = True
-    for name, description, check_failures in _run_checks_detailed():
+    results = _run_checks_detailed()
+    for name, description, check_failures in results:
         if check_failures:
             passed_all = False
-            print("FAIL: %s" % name)
+            print(_t("fail_2", "FAIL: %s") % name)
             for failure in check_failures:
-                print("  FAIL: %s" % failure)
+                print(_t("fail", "  FAIL: %s") % failure)
         else:
-            print("PASS: %s — %s" % (name, description))
-    print("CLI self-test: %s" % ("PASS" if passed_all else "FAIL"))
+            print(_t("pass", "PASS: %s — %s") % (name, description))
+    passed = sum(1 for _name, _desc, check_failures in results
+                 if not check_failures)
+    print(_t("cli_self_test_checks_passed", "CLI self-test: %s (%d/%d checks passed)")
+          % (_t("pass_word", "PASS") if passed_all else _t("fail_word", "FAIL"), passed, len(results)))
     return 0 if passed_all else 1

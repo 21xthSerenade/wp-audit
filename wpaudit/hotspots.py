@@ -124,7 +124,8 @@ def _handler_name(finding, entry_points):
     1. an entry point at the same file:line (has callback / name),
     2. a `function foo(` declaration inside the snippet,
     3. a 'Class::method' callback string inside the snippet,
-    4. fallback: "<basename>:<line>".
+    4. unknown: "" (no name found — renderers show a dash instead
+       of repeating the file:line location).
     """
     file = finding.get("file", "") or ""
     line = finding.get("line")
@@ -140,8 +141,7 @@ def _handler_name(finding, entry_points):
     match = _CALLBACK_RE.search(snippet)
     if match:
         return "%s::%s" % (match.group(1), match.group(2))
-    base = os.path.basename(file) or "?"
-    return "%s:%s" % (base, line if line is not None else "?")
+    return ""
 
 
 def _matrix_boost(kind, matrix_data):
@@ -175,7 +175,9 @@ def rank_hotspots(static_data, matrix_data=None):
     then line):
         {file, line, function_or_handler, risk_score, reasons[]}
     One row per (file, line): several findings at the same spot are
-    merged and their scores added up.
+    merged and their scores added up. function_or_handler is "" when
+    the static engine gave no function name (the file:line location
+    is already its own column, so it is not repeated here).
     """
     if isinstance(static_data, list):
         findings = static_data
@@ -191,10 +193,11 @@ def rank_hotspots(static_data, matrix_data=None):
 
     def _add(file, line, handler, score, reason):
         key = (file, line)
-        fallback = "%s:%s" % (os.path.basename(file) or "?",
-                              line if line is not None else "?")
+        # No function name known: keep the handler empty. The
+        # file:line location is already its own column, so repeating
+        # it here would show the same location twice.
         if not handler or handler == "?":
-            handler = fallback
+            handler = ""
         row = merged.get(key)
         if row is None:
             row = {
@@ -208,8 +211,8 @@ def rank_hotspots(static_data, matrix_data=None):
         row["risk_score"] += score
         if reason and reason not in row["reasons"]:
             row["reasons"].append(reason)
-        # A real handler name beats the "basename:line" fallback.
-        if row["function_or_handler"] == fallback and handler != fallback:
+        # A real handler name beats the empty placeholder.
+        if not row["function_or_handler"] and handler:
             row["function_or_handler"] = handler
 
     for finding in findings:
@@ -336,7 +339,7 @@ def heatmap_html(hotspots, max_rows=25):
             '<td style="border:1px solid #bbb;padding:.4em .6em;">%s</td>'
             '<td style="border:1px solid #bbb;padding:.4em .6em;">%s</td>'
             "</tr>" % (score, color, width, html.escape(file_line),
-                       html.escape(str(row["function_or_handler"])),
+                       html.escape(str(row["function_or_handler"] or "—")),
                        html.escape(reasons)))
     out.append("</table>")
     return "\n".join(out)
@@ -410,7 +413,8 @@ def cmd_hotspots(args):
     for row in hotspots:
         print("  %3d  %s:%s  %s  [%s]" % (
             row["risk_score"], row["file"], row["line"],
-            row["function_or_handler"], "; ".join(row["reasons"])))
+            row["function_or_handler"] or "—",
+            "; ".join(row["reasons"])))
     print("Per-file rollup:")
     for entry in rollup_by_file(hotspots):
         print("  %3d  %s  (%d hotspots; %s)" % (

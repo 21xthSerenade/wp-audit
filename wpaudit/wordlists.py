@@ -21,6 +21,26 @@ Python 3.8+ stdlib only. Comments in English.
 import os
 import re
 
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
 # Directories skipped when harvesting (dependencies / VCS / tests — not
 # code plugin that own).
 _SKIP_DIRS = {".git", ".svn", "node_modules", "vendor", "tests", "test",
@@ -191,39 +211,74 @@ def harvest_from_static(static_data, out_path=None, audit_dir=None):
     return {"count": len(tokens), "path": out_path, "sources": sources}
 
 
-def save_target_wordlist(slug, words):
-    """Save a per-target wordlist (v1.1 STUB — raises NotImplementedError).
+def _default_target_wordlists_dir():
+    """Default per-target wordlist dir: hunt/wordlists/ under repo root."""
+    return os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "hunt", "wordlists")
 
-    Design (for the v1.1 implementation):
-      - File: hunt/wordlists/<slug>.txt — one token per line, unique,
-        sorted — persisted ACROSS audits of the same target, so a
-        re-audit starts from the previous harvest instead of from
-        zero.
-      - Each run MERGES: new tokens from harvest_wordlist() are
-        unioned with the saved file (never overwritten blindly), so
-        tokens only grow; a token is never dropped just because one
-        version of the plugin removed the route that produced it.
-      - `words` is an iterable of token strings; the function returns
-        {"slug", "path", "count"} on success.
-      - The audit report records the wordlist path + token count, so
-        a Stage 3 ffuf run is reproducible from the saved file alone.
+
+def _clean_tokens(words):
+    """Normalize tokens: strip, lowercase, drop empties, unique, sorted."""
+    cleaned = set()
+    for word in words or []:
+        token = str(word).strip().lower()
+        if token:
+            cleaned.add(token)
+    return sorted(cleaned)
+
+
+def save_target_wordlist(slug, words, base_dir=None):
+    """Save a per-target wordlist (v1.1, real).
+
+    File: hunt/wordlists/<slug>.txt — one token per line, unique,
+    sorted — persisted ACROSS audits of the same target, so a
+    re-audit starts from the previous harvest instead of from zero.
+    Each run MERGES: new tokens are unioned with the saved file
+    (never overwritten blindly), so tokens only grow; a token is
+    never dropped just because one version of the plugin removed
+    the route that produced it.
+    `words` is an iterable of token strings; returns
+    {"slug", "path", "count"} on success. `base_dir` overrides the
+    hunt/wordlists/ dir (tests use a temp dir).
     """
-    raise NotImplementedError("v1.1")
+    base_dir = base_dir or _default_target_wordlists_dir()
+    os.makedirs(base_dir, exist_ok=True)
+    path = os.path.join(base_dir, "%s.txt" % slug)
+    merged = set(load_target_wordlist(slug, base_dir=base_dir))
+    merged.update(_clean_tokens(words))
+    tokens = sorted(merged)
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(tokens))
+        if tokens:
+            handle.write("\n")
+    os.replace(tmp_path, path)
+    return {"slug": slug, "path": path, "count": len(tokens)}
 
 
-def load_target_wordlist(slug):
-    """Load a saved per-target wordlist (v1.1 STUB — raises
-    NotImplementedError).
+def load_target_wordlist(slug, base_dir=None):
+    """Load a saved per-target wordlist (v1.1, real).
 
-    Design (for the v1.1 implementation):
-      - Reads hunt/wordlists/<slug>.txt (see save_target_wordlist)
-        and returns a sorted list of unique tokens.
-      - Returns [] when no saved wordlist exists for the slug (not
-        an error — a first audit simply has nothing saved yet).
-      - Callers (Stage 3) use the loaded tokens first, then fall back
-        to a fresh harvest_wordlist() run when the file is missing.
+    Reads hunt/wordlists/<slug>.txt (see save_target_wordlist)
+    and returns a sorted list of unique tokens.
+    Returns [] when no saved wordlist exists for the slug (not
+    an error — a first audit simply has nothing saved yet).
     """
-    raise NotImplementedError("v1.1")
+    base_dir = base_dir or _default_target_wordlists_dir()
+    path = os.path.join(base_dir, "%s.txt" % slug)
+    if not os.path.isfile(path):
+        return []
+    tokens = set()
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                token = line.strip().lower()
+                if token:
+                    tokens.add(token)
+    except OSError:
+        return []
+    return sorted(tokens)
 
 
 if __name__ == "__main__":

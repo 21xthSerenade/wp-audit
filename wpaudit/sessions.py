@@ -19,10 +19,31 @@ try:
     from .lab import wp_login, ensure_user
 except Exception:  # pragma: no cover - lab cannot be imported yet
     def wp_login(*args, **kwargs):
-        raise RuntimeError("lab.wp_login not available")
+        raise RuntimeError(_t("lab_wp_login_not_available", 'lab.wp_login not available'))
 
     def ensure_user(*args, **kwargs):
-        raise RuntimeError("lab.ensure_user not available")
+        raise RuntimeError(_t("lab_ensure_user_not_available", 'lab.ensure_user not available'))
+
+
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
 
 
 def _jar_path_for(cookie_dir, username):
@@ -101,13 +122,11 @@ class SessionStore:
             jar_path = wp_login(self.lab_url, username, password,
                                 self.cookie_dir)
         except Exception as exc:
-            self.errors[role] = ("login failed for user %r: %s"
+            self.errors[role] = (_t("login_failed_for_user_r_s", 'login failed for user %r: %s')
                                  % (username, exc))
             return None
         if not self.is_logged_in(jar_path):
-            self.errors[role] = ("login appears succeeded but cookie "
-                                 "wordpress_logged_in not found in "
-                                 "jar %r" % jar_path)
+            self.errors[role] = (_t("login_appears_succeeded_but_cookie", 'login appears succeeded but cookie wordpress_logged_in not found in jar %r') % jar_path)
             return None
         self.errors.pop(role, None)
         self._jars[role] = jar_path
@@ -127,16 +146,13 @@ class SessionStore:
         if jar:
             return jar
         if not self._admin_jar:
-            self.errors[role] = ("user %r does not exist yet / login failed and "
-                                 "admin jar not set yet — call "
-                                 "set_admin_jar first so that user can "
-                                 "created" % username)
+            self.errors[role] = (_t("user_does_not_exist_login_failed", 'user %r does not exist yet / login failed and admin jar not set yet — call set_admin_jar first so that user can created') % username)
             return None
         try:
             ensure_user(self.lab_url, self._admin_jar, username, role,
                         password)
         except Exception as exc:
-            self.errors[role] = ("failed to create user %r (role %s): %s"
+            self.errors[role] = (_t("failed_to_create_user", 'failed to create user %r (role %s): %s')
                                  % (username, role, exc))
             return None
         # user created (or already present) — try login once again
@@ -144,7 +160,7 @@ class SessionStore:
         if jar:
             return jar
         if role not in self.errors:
-            self.errors[role] = ("login still failed after user %r created"
+            self.errors[role] = (_t("login_still_failed_after_create", 'login still failed after user %r created')
                                  % username)
         return None
 
@@ -159,7 +175,7 @@ class SessionStore:
                 os.unlink(jar_path)
                 removed = True
             except OSError as exc:
-                self.errors[role] = "failed delete jar %r: %s" % (jar_path, exc)
+                self.errors[role] = _t("failed_delete_jar_r_s", 'failed delete jar %r: %s') % (jar_path, exc)
                 return False
         return removed
 

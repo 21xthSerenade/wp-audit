@@ -20,10 +20,17 @@ What this module DOES (spec #9, P1 — promoted from the P2 stub):
   - cmd_guard(): CLI `wp-audit guard learn <slug> <finding-id> <reason>`
     and `wp-audit guard list <slug>`.
 
-What this module does NOT do (TODO v1.1 — DO NOT claim it is integrated):
-  - Calling apply_guards() from inside Stage 1 (cli.py) does NOT exist
-    yet — see the wiring snippet below this module. Until that
-    integration is written, guarddb is only a recording tool + manual filter.
+What this module DOES (v1.1 — probe-plan auto-skip, real):
+  - should_skip_probe() / filter_probes(): probes whose guard
+    signature was already confirmed dead are skipped before they
+    run. Wired into probes.run_plan() (slug=...) and
+    massprobe.run_mass_probes() (slug=...) — skipped probes are
+    recorded with verdict "skipped", never deleted silently.
+
+What this module does NOT do (still manual):
+  - Automatic learning from audit results (a finding is only
+    recorded as a guard when the user runs `guard learn`) — the
+    store only learns what a human records.
 
 Format store (guards.json — one JSON file, list of dict):
     [
@@ -313,6 +320,86 @@ def apply_guards(slug, findings, store_path=None):
     return kept, skipped
 
 
+# ---------------------------------------------------------------------------
+# Probe-plan auto-skip (v1.1): probes whose guard signature was already
+# confirmed dead are skipped before they run — wired into
+# probes.run_plan() and massprobe.run_mass_probes().
+# ---------------------------------------------------------------------------
+
+def _probe_guard_keys(probe):
+    """Guard keys one probe answers to (vector/class/id, lowercased).
+
+    A probe dict can carry "vector_id" (binder output), "class"
+    (probe-plan format, e.g. "sqli"), or only its "id" (e.g.
+    "sqli-error"). All three are tried, because guard entries were
+    recorded under whichever id the auditor had at the time.
+    """
+    keys = set()
+    if not isinstance(probe, dict):
+        return keys
+    for field in ("vector_id", "vector", "class", "id"):
+        value = probe.get(field)
+        if value:
+            keys.add(str(value).strip().lower())
+    # "sqli-error" style ids also answer to their class prefix.
+    probe_id = str(probe.get("id") or "")
+    if "-" in probe_id:
+        keys.add(probe_id.split("-", 1)[0].lower())
+    return keys
+
+
+def should_skip_probe(slug, probe, store_path=None):
+    """(skip_bool, reason) — True when a recorded guard kills this probe.
+
+    Matches when any of the probe's guard keys equals a guard entry's
+    vector_id or hypothesis_id for this plugin. False when no guard
+    matches (that does not mean the probe will succeed — only that
+    it was never recorded dead).
+    """
+    store_path = store_path or _default_store_path()
+    keys = _probe_guard_keys(probe)
+    if not keys:
+        return False, ""
+    for entry in _load_store(store_path):
+        if entry.get("plugin_slug") != slug:
+            continue
+        entry_keys = set()
+        for field in ("vector_id", "hypothesis_id"):
+            value = entry.get(field)
+            if value:
+                entry_keys.add(str(value).strip().lower())
+        hit = keys & entry_keys
+        if hit:
+            reason = (entry.get("reason") or entry.get("guard")
+                      or "guard recorded")
+            return True, ("guard recorded for %s: %s"
+                          % (sorted(hit)[0], reason))
+    return False, ""
+
+
+def filter_probes(slug, probes, store_path=None):
+    """Split a probe plan into (kept, skipped) via the guard DB.
+
+    Each skipped probe is a COPY with probe["skipped_by_guard"] set
+    and probe["verdict"] = "skipped", so the runner can record it
+    as skipped instead of deleting it silently. Input dicts are not
+    mutated.
+    """
+    kept = []
+    skipped = []
+    for probe in probes or []:
+        skip, reason = should_skip_probe(slug, probe, store_path)
+        if not skip:
+            kept.append(probe)
+            continue
+        copy = dict(probe) if isinstance(probe, dict) else probe
+        if isinstance(copy, dict):
+            copy["skipped_by_guard"] = reason
+            copy["verdict"] = "skipped"
+        skipped.append(copy)
+    return kept, skipped
+
+
 def _latest_audit_dir(slug, audits_dir):
     """Newest audits/<slug>-*/ dir (by name), or None."""
     try:
@@ -434,30 +521,13 @@ def cmd_guard(args):
 
 
 # ---------------------------------------------------------------------------
-# cli.py wiring snippet — Stage 1 integration (for the coordinator;
-# do NOT paste this module into cli.py, only the snippet):
+# Stage 1 integration (wired in cli.py run_full_audit, after the static
+# phase produces `static_data`): apply_guards() filters static findings
+# already marked false-positive / guard, and the audit keeps them visible
+# as static_data["guard_skipped"]. Probe-plan auto-skip is wired in
+# probes.run_plan() and massprobe.run_mass_probes() via
+# filter_probes() / should_skip_probe() (slug=...).
 #
-#   # In run_full_audit(), right after the static phase produces
-#   # `static_data` (dict with a "findings" list), before the probe
-#   # plan is built:
-#   try:
-#       from . import guarddb as _guarddb
-#       kept, skipped = _guarddb.apply_guards(slug,
-#           static_data.get("findings") or [])
-#       if skipped:
-#           print("Stage 1: %d static finding(s) skipped by recorded "
-#                 "guards: %s"
-#                 % (len(skipped),
-#                    ", ".join(f.get("id", "?") for f in skipped)))
-#           # Keep skipped findings visible as dead, do not delete:
-#           static_data["findings"] = kept + skipped
-#           # (or store skipped separately and let the report show
-#           # them as "dead (skipped — guard recorded)").
-#   except Exception:
-#       pass  # guard DB must never break an audit
-#
-# And in _COMMAND_HANDLERS add:  "guard": _cmd_guard,
-# with:
 #   def _cmd_guard(rest, cfg):
 #       try:
 #           from . import guarddb as guarddb_mod

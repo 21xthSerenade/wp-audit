@@ -29,6 +29,26 @@ try:
 except Exception:  # pragma: no cover - config not yet written subagent other
     LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
 # Marker fixture — used also by probes as canary.
 CANARY_PUBLIC = "WP-AUDIT-CANARY-PUBLIC"
 CANARY_PRIVATE = "WP-AUDIT-CANARY-PRIVATE"
@@ -57,7 +77,7 @@ def _require_local(lab_url):
             "not %r — wp-audit may only attack the local lab" % host
         )
     if parsed.scheme not in ("http", "https"):
-        raise ValueError("lab_url must http(s), not %r" % parsed.scheme)
+        raise ValueError(_t("lab_url_must_http", 'lab_url must http(s), not %r') % parsed.scheme)
     return host, lab_url.rstrip("/")
 
 
@@ -255,7 +275,7 @@ def _cookie_jar_path(admin_cookies):
                 return admin_cookies[key]
         if admin_cookies:
             return next(iter(admin_cookies.values()))
-    raise ValueError("admin_cookies must path file jar or dict role->jar")
+    raise ValueError(_t("admin_cookies_must_jar_or_dict", 'admin_cookies must path file jar or dict role->jar'))
 
 
 def ensure_user(lab_url, admin_cookies, username, role, password):
@@ -407,7 +427,7 @@ def install_plugin(lab_url, admin_cookies, zip_path):
         with open(zip_path, "rb") as handle:
             zip_bytes = handle.read()
     except OSError as exc:
-        print("install_plugin failed: cannot read %s (%s)" % (zip_path, exc))
+        print(_t("install_plugin_failed_cannot_read_s_s", 'install_plugin failed: cannot read %s (%s)') % (zip_path, exc))
         print(manual)
         return False
     try:
@@ -416,7 +436,7 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             lab_url, jar_path, "/wp-admin/update.php?action=upload-plugin",
             "upload-plugin")
         if not nonce:
-            print("install_plugin failed: nonce upload not found.")
+            print(_t("install_plugin_failed_nonce_upload_missing", 'install_plugin failed: nonce upload not found.'))
             print(manual)
             return False
         # 2. POST multipart to update.php
@@ -429,7 +449,7 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             base + "/wp-admin/update.php?action=upload-plugin&_wpnonce=" + nonce,
             data=body, headers={"Content-Type": content_type}, timeout=60)
         if status != 200 or "successfully installed" not in resp_body.lower():
-            print("install_plugin failed in step upload (HTTP %s)." % status)
+            print(_t("install_plugin_failed_upload_http", 'install_plugin failed in step upload (HTTP %s).') % status)
             print(manual)
             return False
         # 3. search the installed plugin slug + activation nonce in the plugins page
@@ -447,8 +467,7 @@ def install_plugin(lab_url, admin_cookies, zip_path):
                 r"plugin=(" + re.escape(slug) + r"/[^\"'&]+)[^\"']*?"
                 r"_wpnonce=([a-f0-9]{10,})", plugins_body)
             if not match:
-                print("install_plugin: upload OK but the main file %s was not "
-                      "found in plugins.php — manual activation." % slug)
+                print(_t("install_plugin_upload_ok_main_file_missing", 'install_plugin: upload OK but the main file %s was not found in plugins.php — manual activation.') % slug)
                 print(manual)
                 return False
             main_file = urllib.parse.unquote(match.group(1))
@@ -457,8 +476,7 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             activate_nonce = _admin_nonce_from_page(
                 lab_url, jar_path, "/wp-admin/plugins.php", "activate")
         if not activate_nonce:
-            print("install_plugin: upload OK but the activation nonce was not "
-                  "found — activation manual.")
+            print(_t("install_plugin_upload_ok_activation_nonce_missing", 'install_plugin: upload OK but the activation nonce was not found — activation manual.'))
             print(manual)
             return False
         # 4. activation
@@ -468,11 +486,11 @@ def install_plugin(lab_url, admin_cookies, zip_path):
         status, _body = _http(opener, activate_url, timeout=20)
         if status in (200, 302):
             return True
-        print("install_plugin failed in the activation step (HTTP %s)." % status)
+        print(_t("install_plugin_failed_activation_http", 'install_plugin failed in the activation step (HTTP %s).') % status)
         print(manual)
         return False
     except Exception as exc:  # do not crash caller
-        print("install_plugin failed: %s" % exc)
+        print(_t("install_plugin_failed_s", 'install_plugin failed: %s') % exc)
         print(manual)
         return False
 

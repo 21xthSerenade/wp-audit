@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import urllib.request
 import zipfile
@@ -243,6 +244,44 @@ def _snippet(lines, line_idx, context=2):
     return "\n".join(lines[start:end])
 
 
+def extract_zip(zip_path, root_dir):
+    """Extract a zip into root_dir, return the root dir.
+
+    Zip-slip guard: members that would escape root_dir (absolute
+    paths or ones containing ..) are skipped, never extracted. When
+    all files share one top-level directory (usually the slug name),
+    that first component is stripped so root = the plugin/theme root.
+    """
+    root_dir = os.path.abspath(root_dir)
+    os.makedirs(root_dir, exist_ok=True)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        members = [m for m in zf.infolist() if not m.is_dir()]
+        # When all files share one top-level directory (usually the slug
+        # name), strip that first component so root = dest/<slug>/.
+        first_parts = set()
+        for m in members:
+            parts = m.filename.replace("\\", "/").split("/")
+            if len(parts) > 1:
+                first_parts.add(parts[0])
+        strip_top = len(first_parts) == 1
+        top = next(iter(first_parts)) if strip_top else None
+        for member in members:
+            rel = member.filename.replace("\\", "/")
+            if strip_top and rel.startswith(top + "/"):
+                rel = rel[len(top) + 1:]
+            if not rel:
+                continue
+            target = os.path.realpath(os.path.join(root_dir, rel))
+            if os.path.commonpath([target, os.path.realpath(root_dir)]) != \
+                    os.path.realpath(root_dir):
+                # Zip slip: skip dangerous members, do not extract them.
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with zf.open(member, "r") as src, open(target, "wb") as out:
+                out.write(src.read())
+    return root_dir
+
+
 def download_and_extract(slug, url, dest=None, sha256_expected=None):
     """Download a plugin zip and extract it to dest/<slug>/, return the root dir.
 
@@ -303,36 +342,10 @@ def download_and_extract(slug, url, dest=None, sha256_expected=None):
             "cancelled. Run `wp-audit clean` first."
             % (_free, dest, slug, _zip_mb))
 
-    # Extract with a zip-slip guard: refuse zip members that escape the
-    # target directory (absolute paths or ones containing ..).
+    # Extract with a zip-slip guard (see extract_zip): refuse zip
+    # members that escape the target directory.
     root_dir = os.path.join(dest, slug)
-    os.makedirs(root_dir, exist_ok=True)
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        members = [m for m in zf.infolist() if not m.is_dir()]
-        # When all files share one top-level directory (usually the slug
-        # name), strip that first component so root = dest/<slug>/.
-        first_parts = set()
-        for m in members:
-            parts = m.filename.replace("\\", "/").split("/")
-            if len(parts) > 1:
-                first_parts.add(parts[0])
-        strip_top = len(first_parts) == 1
-        top = next(iter(first_parts)) if strip_top else None
-        for member in members:
-            rel = member.filename.replace("\\", "/")
-            if strip_top and rel.startswith(top + "/"):
-                rel = rel[len(top) + 1:]
-            if not rel:
-                continue
-            target = os.path.realpath(os.path.join(root_dir, rel))
-            if os.path.commonpath([target, os.path.realpath(root_dir)]) != \
-                    os.path.realpath(root_dir):
-                # Zip slip: skip dangerous members, do not extract them.
-                continue
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with zf.open(member, "r") as src, open(target, "wb") as out:
-                out.write(src.read())
-    return root_dir
+    return extract_zip(zip_path, root_dir)
 
 
 def analyze(root_dir):
@@ -497,6 +510,28 @@ def analyze(root_dir):
                     entry["callback"] = _clean_callback(cb_m.group(1))
                 entry_points.append(entry)
 
+    # --- JS bundle mining (wpaudit/jsmine.py) ---------------------------
+    # Mines every .js asset (incl. minified bundles), inline <script>
+    # blocks in PHP templates, and .map source maps. Discovered
+    # endpoints join entry_points below in the SAME format the probe
+    # plan and fuzz plan already read (type/name/file/line/role/gates/
+    # body_found); JS findings join findings below. Mining never
+    # breaks the static audit: on any error the js_discovered section
+    # records the error and the audit continues without it.
+    js_result = {"files_mined": 0, "endpoints": [], "error": "not run"}
+    js_findings = []
+    try:
+        from . import jsmine as _jsmine_mod
+        js_result = _jsmine_mod.mine_js(root_dir)
+        entry_points.extend(
+            _jsmine_mod.js_endpoints_to_entry_points(js_result,
+                                                     entry_points))
+        js_findings = _jsmine_mod.js_findings(js_result)
+    except Exception as exc:  # noqa: BLE001 - mining is best-effort
+        js_result = {"files_mined": 0, "endpoints": [],
+                     "error": "JS mining failed: %s" % exc}
+        js_findings = []
+
     # --- Resolve callbacks + check the gate of each entry point ----------------
     for entry in entry_points:
         callback = entry.get("callback")
@@ -652,6 +687,13 @@ def analyze(root_dir):
             "status": "candidate",
         })
 
+    # --- JS-mined findings (candidate status, like all static findings) --
+    # DOM sinks / postMessage / prototype pollution / secrets / logic
+    # flaws / redirects / source maps / storage / vulnerable JS libs
+    # found by jsmine.py. Low-confidence JS hits never become findings
+    # — they stay as leads in js_discovered.
+    findings.extend(js_findings)
+
     # Dedup (same kind + file + line) then assign IDs S1, S2, ...
     deduped = []
     seen = set()
@@ -674,10 +716,14 @@ def analyze(root_dir):
             "entry_points": len(entry_points),
             "sinks": len(sinks),
             "findings": len(deduped),
+            "js_files": js_result.get("files_mined", 0),
+            "js_endpoints": len(js_result.get("endpoints", [])),
+            "js_findings": len(js_findings),
         },
         "entry_points": entry_points,
         "sinks": sinks,
         "findings": deduped,
+        "js_discovered": js_result,
     }
 
 
@@ -774,26 +820,50 @@ def verify_cve_history(root_dir, cve_list):
     return results
 
 
-def run_static(audit_dir, slug, zip_url, cve_list=None):
+def run_static(audit_dir, slug, zip_url, cve_list=None, local_zip=None,
+               source_label=None):
     """Static orchestration: download -> analyze -> (optional) CVE -> static.json.
 
     Writes static.json to audit_dir and returns the same result dict
     (plus slug, zip_url, sha256, root_dir, cve_verification).
+
+    local_zip: when given, the zip is NOT downloaded — the supplied
+    file (a local zip or a zip downloaded from a direct URL) is copied
+    into audit_dir/source/<slug>.zip and extracted from there, so the
+    rest of the audit (lab install, --keep-zip cleanup) works exactly
+    as for a wordpress.org download. The caller's original file is
+    never moved or deleted. source_label names the origin in the
+    report ("local zip" / "direct URL").
     """
     audit_dir = os.path.abspath(audit_dir)
     os.makedirs(audit_dir, exist_ok=True)
     source_dir = os.path.join(audit_dir, "source")
-    root_dir = download_and_extract(slug, zip_url, source_dir)
     zip_path = os.path.join(source_dir, slug + ".zip")
+    if local_zip:
+        os.makedirs(source_dir, exist_ok=True)
+        if os.path.abspath(local_zip) != os.path.abspath(zip_path):
+            shutil.copyfile(local_zip, zip_path)
+        root_dir = extract_zip(zip_path, os.path.join(source_dir, slug))
+    else:
+        root_dir = download_and_extract(slug, zip_url, source_dir)
     result = analyze(root_dir)
     result["slug"] = slug
     result["zip_url"] = zip_url
     result["sha256"] = sha256_file(zip_path) if os.path.exists(zip_path) else ""
-    # Honest note: wordpress.org provides no official hash, so
-    # this hash is the downloaded file's hash (see download_and_extract).
-    result["sha256_note"] = (
-        "Hash of the downloaded file; wordpress.org does not provide an "
-        "official hash. Compare when re-downloading to verify.")
+    if local_zip:
+        # No official hash exists for a supplied file either — the
+        # recorded hash is the file's own hash, for later comparison.
+        result["sha256_note"] = (
+            "Hash of the supplied file (%s); no official hash exists "
+            "to compare against."
+            % (source_label or "local file"))
+        result["source"] = source_label or "local file"
+    else:
+        # Honest note: wordpress.org provides no official hash, so
+        # this hash is the downloaded file's hash (see download_and_extract).
+        result["sha256_note"] = (
+            "Hash of the downloaded file; wordpress.org does not provide an "
+            "official hash. Compare when re-downloading to verify.")
     result["root_dir"] = os.path.relpath(root_dir, audit_dir)
     result["cve_verification"] = verify_cve_history(
         root_dir, cve_list or [])
@@ -815,5 +885,14 @@ if __name__ == "__main__":
         "first_party": summary["first_party"],
         "vendored": summary["vendored"],
         "counts": summary["counts"],
+        "js_discovered": {
+            "files_mined": summary["js_discovered"].get("files_mined", 0),
+            "inline_scripts": summary["js_discovered"].get(
+                "inline_scripts", 0),
+            "source_maps": summary["js_discovered"].get("source_maps", 0),
+            "ajax_actions": summary["js_discovered"].get(
+                "ajax_actions", []),
+            "rest_routes": summary["js_discovered"].get("rest_routes", []),
+        },
         "findings": summary["findings"],
     }, indent=2, ensure_ascii=False))

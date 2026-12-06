@@ -6,18 +6,22 @@
 Checklist BEFORE drafting a HackerOne report — it never drafts or
 submits anything, it only says whether the finding is ready:
 
-(a) trial-report budget — reads the trial tracker state via
+(a) program scope gate — fires FIRST, before the trial budget:
+    HackerOne mode covers WordPress plugins that run in the local lab
+    only (example: Automattic). Airbnb, PayPal, Shopify, GitLab and
+    any unknown non-WordPress-plugin program are auto-rejected;
+(b) trial-report budget — reads the trial tracker state via
     wpaudit/hackerone.py when importable (allowance remaining; warns
     when 0 are left / a 90-day pause is active);
-(b) scope match — the finding's target vs the chosen program's scope
+(c) scope match — the finding's target vs the chosen program's scope
     (program data from hackerone.py when available; a small built-in
     scope table otherwise). For Automattic, only Automattic-maintained
     plugins/themes are in scope — a generic Patchstack plugin is NOT
     in scope there, and the checker says so honestly instead of
     waving it through;
-(c) duplicate check — CVE history + Patchstack counts for the slug
+(d) duplicate check — CVE history + Patchstack counts for the slug
     from the audit's fetch.json (no network);
-(d) evidence completeness — poc.md, documentation.md, manual-test.md,
+(e) evidence completeness — poc.md, documentation.md, manual-test.md,
     technique.md exist in the finding folder; lab-confirmed status;
     CVSS present.
 
@@ -51,6 +55,43 @@ AUTOMATTIC_SLUGS = {
 # for them (their scope is their own web/API). The checker reports
 # that directly instead of guessing.
 NON_WP_PROGRAMS = ("airbnb", "paypal", "shopify", "gitlab")
+
+# WordPress-plugin programs allowed in HackerOne mode (mirrors
+# hackerone.py WP_PLUGIN_PROGRAMS; used when that module cannot be
+# imported). Unknown programs are rejected unless explicitly added
+# here AND in hackerone.py PROGRAMS as a WP-plugin program.
+WP_PLUGIN_PROGRAMS = ("automattic",)
+
+
+def _out_of_scope_message(program):
+    """Clear rejection message for a non-WordPress-plugin program."""
+    return ("HackerOne mode in wp-audit covers WordPress plugins that "
+            "run in the local lab only (e.g. Automattic). %r is out of "
+            "scope for this tool." % program)
+
+
+def _check_program_gate(program):
+    """(status, detail) for the WP-plugin-only program gate.
+
+    Fires BEFORE the trial-budget check: non-WordPress-plugin
+    programs (Airbnb, PayPal, Shopify, GitLab) and unknown programs
+    are rejected outright. Uses hackerone.py's gate when importable,
+    otherwise the local WP_PLUGIN_PROGRAMS list.
+    """
+    prog = str(program or "automattic").strip().lower()
+    try:
+        from . import hackerone as _h1_mod
+    except Exception:
+        if prog in WP_PLUGIN_PROGRAMS:
+            return ("pass", "%s is a WordPress-plugin program — in "
+                            "scope for HackerOne mode." % prog)
+        return ("fail", _out_of_scope_message(prog))
+    try:
+        _h1_mod.check_program_scope(prog)
+    except Exception as exc:
+        return ("fail", str(exc))
+    return ("pass", "%s is a WordPress-plugin program — in scope for "
+                    "HackerOne mode." % prog)
 
 
 def _load_json(path):
@@ -144,20 +185,21 @@ def _check_scope(slug, program):
                         "program scope tab before drafting."
                         % (slug or "?"))
     if prog in NON_WP_PROGRAMS:
-        return ("fail", "a WordPress plugin finding is out of scope "
-                        "for %s (scope is its own web/API) — pick a "
-                        "program whose scope covers this target." % prog)
-    # Unknown program: scope data from hackerone.py when available.
+        return ("fail", _out_of_scope_message(prog))
+    # Unknown program: rejected unless explicitly added as a
+    # WordPress-plugin program (gate in hackerone.py switch_scope).
     try:
         from . import hackerone as _h1_mod
-        rules = _h1_mod.switch_scope(prog)
-        return ("warn", "program %s known (%s) — verify the target "
-                        "against its scope tab manually; the checker "
-                        "has no slug-level scope data for it."
-                        % (rules["name"], rules["url"]))
     except Exception:
-        return ("warn", "unknown program %r — no scope data; read the "
-                        "program scope tab manually." % prog)
+        return ("fail", _out_of_scope_message(prog))
+    try:
+        rules = _h1_mod.switch_scope(prog)
+    except Exception as exc:
+        return ("fail", str(exc))
+    return ("warn", "program %s known (%s) — verify the target "
+                    "against its scope tab manually; the checker "
+                    "has no slug-level scope data for it."
+                    % (rules["name"], rules["url"]))
 
 
 def _check_duplicate(audit_dir, slug):
@@ -270,6 +312,10 @@ def check_readiness(targets, program="automattic", audits_dir="audits",
                 break
     audit_dir = _find_audit_dir(slug, audits_dir) if slug else None
     checks = []
+    # Program scope gate FIRST — before the trial-budget check.
+    status, detail = _check_program_gate(program)
+    checks.append({"name": "program scope gate (%s)" % program,
+                   "status": status, "detail": detail})
     status, detail = _check_trial_budget(trials_path)
     checks.append({"name": "trial-report budget", "status": status,
                    "detail": detail})

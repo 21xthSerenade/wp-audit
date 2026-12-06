@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -365,6 +366,111 @@ class TestDummyPng(unittest.TestCase):
             b"\x89PNG\r\n\x1a\n"))
         self.assertTrue(len(factory.DUMMY_PNG_BYTES) > 0)
         self.assertTrue(factory.DUMMY_PNG_BYTES.endswith(b"\xaeB`\x82"))
+
+
+class TestShortcodeFixtures(unittest.TestCase):
+    """Seeded shortcode fixtures: pure content builders + mocked
+    lab calls (no network, no lab)."""
+
+    def test_canary(self):
+        self.assertEqual(
+            factory.shortcode_canary("demo_gallery"),
+            "WP-AUDIT-FACTORY-SHORTCODE-DEMO-GALLERY")
+
+    def test_default_content_carries_canary_attr(self):
+        content = factory.shortcode_fixture_content("demo_gallery")
+        self.assertTrue(content.startswith("[demo_gallery "))
+        self.assertTrue(content.endswith("]"))
+        self.assertIn('title="WP-AUDIT-FACTORY-SHORTCODE-DEMO-GALLERY"',
+                      content)
+
+    def test_explicit_attrs(self):
+        content = factory.shortcode_fixture_content(
+            "my_gallery", {"ids": "1,2", "columns": "3"})
+        self.assertEqual(content, '[my_gallery ids="1,2" columns="3"]')
+
+    def test_quotes_stripped_from_attr_values(self):
+        content = factory.shortcode_fixture_content(
+            "demo", {"title": 'say "hi"'})
+        self.assertEqual(content, '[demo title="say hi"]')
+
+    def test_brackets_stripped_from_name(self):
+        self.assertEqual(
+            factory.shortcode_fixture_content("[demo]"),
+            '[demo title="WP-AUDIT-FACTORY-SHORTCODE-DEMO"]')
+
+    def test_ensure_fixture_creates_when_missing(self):
+        with mock.patch.object(factory, "_find_post_by_marker",
+                               return_value=None) as find_mock, \
+                mock.patch.object(factory, "_try_rest_create",
+                                  return_value=(42, "REST ok")) as \
+                create_mock:
+            record = factory.ensure_shortcode_fixture(
+                "http://127.0.0.1:8080", "/tmp/jar",
+                "demo_gallery")
+        self.assertEqual(record["id"], 42)
+        self.assertTrue(record["created"])
+        self.assertFalse(record["reused"])
+        self.assertEqual(record["route"], "/wp-json/wp/v2/posts")
+        self.assertIn("[demo_gallery ", record["content"])
+        self.assertIn("WP-AUDIT-FACTORY-SHORTCODE-DEMO-GALLERY",
+                      record["content"])
+        find_mock.assert_called_once()
+        create_mock.assert_called_once()
+        route = create_mock.call_args[0][2]
+        self.assertEqual(route, "/wp-json/wp/v2/posts")
+        payload = create_mock.call_args[0][3]
+        self.assertEqual(payload["status"], "publish")
+        self.assertIn("[demo_gallery ", payload["content"])
+
+    def test_ensure_fixture_reuses_existing(self):
+        with mock.patch.object(factory, "_find_post_by_marker",
+                               return_value=7) as find_mock, \
+                mock.patch.object(factory, "_try_rest_create") as \
+                create_mock:
+            record = factory.ensure_shortcode_fixture(
+                "http://127.0.0.1:8080", "/tmp/jar", "demo_gallery")
+        self.assertEqual(record["id"], 7)
+        self.assertTrue(record["reused"])
+        self.assertFalse(record["created"])
+        find_mock.assert_called_once()
+        create_mock.assert_not_called()
+
+    def test_ensure_fixture_failure_recorded_not_raised(self):
+        with mock.patch.object(factory, "_find_post_by_marker",
+                               return_value=None), \
+                mock.patch.object(factory, "_try_rest_create",
+                                  return_value=(None, "REST 404")):
+            record = factory.ensure_shortcode_fixture(
+                "http://127.0.0.1:8080", "/tmp/jar", "demo_gallery")
+        self.assertIsNone(record["id"])
+        self.assertFalse(record["created"])
+        self.assertIn("404", record["detail"])
+
+    def test_ensure_fixtures_plural_aggregates(self):
+        made = {}
+
+        def fake_fixture(lab_url, jar_path, name, attrs=None,
+                         slug="", state=None):
+            made[name] = True
+            return {"key": "shortcode-%s" % name, "shortcode": name,
+                    "id": len(made), "created": True, "reused": False,
+                    "canary": factory.shortcode_canary(name),
+                    "route": "/wp-json/wp/v2/posts", "detail": "",
+                    "attempts": []}
+        with mock.patch.object(factory, "ensure_shortcode_fixture",
+                               side_effect=fake_fixture):
+            fixtures = factory.ensure_shortcode_fixtures(
+                "http://127.0.0.1:8080", "/tmp/jar",
+                ["demo_gallery", "demo_form"])
+        self.assertEqual(set(fixtures), {"demo_gallery", "demo_form"})
+        self.assertEqual(fixtures["demo_gallery"]["id"], 1)
+        self.assertEqual(fixtures["demo_form"]["id"], 2)
+
+    def test_non_localhost_refused(self):
+        with self.assertRaises(ValueError):
+            factory.ensure_shortcode_fixture(
+                "https://example.com", "/tmp/jar", "demo_gallery")
 
 
 if __name__ == "__main__":

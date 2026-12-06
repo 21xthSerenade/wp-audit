@@ -46,6 +46,11 @@ except Exception:  # pragma: no cover - probes.py not importable
     _probes_run_probe = None
 
 try:
+    from .probes import build_multipart_body as _build_multipart_body
+except Exception:  # pragma: no cover - probes.py not importable
+    _build_multipart_body = None
+
+try:
     from .checkpoint import write_checkpoint as _write_checkpoint
 except Exception:  # pragma: no cover - checkpoint.py not importable
     _write_checkpoint = None
@@ -102,7 +107,27 @@ def _adapt_probe(probe):
     adapted["method"] = method
     adapted["expected_status"] = probe.get("expected", probe.get(
         "expected_status"))
-    if method != "GET" and params:
+    multipart = probe.get("multipart")
+    if multipart and _build_multipart_body is not None:
+        # File-upload probe: the body is built here (fields + file
+        # part) and sent verbatim with --data-binary; the urlencoded
+        # path below is skipped. The boundary is stored back on the
+        # multipart spec so _run_control can rebuild the same body
+        # with benign values for the negative control.
+        spec = dict(multipart)
+        body, content_type = _build_multipart_body(
+            spec.get("fields") or {}, spec.get("files") or {},
+            boundary=spec.get("boundary"))
+        boundary = content_type.rsplit("boundary=", 1)[-1]
+        spec["boundary"] = boundary
+        adapted["multipart"] = spec
+        adapted["data"] = body
+        adapted["data_binary"] = True
+        headers = [h for h in (adapted.get("headers") or [])
+                   if not h.lower().startswith("content-type:")]
+        headers.append("Content-Type: %s" % content_type)
+        adapted["headers"] = headers
+    elif method != "GET" and params:
         adapted["data"] = urllib.parse.urlencode(params, doseq=True)
     role = str(probe.get("role") or "unauthenticated").strip().lower()
     adapted["auth"] = "none" if role == "unauthenticated" else \
@@ -122,9 +147,22 @@ def _local_run(lab_url, probe, cookies, context, timeout):
     method = adapted.get("method", "GET").upper()
     data = None
     headers = {}
+    for header in adapted.get("headers") or []:
+        if ":" in str(header):
+            name, value = str(header).split(":", 1)
+            headers[name.strip()] = value.strip()
     if adapted.get("data") is not None:
-        data = str(adapted["data"]).encode("utf-8", "replace")
-        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        raw = str(adapted["data"])
+        # Multipart bodies are latin-1 str (byte-exact); urlencoded
+        # bodies are plain text. Keep the two encodings apart so a
+        # multipart body is sent verbatim.
+        encoding = ("latin-1" if adapted.get("data_binary")
+                    else "utf-8")
+        data = raw.encode(encoding, "replace")
+        headers.setdefault("Content-Type",
+                           "multipart/form-data" if adapted.get(
+                               "data_binary") else
+                           "application/x-www-form-urlencoded")
     auth = adapted.get("auth", "none")
     jar = None
     if auth and auth.startswith("cookie:"):
@@ -241,7 +279,7 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
                     workers=10, progress=None, refresh_session=None,
                     session_store=None, credentials=None, max_probes=None,
                     max_time=None, checkpoint_name="checkpoint.json",
-                    stage="mass-probe"):
+                    stage="mass-probe", slug=None, guard_store=None):
     """Run MANY probes (streaming) against the lab.
 
     ``plan``: a list of probe dicts OR a generator/iterable of them
@@ -266,6 +304,12 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
     binder-checkpoint.json with stage "binder-screen" so its
     per-100 checkpoints never clobber the CLI's stage checkpoint).
 
+    ``slug`` / ``guard_store`` (v1.1 guard auto-skip): when slug is
+    given, each probe is checked against the guard DB first and
+    probes already recorded dead are recorded as skipped (verdict
+    "skipped") instead of running. Any guard-DB error falls back to
+    running the full plan.
+
     Returns {total, completed, timed_out, timebox_exceeded,
     summary, interesting, results, checkpoint_path}. Results keep
     evidence (500 chars); full bodies are stripped after triage to
@@ -277,6 +321,45 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
     if audit_dir:
         os.makedirs(audit_dir, exist_ok=True)
     total = len(plan) if hasattr(plan, "__len__") else None
+    # Guard DB auto-skip (v1.1): wrap the plan iterator so probes
+    # already recorded dead never reach the pool. Works for lists
+    # and streaming generators alike.
+    guard_skipped = []
+    if slug:
+        try:
+            from . import guarddb as _guard_mod
+            _guard_should_skip = lambda probe: _guard_mod.should_skip_probe(
+                slug, probe, store_path=guard_store)
+        except Exception:
+            _guard_should_skip = None
+        if _guard_should_skip is not None:
+            _raw_iter = iter(plan)
+
+            def _guarded_iter():
+                for probe in _raw_iter:
+                    try:
+                        skip, reason = _guard_should_skip(probe)
+                    except Exception:
+                        skip, reason = False, ""
+                    if skip:
+                        guard_skipped.append({
+                            "id": probe.get("id"),
+                            "title": probe.get("title", ""),
+                            "role": probe.get("role", "unauthenticated"),
+                            "status_code": None,
+                            "expected": probe.get("expected"),
+                            "marker_found": False,
+                            "vulnerable_marker_found": False,
+                            "verdict": "skipped",
+                            "evidence": "",
+                            "raw_request": "",
+                            "note": "probe skipped: %s" % reason,
+                        })
+                        continue
+                    yield probe
+
+            plan = _guarded_iter()
+            total = None  # filtering changes the count; total unknown
     timebox = None
     if max_time is not None:
         if Timebox is None:
@@ -438,6 +521,11 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
             "started_at": datetime.now(timezone.utc).isoformat(),
         }, checkpoint_name)
     interesting = triage(results)
+    # Guard-skipped probes (v1.1): recorded, never run — prepend them
+    # so the caller sees the full plan outcome, skipped included.
+    if guard_skipped:
+        results = guard_skipped + results
+        done_ids = [r.get("id") for r in guard_skipped] + done_ids
     # Bound memory: full bodies were only needed for triage.
     for result in results:
         result.pop("response_body", None)
@@ -448,6 +536,7 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None,
                          if r["verdict"] == "CONFIRMED"),
         "inconclusive": sum(1 for r in results
                             if r["verdict"] == "inconclusive"),
+        "skipped": sum(1 for r in results if r["verdict"] == "skipped"),
         "timeout": timed_out,
         "interesting": len(interesting),
     }

@@ -489,7 +489,7 @@ def format_factory_report(result):
     """Render the whole factory result as printable text for the
     report and the verbose log."""
     lines = ["Factory (per-type lab objects) -- type: %s"
-             % result.get("plugin_type")]
+             % (result.get("plugin_type") or result.get("theme_type"))]
     objects = result.get("objects") or {}
     if not objects:
         lines.append("  (no objects for this type)")
@@ -502,6 +502,15 @@ def format_factory_report(result):
         else:
             lines.append("  %s: NOT created -- see manual step below"
                          % key)
+    for name, record in (result.get("shortcodes") or {}).items():
+        if record.get("id") is not None:
+            lines.append("  shortcode [%s]: seeded post id %s (%s)"
+                         % (name, record.get("id"),
+                            "reused" if record.get("reused")
+                            else "created"))
+        else:
+            lines.append("  shortcode [%s]: NOT seeded -- %s"
+                         % (name, record.get("detail", "")))
     for item in result.get("not_applicable") or []:
         lines.append("  Not applicable: %s" % item.get("reason"))
     for instruction in result.get("manual") or []:
@@ -511,7 +520,56 @@ def format_factory_report(result):
 
 
 # ---------------------------------------------------------------------------
-# Per-type specs (the 16 types from data/plugin_profiles.json)
+# Shortcode seeded fixtures (pure helpers + lab creation)
+# ---------------------------------------------------------------------------
+#
+# Shortcode entry points are not HTTP endpoints, so the binder cannot
+# probe them directly -- unless the lab holds a seeded post whose
+# content renders the shortcode. These helpers build that post:
+# "[name title="<canary>"]" (plus caller-supplied attributes), so a
+# rendered page that echoes the canary proves the shortcode ran.
+# The binder maps a shortcode entry to a GET of the seeded post when
+# a fixture exists (binder.build_target_map, shortcode_fixtures).
+
+
+def shortcode_canary(shortcode_name):
+    """Canary marker for one shortcode fixture post."""
+    return canary_for("shortcode-%s" % (shortcode_name or "shortcode"))
+
+
+def shortcode_fixture_attrs(shortcode_name, canary=""):
+    """Default attributes for a seeded shortcode fixture.
+
+    Pure function. One canary-bearing attribute ("title") so the
+    rendered output can be attributed back to the fixture; unknown
+    attributes are ignored by most shortcodes, so this stays safe
+    for shortcodes that take no attributes at all. Pass explicit
+    attrs to shortcode_fixture_content when the shortcode needs
+    specific ones (e.g. ids="1,2" for a gallery).
+    """
+    marker = canary or shortcode_canary(shortcode_name)
+    return {"title": marker}
+
+
+def shortcode_fixture_content(shortcode_name, attrs=None, canary=""):
+    """Content of the seeded post: "[name attr=\"...\" ...]". Pure.
+
+    ``attrs`` is a {name: value} dict (None = the default
+    canary-bearing attributes). Attribute values have their double
+    quotes stripped so the shortcode tag stays well-formed.
+    """
+    name = str(shortcode_name or "").strip().strip("[]")
+    if attrs is None:
+        attrs = shortcode_fixture_attrs(name, canary)
+    bits = []
+    for key, value in (attrs or {}).items():
+        bits.append('%s="%s"' % (key, str(value).replace('"', "")))
+    suffix = (" " + " ".join(bits)) if bits else ""
+    return "[%s%s]" % (name, suffix)
+
+
+# ---------------------------------------------------------------------------
+# Per-type specs (the 70 types from data/plugin_profiles.json)
 # ---------------------------------------------------------------------------
 #
 # Each object spec:
@@ -857,12 +915,1147 @@ TYPE_SPECS = {
             },
         ],
     },
+    "accessibility": {
+        "label": "Accessibility",
+        "not_applicable_reason": (
+            "Accessibility probes use page output and settings; no object needs",
+            "to be created."
+        ),
+        "objects": [],
+    },
+    "advertising": {
+        "label": "Advertising",
+        "objects": [
+            {
+                "key": 'ad',
+                "label": 'advertisement (banner ad)',
+                "keywords": ('ad', 'advert'),
+                "cpt_candidates": ['ad', 'advert', 'ads'],
+                "admin_screen": "the plugin's Ads menu > Add New",
+                "manual_fields": ['Ad title: wp-audit test ad (WP-AUDIT-FACTORY-AD)', 'Ad type: Banner / HTML', 'Ad code: <p>wp-audit test ad</p>', 'Status: Publish'],
+                "title": 'wp-audit test ad WP-AUDIT-FACTORY-AD',
+                "content": 'wp-audit factory dummy ad WP-AUDIT-FACTORY-AD',
+                "meta": {},
+            },
+        ],
+    },
+    "affiliate": {
+        "label": "Affiliate",
+        "objects": [
+            {
+                "key": 'link',
+                "label": 'affiliate link / creative',
+                "keywords": ('affiliate', 'link'),
+                "cpt_candidates": [],
+                "admin_screen": "the plugin's Affiliates menu > Add New",
+                "manual_fields": ['Link name: wp-audit test link (WP-AUDIT-FACTORY-LINK)', 'Target URL: https://lab.local/test', 'Save the link and note its ID'],
+                "automation": 'none',
+            },
+        ],
+    },
+    "ai": {
+        "label": "AI",
+        "not_applicable_reason": (
+            "AI probes use chat/completion endpoints; no object needs to be",
+            "created."
+        ),
+        "objects": [],
+    },
+    "antispam": {
+        "label": "Antispam",
+        "not_applicable_reason": (
+            "Antispam probes use comment/login flows; no object needs to be",
+            "created."
+        ),
+        "objects": [],
+    },
+    "api": {
+        "label": "API",
+        "not_applicable_reason": (
+            "API probes use the plugin's own endpoints; no object needs to be",
+            "created."
+        ),
+        "objects": [],
+    },
+    "auctions": {
+        "label": "Auctions",
+        "objects": [
+            {
+                "key": 'auction',
+                "label": 'auction product, starting bid 9.99',
+                "keywords": ('auction', 'bid'),
+                "cpt_candidates": ['product', 'auction'],
+                "admin_screen": 'WooCommerce > Products > Add New (Auction type)',
+                "manual_fields": ['Product name: wp-audit test auction (WP-AUDIT-FACTORY-AUCTION)', 'Product type: Auction', 'Starting bid: 9.99', 'Status: Publish'],
+                "title": 'wp-audit test auction WP-AUDIT-FACTORY-AUCTION',
+                "content": 'wp-audit factory dummy auction WP-AUDIT-FACTORY-AUCTION',
+                "meta": {'_price': '9.99', '_regular_price': '9.99'},
+            },
+        ],
+    },
+    "auth": {
+        "label": "Auth",
+        "not_applicable_reason": (
+            "Auth probes use login, registration and reset flows; no object needs",
+            "to be created."
+        ),
+        "objects": [],
+    },
+    "automation": {
+        "label": "Automation",
+        "objects": [
+            {
+                "key": 'recipe',
+                "label": 'automation recipe (trigger + action)',
+                "keywords": ('recipe', 'automation'),
+                "cpt_candidates": ['uo-recipe', 'recipe', 'automation'],
+                "admin_screen": "the plugin's Automations menu > Add New",
+                "manual_fields": ['Recipe title: wp-audit test recipe (WP-AUDIT-FACTORY-RECIPE)', 'Trigger: user logs in', 'Action: send an email to dummy@lab.local', 'Status: Publish / Active'],
+                "title": 'wp-audit test recipe WP-AUDIT-FACTORY-RECIPE',
+                "content": 'wp-audit factory dummy recipe WP-AUDIT-FACTORY-RECIPE',
+                "meta": {},
+            },
+        ],
+    },
+    "booking": {
+        "label": "Booking",
+        "objects": [
+            {
+                "key": 'appointment',
+                "label": 'appointment / booking slot',
+                "keywords": ('booking', 'appointment'),
+                "cpt_candidates": ['appointment', 'booking', 'bookings', 'mphb_booking'],
+                "admin_screen": "the plugin's Bookings menu > Add New",
+                "manual_fields": ['Booking title: wp-audit test booking (WP-AUDIT-FACTORY-APPOINTMENT)', 'Date: 2026-01-01, time 12:00', 'Customer: labsub (dummy@lab.local)', 'Status: Confirmed / Publish'],
+                "title": 'wp-audit test booking WP-AUDIT-FACTORY-APPOINTMENT',
+                "content": 'wp-audit factory dummy booking WP-AUDIT-FACTORY-APPOINTMENT',
+                "meta": {},
+            },
+        ],
+    },
+    "comments": {
+        "label": "Comments",
+        "not_applicable_reason": (
+            "Comment probes use the generic fixtures (posts) plus comment",
+            "submission; no object needs to be created."
+        ),
+        "objects": [],
+    },
+    "community": {
+        "label": "Community",
+        "objects": [
+            {
+                "key": 'group',
+                "label": 'community group (private)',
+                "keywords": ('group',),
+                "cpt_candidates": ['bp_group', 'group'],
+                "admin_screen": "the plugin's Groups menu > Add New",
+                "manual_fields": ['Group name: wp-audit test group (WP-AUDIT-FACTORY-GROUP)', 'Group type: Private', 'Description: wp-audit test group', 'Save the group and note its ID'],
+                "title": 'wp-audit test group WP-AUDIT-FACTORY-GROUP',
+                "content": 'wp-audit factory dummy group WP-AUDIT-FACTORY-GROUP',
+                "meta": {},
+            },
+        ],
+    },
+    "content-types": {
+        "label": "Content Types",
+        "objects": [
+            {
+                "key": 'posttype',
+                "label": 'custom post type definition',
+                "keywords": ('posttype', 'post type'),
+                "cpt_candidates": [],
+                "admin_screen": "the plugin's Post Types menu > Add New",
+                "manual_fields": ['Post type name: wp_audit_test (WP-AUDIT-FACTORY-POSTTYPE)', 'Label: wp-audit test type', 'Show in REST API: Yes', 'Save the post type and note its slug'],
+                "automation": 'none',
+            },
+        ],
+    },
+    "crm": {
+        "label": "CRM",
+        "objects": [
+            {
+                "key": 'contact',
+                "label": 'CRM contact / lead',
+                "keywords": ('contact', 'lead'),
+                "cpt_candidates": ['contact', 'lead', 'crm_contact'],
+                "admin_screen": "the plugin's Contacts menu > Add New",
+                "manual_fields": ['Contact name: wp-audit test contact (WP-AUDIT-FACTORY-CONTACT)', 'Email: dummy@lab.local', 'Status: Lead', 'Save the contact and note its ID'],
+                "title": 'wp-audit test contact WP-AUDIT-FACTORY-CONTACT',
+                "content": 'wp-audit factory dummy contact WP-AUDIT-FACTORY-CONTACT',
+                "meta": {'_email': 'dummy@lab.local'},
+            },
+        ],
+    },
+    "custom-fields": {
+        "label": "Custom Fields",
+        "objects": [
+            {
+                "key": 'fieldgroup',
+                "label": 'custom field group with a text field',
+                "keywords": ('field', 'fieldgroup'),
+                "cpt_candidates": ['acf-field-group', 'field-group'],
+                "admin_screen": "the plugin's Field Groups menu > Add New",
+                "manual_fields": ['Field group title: wp-audit test fields (WP-AUDIT-FACTORY-FIELDGROUP)', "Add a text field named 'wp_audit_test'", 'Show the group on posts', 'Save the group and note its ID'],
+                "title": 'wp-audit test fields WP-AUDIT-FACTORY-FIELDGROUP',
+                "content": 'wp-audit factory dummy field group WP-AUDIT-FACTORY-FIELDGROUP',
+                "meta": {},
+            },
+        ],
+    },
+    "dev-tools": {
+        "label": "Dev Tools",
+        "not_applicable_reason": (
+            "Developer-tool probes use logs, debug output and snippet screens; no",
+            "object needs to be created."
+        ),
+        "objects": [],
+    },
+    "directory-listings": {
+        "label": "Directory Listings",
+        "objects": [
+            {
+                "key": 'listing',
+                "label": 'directory listing (business)',
+                "keywords": ('listing', 'directory'),
+                "cpt_candidates": ['listing', 'listings', 'business', 'directory_listing'],
+                "admin_screen": "the plugin's Listings menu > Add New",
+                "manual_fields": ['Listing title: wp-audit test listing (WP-AUDIT-FACTORY-LISTING)', 'Category: wp-audit test', 'Status: Publish', 'Save the listing and note its ID'],
+                "title": 'wp-audit test listing WP-AUDIT-FACTORY-LISTING',
+                "content": 'wp-audit factory dummy listing WP-AUDIT-FACTORY-LISTING',
+                "meta": {},
+            },
+        ],
+    },
+    "donations": {
+        "label": "Donations",
+        "objects": [
+            {
+                "key": 'campaign',
+                "label": 'donation campaign / form',
+                "keywords": ('donation', 'campaign'),
+                "cpt_candidates": ['give_forms', 'donation', 'campaign'],
+                "admin_screen": "the plugin's Donations menu > Add New",
+                "manual_fields": ['Campaign title: wp-audit test campaign (WP-AUDIT-FACTORY-CAMPAIGN)', 'Goal amount: 9.99', 'Status: Publish', 'Save the campaign and note its ID'],
+                "title": 'wp-audit test campaign WP-AUDIT-FACTORY-CAMPAIGN',
+                "content": 'wp-audit factory dummy campaign WP-AUDIT-FACTORY-CAMPAIGN',
+                "meta": {'_goal': '9.99'},
+            },
+        ],
+    },
+    "downloads": {
+        "label": "Downloads",
+        "objects": [
+            {
+                "key": 'download',
+                "label": 'downloadable file (dummy PDF text)',
+                "keywords": ('download',),
+                "cpt_candidates": ['dlm_download', 'download'],
+                "admin_screen": "the plugin's Downloads menu > Add New",
+                "manual_fields": ['Download title: wp-audit test download (WP-AUDIT-FACTORY-DOWNLOAD)', 'File: upload any small file', 'Access: public (for the lab test)', 'Save the download and note its ID'],
+                "title": 'wp-audit test download WP-AUDIT-FACTORY-DOWNLOAD',
+                "content": 'wp-audit factory dummy download WP-AUDIT-FACTORY-DOWNLOAD',
+                "meta": {},
+            },
+        ],
+    },
+    "events": {
+        "label": "Events",
+        "objects": [
+            {
+                "key": 'event',
+                "label": 'event (public, with tickets)',
+                "keywords": ('event',),
+                "cpt_candidates": ['event', 'events', 'tribe_events', 'ai1ec_event'],
+                "admin_screen": "the plugin's Events menu > Add New",
+                "manual_fields": ['Event title: wp-audit test event (WP-AUDIT-FACTORY-EVENT)', 'Date: 2026-01-01, time 12:00', 'Ticket price: 9.99', 'Status: Publish'],
+                "title": 'wp-audit test event WP-AUDIT-FACTORY-EVENT',
+                "content": 'wp-audit factory dummy event WP-AUDIT-FACTORY-EVENT',
+                "meta": {},
+            },
+        ],
+    },
+    "file-manager": {
+        "label": "File Manager",
+        "objects": [
+            {
+                "key": 'file',
+                "label": 'managed file (uploaded test image)',
+                "keywords": ('file', 'media'),
+                "cpt_candidates": [],
+                "admin_screen": 'Media > Add New',
+                "manual_fields": ['Upload any small PNG image', 'Title: wp-audit test file (WP-AUDIT-FACTORY-FILE)'],
+                "media": True,
+            },
+        ],
+    },
+    "forum": {
+        "label": "Forum",
+        "objects": [
+            {
+                "key": 'topic',
+                "label": 'forum topic with one reply',
+                "keywords": ('topic', 'forum'),
+                "cpt_candidates": ['topic', 'forum'],
+                "admin_screen": "the plugin's Forums menu > Add New Topic",
+                "manual_fields": ['Topic title: wp-audit test topic (WP-AUDIT-FACTORY-TOPIC)', 'Forum: wp-audit test forum', 'Reply: wp-audit test content WP-AUDIT-FACTORY-TOPIC', 'Status: Publish'],
+                "title": 'wp-audit test topic WP-AUDIT-FACTORY-TOPIC',
+                "content": 'wp-audit factory dummy topic WP-AUDIT-FACTORY-TOPIC',
+                "meta": {},
+            },
+        ],
+    },
+    "image-optimization": {
+        "label": "Image Optimization",
+        "not_applicable_reason": (
+            "Image-optimization probes use the media library and optimize",
+            "endpoints; no object needs to be created."
+        ),
+        "objects": [],
+    },
+    "import-export": {
+        "label": "Import Export",
+        "objects": [
+            {
+                "key": 'importfile',
+                "label": 'import file (CSV with one row)',
+                "keywords": ('import',),
+                "cpt_candidates": [],
+                "admin_screen": "the plugin's Import menu",
+                "manual_fields": ['Prepare a CSV file with one row: title wp-audit test import (WP-AUDIT-FACTORY-IMPORTFILE)', "Upload it through the plugin's import screen", 'Run the import and note the result'],
+                "automation": 'none',
+            },
+        ],
+    },
+    "invoicing": {
+        "label": "Invoicing",
+        "objects": [
+            {
+                "key": 'invoice',
+                "label": 'invoice for the test order (9.99)',
+                "keywords": ('invoice',),
+                "cpt_candidates": ['invoice', 'invoices'],
+                "admin_screen": "the plugin's Invoices menu > Add New",
+                "manual_fields": ['Invoice title: wp-audit test invoice (WP-AUDIT-FACTORY-INVOICE)', 'Customer: labsub (dummy@lab.local)', 'Total: 9.99', 'Status: Publish / Paid'],
+                "title": 'wp-audit test invoice WP-AUDIT-FACTORY-INVOICE',
+                "content": 'wp-audit factory dummy invoice WP-AUDIT-FACTORY-INVOICE',
+                "meta": {'_total': '9.99'},
+            },
+        ],
+    },
+    "jobs": {
+        "label": "Jobs",
+        "objects": [
+            {
+                "key": 'job',
+                "label": 'job listing (published)',
+                "keywords": ('job',),
+                "cpt_candidates": ['job_listing', 'job', 'jobs'],
+                "admin_screen": "the plugin's Jobs menu > Add New",
+                "manual_fields": ['Job title: wp-audit test job (WP-AUDIT-FACTORY-JOB)', 'Company: wp-audit test company', 'Status: Publish', 'Save the job and note its ID'],
+                "title": 'wp-audit test job WP-AUDIT-FACTORY-JOB',
+                "content": 'wp-audit factory dummy job WP-AUDIT-FACTORY-JOB',
+                "meta": {},
+            },
+        ],
+    },
+    "knowledge-base": {
+        "label": "Knowledge Base",
+        "objects": [
+            {
+                "key": 'article',
+                "label": 'knowledge-base article',
+                "keywords": ('article', 'doc'),
+                "cpt_candidates": ['docs', 'knowledgebase', 'kb', 'ht_kb'],
+                "admin_screen": "the plugin's Docs menu > Add New",
+                "manual_fields": ['Article title: wp-audit test article (WP-AUDIT-FACTORY-ARTICLE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-ARTICLE', 'Status: Publish'],
+                "title": 'wp-audit test article WP-AUDIT-FACTORY-ARTICLE',
+                "content": 'wp-audit factory dummy article WP-AUDIT-FACTORY-ARTICLE',
+                "meta": {},
+            },
+        ],
+    },
+    "live-chat": {
+        "label": "Live Chat",
+        "not_applicable_reason": (
+            "Live-chat probes use the chat widget and transcript endpoints; no",
+            "object needs to be created."
+        ),
+        "objects": [],
+    },
+    "maintenance": {
+        "label": "Maintenance",
+        "not_applicable_reason": (
+            "Maintenance probes use page visits and bypass paths; no object needs",
+            "to be created."
+        ),
+        "objects": [],
+    },
+    "maps": {
+        "label": "Maps",
+        "objects": [
+            {
+                "key": 'location',
+                "label": 'map location / marker',
+                "keywords": ('location', 'place', 'marker'),
+                "cpt_candidates": ['location', 'place', 'map_location'],
+                "admin_screen": "the plugin's Maps menu > Add New Location",
+                "manual_fields": ['Location title: wp-audit test location (WP-AUDIT-FACTORY-LOCATION)', 'Address: 1 Test Street, Lab City', 'Latitude: 0, Longitude: 0', 'Save the location and note its ID'],
+                "title": 'wp-audit test location WP-AUDIT-FACTORY-LOCATION',
+                "content": 'wp-audit factory dummy location WP-AUDIT-FACTORY-LOCATION',
+                "meta": {'_lat': '0', '_lng': '0'},
+            },
+        ],
+    },
+    "marketplace": {
+        "label": "Marketplace",
+        "objects": [
+            {
+                "key": 'store',
+                "label": 'vendor store',
+                "keywords": ('store', 'vendor'),
+                "cpt_candidates": ['store', 'vendor', 'dokan_store'],
+                "admin_screen": "the plugin's Vendors menu > Add New",
+                "manual_fields": ['Store name: wp-audit test store (WP-AUDIT-FACTORY-STORE)', 'Vendor: labsub (dummy@lab.local)', 'Status: Publish / Active', 'Save the store and note its ID'],
+                "title": 'wp-audit test store WP-AUDIT-FACTORY-STORE',
+                "content": 'wp-audit factory dummy store WP-AUDIT-FACTORY-STORE',
+                "meta": {},
+            },
+        ],
+    },
+    "multisite": {
+        "label": "Multisite",
+        "not_applicable_reason": (
+            "Multisite probes use network/subsite flows; no object needs to be",
+            "created."
+        ),
+        "objects": [],
+    },
+    "newsletter": {
+        "label": "Newsletter",
+        "objects": [
+            {
+                "key": 'campaign',
+                "label": 'newsletter campaign / list',
+                "keywords": ('campaign', 'newsletter'),
+                "cpt_candidates": ['newsletter', 'campaign', 'mc4wp_form'],
+                "admin_screen": "the plugin's Newsletters menu > Add New",
+                "manual_fields": ['Campaign title: wp-audit test campaign (WP-AUDIT-FACTORY-CAMPAIGN)', 'List: wp-audit test list', 'Status: Publish / Draft', 'Save the campaign and note its ID'],
+                "title": 'wp-audit test campaign WP-AUDIT-FACTORY-CAMPAIGN',
+                "content": 'wp-audit factory dummy campaign WP-AUDIT-FACTORY-CAMPAIGN',
+                "meta": {},
+            },
+        ],
+    },
+    "payment-gateway": {
+        "label": "Payment Gateway",
+        "not_applicable_reason": (
+            "Payment-gateway probes use checkout and webhook flows with the",
+            "generic ecommerce fixtures; no object needs to be created."
+        ),
+        "objects": [],
+    },
+    "performance": {
+        "label": "Performance",
+        "not_applicable_reason": (
+            "Performance probes use page visits and settings endpoints; no object",
+            "needs to be created."
+        ),
+        "objects": [],
+    },
+    "podcast": {
+        "label": "Podcast",
+        "objects": [
+            {
+                "key": 'episode',
+                "label": 'podcast episode (audio)',
+                "keywords": ('episode', 'podcast'),
+                "cpt_candidates": ['podcast', 'episode'],
+                "admin_screen": "the plugin's Podcasts menu > Add New Episode",
+                "manual_fields": ['Episode title: wp-audit test episode (WP-AUDIT-FACTORY-EPISODE)', 'Audio: upload any small MP3 file', 'Status: Publish', 'Save the episode and note its ID'],
+                "title": 'wp-audit test episode WP-AUDIT-FACTORY-EPISODE',
+                "content": 'wp-audit factory dummy episode WP-AUDIT-FACTORY-EPISODE',
+                "meta": {},
+            },
+        ],
+    },
+    "polls-surveys": {
+        "label": "Polls Surveys",
+        "objects": [
+            {
+                "key": 'poll',
+                "label": 'poll with two options',
+                "keywords": ('poll', 'survey', 'quiz'),
+                "cpt_candidates": ['poll', 'survey', 'quiz', 'yop_poll'],
+                "admin_screen": "the plugin's Polls menu > Add New",
+                "manual_fields": ['Poll title: wp-audit test poll (WP-AUDIT-FACTORY-POLL)', 'Option 1: wp-audit option one', 'Option 2: wp-audit option two', 'Status: Publish'],
+                "title": 'wp-audit test poll WP-AUDIT-FACTORY-POLL',
+                "content": 'wp-audit factory dummy poll WP-AUDIT-FACTORY-POLL',
+                "meta": {},
+            },
+        ],
+    },
+    "popup": {
+        "label": "Popup",
+        "objects": [
+            {
+                "key": 'popup',
+                "label": 'popup (shown on all pages)',
+                "keywords": ('popup',),
+                "cpt_candidates": ['popup', 'popups', 'pum_popup'],
+                "admin_screen": "the plugin's Popups menu > Add New",
+                "manual_fields": ['Popup title: wp-audit test popup (WP-AUDIT-FACTORY-POPUP)', 'Content: wp-audit test content WP-AUDIT-FACTORY-POPUP', 'Display rule: show on all pages', 'Status: Publish'],
+                "title": 'wp-audit test popup WP-AUDIT-FACTORY-POPUP',
+                "content": 'wp-audit factory dummy popup WP-AUDIT-FACTORY-POPUP',
+                "meta": {},
+            },
+        ],
+    },
+    "privacy": {
+        "label": "Privacy",
+        "not_applicable_reason": (
+            "Privacy probes use consent banners and data-request flows; no object",
+            "needs to be created."
+        ),
+        "objects": [],
+    },
+    "project-management": {
+        "label": "Project Management",
+        "objects": [
+            {
+                "key": 'project',
+                "label": 'project with one task',
+                "keywords": ('project', 'task'),
+                "cpt_candidates": ['project', 'task', 'cpm_project'],
+                "admin_screen": "the plugin's Projects menu > Add New",
+                "manual_fields": ['Project title: wp-audit test project (WP-AUDIT-FACTORY-PROJECT)', 'Task: wp-audit test task (WP-AUDIT-FACTORY-PROJECT)', 'Status: Publish', 'Save the project and note its ID'],
+                "title": 'wp-audit test project WP-AUDIT-FACTORY-PROJECT',
+                "content": 'wp-audit factory dummy project WP-AUDIT-FACTORY-PROJECT',
+                "meta": {},
+            },
+        ],
+    },
+    "push": {
+        "label": "Push",
+        "not_applicable_reason": (
+            "Push probes use subscription and send endpoints; no object needs to",
+            "be created."
+        ),
+        "objects": [],
+    },
+    "reviews": {
+        "label": "Reviews",
+        "objects": [
+            {
+                "key": 'review',
+                "label": 'customer review (5 stars)',
+                "keywords": ('review',),
+                "cpt_candidates": ['review', 'reviews'],
+                "admin_screen": "the plugin's Reviews menu > Add New",
+                "manual_fields": ['Review title: wp-audit test review (WP-AUDIT-FACTORY-REVIEW)', 'Rating: 5 stars', 'Reviewer: labsub (dummy@lab.local)', 'Status: Publish'],
+                "title": 'wp-audit test review WP-AUDIT-FACTORY-REVIEW',
+                "content": 'wp-audit factory dummy review WP-AUDIT-FACTORY-REVIEW',
+                "meta": {'_rating': '5'},
+            },
+        ],
+    },
+    "search": {
+        "label": "Search",
+        "not_applicable_reason": (
+            "Search probes use search endpoints and the index; no object needs to",
+            "be created."
+        ),
+        "objects": [],
+    },
+    "shipping": {
+        "label": "Shipping",
+        "not_applicable_reason": (
+            "Shipping probes use checkout flows with the generic ecommerce",
+            "fixtures; no object needs to be created."
+        ),
+        "objects": [],
+    },
+    "slider": {
+        "label": "Slider",
+        "objects": [
+            {
+                "key": 'slider',
+                "label": 'slider with one slide',
+                "keywords": ('slider', 'slide'),
+                "cpt_candidates": ['slider', 'slideshow', 'ml-slider'],
+                "admin_screen": "the plugin's Sliders menu > Add New",
+                "manual_fields": ['Slider title: wp-audit test slider (WP-AUDIT-FACTORY-SLIDER)', 'Slide 1: wp-audit test image (WP-AUDIT-FACTORY-IMAGE)', 'Status: Publish', 'Save the slider and note its ID'],
+                "title": 'wp-audit test slider WP-AUDIT-FACTORY-SLIDER',
+                "content": 'wp-audit factory dummy slider WP-AUDIT-FACTORY-SLIDER',
+                "meta": {},
+            },
+        ],
+    },
+    "sms": {
+        "label": "SMS",
+        "not_applicable_reason": (
+            "SMS probes use send/verify endpoints; no object needs to be created."
+        ),
+        "objects": [],
+    },
+    "subscriptions": {
+        "label": "Subscriptions",
+        "objects": [
+            {
+                "key": 'plan',
+                "label": 'subscription plan, price 9.99/month',
+                "keywords": ('subscription', 'plan'),
+                "cpt_candidates": ['subscription', 'plan', 'product'],
+                "admin_screen": "the plugin's Subscriptions menu > Add New",
+                "manual_fields": ['Plan name: wp-audit test plan (WP-AUDIT-FACTORY-PLAN)', 'Price: 9.99 per month', 'Status: Publish / Active', 'Save the plan and note its ID'],
+                "title": 'wp-audit test plan WP-AUDIT-FACTORY-PLAN',
+                "content": 'wp-audit factory dummy plan WP-AUDIT-FACTORY-PLAN',
+                "meta": {'_price': '9.99'},
+            },
+        ],
+    },
+    "support": {
+        "label": "Support",
+        "objects": [
+            {
+                "key": 'ticket',
+                "label": 'support ticket (open)',
+                "keywords": ('ticket',),
+                "cpt_candidates": ['ticket', 'support_ticket'],
+                "admin_screen": "the plugin's Tickets menu > Add New",
+                "manual_fields": ['Ticket title: wp-audit test ticket (WP-AUDIT-FACTORY-TICKET)', 'Customer: labsub (dummy@lab.local)', 'Message: wp-audit test content WP-AUDIT-FACTORY-TICKET', 'Status: Open'],
+                "title": 'wp-audit test ticket WP-AUDIT-FACTORY-TICKET',
+                "content": 'wp-audit factory dummy ticket WP-AUDIT-FACTORY-TICKET',
+                "meta": {},
+            },
+        ],
+    },
+    "tables": {
+        "label": "Tables",
+        "objects": [
+            {
+                "key": 'table',
+                "label": 'data table (2 rows)',
+                "keywords": ('table',),
+                "cpt_candidates": ['table', 'tablepress_table'],
+                "admin_screen": "the plugin's Tables menu > Add New",
+                "manual_fields": ['Table name: wp-audit test table (WP-AUDIT-FACTORY-TABLE)', 'Row 1: wp-audit test | WP-AUDIT-FACTORY-TABLE', 'Row 2: dummy | dummy@lab.local', 'Save the table and note its ID'],
+                "title": 'wp-audit test table WP-AUDIT-FACTORY-TABLE',
+                "content": 'wp-audit factory dummy table WP-AUDIT-FACTORY-TABLE',
+                "meta": {},
+            },
+        ],
+    },
+    "testimonials": {
+        "label": "Testimonials",
+        "objects": [
+            {
+                "key": 'testimonial',
+                "label": 'testimonial (published)',
+                "keywords": ('testimonial',),
+                "cpt_candidates": ['testimonial', 'testimonials'],
+                "admin_screen": "the plugin's Testimonials menu > Add New",
+                "manual_fields": ['Testimonial title: wp-audit test testimonial (WP-AUDIT-FACTORY-TESTIMONIAL)', 'Author: labsub', 'Content: wp-audit test content WP-AUDIT-FACTORY-TESTIMONIAL', 'Status: Publish'],
+                "title": 'wp-audit test testimonial WP-AUDIT-FACTORY-TESTIMONIAL',
+                "content": 'wp-audit factory dummy testimonial WP-AUDIT-FACTORY-TESTIMONIAL',
+                "meta": {},
+            },
+        ],
+    },
+    "translation": {
+        "label": "Translation",
+        "not_applicable_reason": (
+            "Translation probes use language switching and translation endpoints;",
+            "no object needs to be created."
+        ),
+        "objects": [],
+    },
+    "user-profiles": {
+        "label": "User Profiles",
+        "not_applicable_reason": (
+            "User-profile probes use the lab users and profile screens; no object",
+            "needs to be created."
+        ),
+        "objects": [],
+    },
+    "utilities": {
+        "label": "Utilities",
+        "not_applicable_reason": (
+            "Utility probes use widget/shortcode output and generation endpoints;",
+            "no object needs to be created."
+        ),
+        "objects": [],
+    },
+    "video": {
+        "label": "Video",
+        "not_applicable_reason": (
+            "Video probes use embeds and the media library; no object needs to be",
+            "created."
+        ),
+        "objects": [],
+    },
 }
 
 
 def type_spec(plugin_type):
     """Return the TYPE_SPECS entry for a type, or the 'other' spec."""
     return TYPE_SPECS.get(plugin_type) or TYPE_SPECS["other"]
+
+
+# ---------------------------------------------------------------------------
+# Theme specs (the 19 theme types from data/theme_profiles.json)
+# ---------------------------------------------------------------------------
+# A theme is activated, not installed as an object: the factory seeds
+# the content the theme renders (posts, pages, products, portfolio
+# items) so theme probes have something to read. Activation itself is
+# a guided-manual step -- WordPress core exposes no REST endpoint to
+# switch the active theme, so the auditor activates the theme under
+# Appearance > Themes > Activate and the factory then seeds content.
+
+
+THEME_SPECS = {
+    "theme-blog": {
+        "label": "Blog",
+        "objects": [
+            {
+                "key": 'post',
+                "label": 'blog post with featured image',
+                "keywords": ('post',),
+                "cpt_candidates": ['post'],
+                "admin_screen": 'Posts > Add New',
+                "manual_fields": ['Post title: wp-audit test post (WP-AUDIT-FACTORY-POST)', 'Body: wp-audit test content WP-AUDIT-FACTORY-POST', 'Set a featured image (any small PNG)', 'Status: Publish'],
+                "title": 'wp-audit test post WP-AUDIT-FACTORY-POST',
+                "content": 'wp-audit factory dummy post WP-AUDIT-FACTORY-POST',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-builder-base": {
+        "label": "Builder Base",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'blank canvas page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-business": {
+        "label": "Business",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'services page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-community": {
+        "label": "Community",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'community page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-directory": {
+        "label": "Directory",
+        "objects": [
+            {
+                "key": 'listing',
+                "label": 'directory listing',
+                "keywords": ('listing', 'directory'),
+                "cpt_candidates": ['listing', 'listings', 'property'],
+                "admin_screen": "the theme's Listings menu > Add New",
+                "manual_fields": ['Listing title: wp-audit test listing (WP-AUDIT-FACTORY-LISTING)', 'Category: wp-audit test', 'Status: Publish'],
+                "title": 'wp-audit test listing WP-AUDIT-FACTORY-LISTING',
+                "content": 'wp-audit factory dummy listing WP-AUDIT-FACTORY-LISTING',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-ecommerce": {
+        "label": "Ecommerce",
+        "objects": [
+            {
+                "key": 'product',
+                "label": 'simple product, price 9.99',
+                "keywords": ('product',),
+                "cpt_candidates": ['product'],
+                "admin_screen": 'WooCommerce > Products > Add New',
+                "manual_fields": ['Product name: wp-audit test product (WP-AUDIT-FACTORY-PRODUCT)', 'Product type: Simple product', 'Regular price: 9.99', 'Status: Publish'],
+                "title": 'wp-audit test product WP-AUDIT-FACTORY-PRODUCT',
+                "content": 'wp-audit factory dummy product WP-AUDIT-FACTORY-PRODUCT',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-education": {
+        "label": "Education",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'course landing page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-entertainment": {
+        "label": "Entertainment",
+        "objects": [
+            {
+                "key": 'post',
+                "label": 'video/music post',
+                "keywords": ('post',),
+                "cpt_candidates": ['post'],
+                "admin_screen": 'Posts > Add New',
+                "manual_fields": ['Post title: wp-audit test post (WP-AUDIT-FACTORY-POST)', 'Body: wp-audit test content WP-AUDIT-FACTORY-POST', 'Set a featured image (any small PNG)', 'Status: Publish'],
+                "title": 'wp-audit test post WP-AUDIT-FACTORY-POST',
+                "content": 'wp-audit factory dummy post WP-AUDIT-FACTORY-POST',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-events": {
+        "label": "Events",
+        "objects": [
+            {
+                "key": 'event',
+                "label": 'event (public)',
+                "keywords": ('event',),
+                "cpt_candidates": ['event', 'events', 'tribe_events'],
+                "admin_screen": "the theme's Events menu > Add New",
+                "manual_fields": ['Event title: wp-audit test event (WP-AUDIT-FACTORY-EVENT)', 'Date: 2026-01-01, time 12:00', 'Status: Publish'],
+                "title": 'wp-audit test event WP-AUDIT-FACTORY-EVENT',
+                "content": 'wp-audit factory dummy event WP-AUDIT-FACTORY-EVENT',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-food": {
+        "label": "Food",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'menu page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-landing": {
+        "label": "Landing",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'landing page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-minimal": {
+        "label": "Minimal",
+        "objects": [
+            {
+                "key": 'post',
+                "label": 'blog post with featured image',
+                "keywords": ('post',),
+                "cpt_candidates": ['post'],
+                "admin_screen": 'Posts > Add New',
+                "manual_fields": ['Post title: wp-audit test post (WP-AUDIT-FACTORY-POST)', 'Body: wp-audit test content WP-AUDIT-FACTORY-POST', 'Set a featured image (any small PNG)', 'Status: Publish'],
+                "title": 'wp-audit test post WP-AUDIT-FACTORY-POST',
+                "content": 'wp-audit factory dummy post WP-AUDIT-FACTORY-POST',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-multipurpose": {
+        "label": "Multipurpose",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'homepage',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-news": {
+        "label": "News",
+        "objects": [
+            {
+                "key": 'post',
+                "label": 'news article',
+                "keywords": ('post',),
+                "cpt_candidates": ['post'],
+                "admin_screen": 'Posts > Add New',
+                "manual_fields": ['Post title: wp-audit test post (WP-AUDIT-FACTORY-POST)', 'Body: wp-audit test content WP-AUDIT-FACTORY-POST', 'Set a featured image (any small PNG)', 'Status: Publish'],
+                "title": 'wp-audit test post WP-AUDIT-FACTORY-POST',
+                "content": 'wp-audit factory dummy post WP-AUDIT-FACTORY-POST',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-nonprofit": {
+        "label": "Nonprofit",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'donate page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-other": {
+        "label": "Other",
+        "objects": [
+            {
+                "key": 'post',
+                "label": 'blog post',
+                "keywords": ('post',),
+                "cpt_candidates": ['post'],
+                "admin_screen": 'Posts > Add New',
+                "manual_fields": ['Post title: wp-audit test post (WP-AUDIT-FACTORY-POST)', 'Body: wp-audit test content WP-AUDIT-FACTORY-POST', 'Set a featured image (any small PNG)', 'Status: Publish'],
+                "title": 'wp-audit test post WP-AUDIT-FACTORY-POST',
+                "content": 'wp-audit factory dummy post WP-AUDIT-FACTORY-POST',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-personal": {
+        "label": "Personal",
+        "objects": [
+            {
+                "key": 'page',
+                "label": 'about page',
+                "keywords": ('page',),
+                "cpt_candidates": ['page'],
+                "admin_screen": 'Pages > Add New',
+                "manual_fields": ['Page title: wp-audit test page (WP-AUDIT-FACTORY-PAGE)', 'Body: wp-audit test content WP-AUDIT-FACTORY-PAGE', 'Status: Publish'],
+                "title": 'wp-audit test page WP-AUDIT-FACTORY-PAGE',
+                "content": 'wp-audit factory dummy page WP-AUDIT-FACTORY-PAGE',
+                "meta": {},
+            },
+        ],
+    },
+    "theme-photography": {
+        "label": "Photography",
+        "objects": [
+            {
+                "key": 'image',
+                "label": 'uploaded test image (1x1 PNG)',
+                "keywords": ('media', 'image'),
+                "cpt_candidates": [],
+                "admin_screen": 'Media > Add New',
+                "manual_fields": ['Upload any small PNG image', 'Title: wp-audit test image (WP-AUDIT-FACTORY-IMAGE)'],
+                "title": 'wp-audit test image WP-AUDIT-FACTORY-IMAGE',
+                "content": 'wp-audit factory dummy image WP-AUDIT-FACTORY-IMAGE',
+                "meta": {},
+                "media": True,
+            },
+        ],
+    },
+    "theme-portfolio": {
+        "label": "Portfolio",
+        "objects": [
+            {
+                "key": 'portfolio',
+                "label": 'portfolio item',
+                "keywords": ('portfolio',),
+                "cpt_candidates": ['portfolio', 'jetpack-portfolio'],
+                "admin_screen": "the theme's Portfolio menu > Add New",
+                "manual_fields": ['Item title: wp-audit test portfolio (WP-AUDIT-FACTORY-PORTFOLIO)', 'Set a featured image (any small PNG)', 'Status: Publish'],
+                "title": 'wp-audit test portfolio WP-AUDIT-FACTORY-PORTFOLIO',
+                "content": 'wp-audit factory dummy portfolio WP-AUDIT-FACTORY-PORTFOLIO',
+                "meta": {},
+            },
+        ],
+    },
+}
+
+
+def theme_spec(theme_type):
+    """Return the THEME_SPECS entry for a theme type, or the 'theme-other' spec."""
+    return THEME_SPECS.get(theme_type) or THEME_SPECS["theme-other"]
+
+
+def ensure_theme_fixtures(lab_url, admin_cookies, theme_type, slug,
+                          static_data=None, static_root=None, state=None):
+    """Seed the content a theme renders, in the lab.
+
+    Args:
+        lab_url: lab base URL (localhost only -- the safety lock in
+            lab.py rejects anything else).
+        admin_cookies: admin cookie jar path, or a {role: path} dict
+            (same shapes lab._cookie_jar_path accepts).
+        theme_type: one of the 19 theme types in
+            data/theme_profiles.json (e.g. "theme-blog",
+            "theme-ecommerce"). Unknown values fall back to the
+            "theme-other" spec.
+        slug: theme slug (used in canary markers and the resume
+            command of manual instructions).
+        static_data: dict from static.analyze() -- its "entry_points"
+            are used to discover the theme's own create routes and
+            AJAX actions. Optional.
+        static_root: extracted theme source directory -- used to
+            discover custom post types (register_post_type). Optional.
+        state: audit checkpoint state dict (mutated in place when
+            given). The factory records state["theme_factory"] so a
+            re-audit reuses what was already created instead of
+            duplicating it.
+
+    Returns a dict:
+        {"theme_type": ..., "slug": ...,
+         "objects": {key: {"key", "label", "canary", "created", "reused",
+                           "method", "id", "route", "detail", "attempts"}},
+         "manual": [guided-manual instruction dicts, the first one
+                    always being the theme-activation step],
+         "not_applicable": [{"type", "reason"}],
+         "errors": [strings]}
+
+    NEVER raises for a single object that cannot be created -- that
+    object becomes a guided-manual instruction and the audit continues
+    with the probes that do not need it. (A non-localhost lab_url
+    still raises ValueError: that is the safety lock, not an object
+    failure.)
+    """
+    _require_local(lab_url)
+    jar_path = _cookie_jar_path(admin_cookies)
+    theme_type = (theme_type or "theme-other").strip().lower()
+    spec = theme_spec(theme_type)
+    result = {"theme_type": theme_type, "slug": slug, "objects": {},
+              "manual": [], "not_applicable": [], "errors": []}
+
+    # Activation is manual: core has no REST theme switch. This is
+    # always the first manual instruction, even when the theme has
+    # no seed objects at all.
+    result["manual"].append({
+        "object_key": "theme-activation",
+        "object_label": "activate the theme",
+        "theme_type": theme_type,
+        "slug": slug,
+        "canary": "",
+        "admin_screen": "Appearance > Themes",
+        "fields": ["Theme: %s" % slug],
+        "steps": [
+            "Open the lab admin at Appearance > Themes.",
+            "Activate the theme: %s." % slug,
+            "Then resume the audit with: wp-audit retest %s" % slug,
+        ],
+        "resume_command": "wp-audit retest %s" % slug,
+        "attempts": ["no REST endpoint switches the active theme"],
+    })
+
+    if spec.get("not_applicable_reason"):
+        result["not_applicable"].append(
+            {"type": theme_type,
+             "reason": spec["not_applicable_reason"]})
+        if isinstance(state, dict):
+            state["theme_factory"] = {
+                "theme_type": theme_type,
+                "objects": {},
+                "manual": result["manual"],
+                "not_applicable": list(result["not_applicable"]),
+            }
+        return result
+
+    discovered_cpts = []
+    if static_root:
+        try:
+            discovered_cpts = discover_post_types(static_root)
+        except Exception as exc:
+            result["errors"].append(
+                "post-type discovery failed: %s" % exc)
+    entry_points = []
+    if isinstance(static_data, dict):
+        entry_points = static_data.get("entry_points") or []
+
+    for obj_spec in spec.get("objects") or []:
+        try:
+            record, manual = _ensure_one_object(
+                lab_url, jar_path, slug, theme_type, obj_spec,
+                discovered_cpts, entry_points, static_root, state)
+        except Exception as exc:
+            # One object must never take the audit down.
+            record = {"key": obj_spec.get("key") or "object",
+                      "label": obj_spec.get("label", "object"),
+                      "canary": canary_for(obj_spec.get("key")
+                                           or "object"),
+                      "created": False, "reused": False, "method": None,
+                      "id": None, "route": None,
+                      "detail": "factory error: %s" % exc,
+                      "attempts": ["factory error: %s" % exc]}
+            manual = render_manual_instruction(
+                slug, theme_type, obj_spec, record["attempts"])
+        result["objects"][record["key"]] = record
+        if manual is not None:
+            result["manual"].append(manual)
+
+    if isinstance(state, dict):
+        state["theme_factory"] = {
+            "theme_type": theme_type,
+            "objects": {
+                key: {"id": rec.get("id"), "method": rec.get("method"),
+                      "route": rec.get("route"),
+                      "canary": rec.get("canary"),
+                      "created": rec.get("created"),
+                      "reused": rec.get("reused")}
+                for key, rec in result["objects"].items()
+            },
+            "manual": result["manual"],
+            "not_applicable": result["not_applicable"],
+        }
+    return result
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -1021,10 +2214,17 @@ def _find_existing(lab_url, jar_path, obj_spec, discovered_cpts, state,
                 if canary in title or canary in str(item.get("slug", "")):
                     return item["id"], "/wp-json/wp/v2/media"
     # Checkpoint record (custom-table objects cannot be searched).
+    # Plugin runs record state["factory"], theme runs record
+    # state["theme_factory"] -- check both.
     record = None
     if isinstance(state, dict):
-        record = ((state.get("factory") or {}).get("objects") or {}).get(
-            obj_spec.get("key"))
+        for _state_key in ("factory", "theme_factory"):
+            _objects = (state.get(_state_key) or {}).get("objects") or {}
+            record = _objects.get(obj_spec.get("key"))
+            if isinstance(record, dict):
+                break
+        else:
+            record = None
     if isinstance(record, dict) and isinstance(record.get("id"), int):
         route = record.get("route")
         if route:
@@ -1207,6 +2407,91 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
         slug, plugin_type, obj_spec, attempts)
 
 
+def ensure_shortcode_fixture(lab_url, jar_path, shortcode_name,
+                             attrs=None, slug="", state=None):
+    """Create (or reuse) one seeded post rendering [shortcode ...].
+
+    Reuses a post that already carries the shortcode canary, else
+    creates a published post via generic REST with the shortcode
+    tag as its content. Returns a record dict {key, label,
+    shortcode, canary, created, reused, method, id, route, content,
+    detail, attempts}. NEVER raises for a failed create -- the
+    record carries id None + the detail, and the binder simply
+    keeps skipping that shortcode. (A non-localhost lab_url still
+    raises ValueError: that is the safety lock, not a fixture
+    failure.)
+    """
+    _require_local(lab_url)
+    name = str(shortcode_name or "").strip().strip("[]")
+    canary = shortcode_canary(name)
+    content = shortcode_fixture_content(name, attrs, canary)
+    record = {"key": "shortcode-%s" % name,
+              "label": "seeded post for shortcode [%s]" % name,
+              "shortcode": name, "canary": canary,
+              "created": False, "reused": False, "method": None,
+              "id": None, "route": "/wp-json/wp/v2/posts",
+              "content": content, "detail": "", "attempts": []}
+    try:
+        existing = _find_post_by_marker(lab_url, jar_path, canary,
+                                        "posts")
+    except Exception as exc:
+        existing = None
+        record["attempts"].append("cache search failed: %s" % exc)
+    if existing is not None:
+        record.update({"id": existing, "reused": True,
+                       "method": "reused",
+                       "detail": "reused seeded post with canary %s"
+                                 % canary})
+        return record
+    payload = {"title": "wp-audit shortcode fixture %s %s" % (name,
+                                                              canary),
+               "content": content, "status": "publish"}
+    try:
+        created_id, note = _try_rest_create(
+            lab_url, jar_path, "/wp-json/wp/v2/posts", payload)
+    except Exception as exc:
+        created_id, note = (
+            None, "REST /wp-json/wp/v2/posts failed: %s" % exc)
+    record["attempts"].append(note)
+    if created_id is not None:
+        record.update({"id": created_id, "created": True,
+                       "method": "rest-cpt", "detail": note})
+    else:
+        record["detail"] = "not created: %s" % note
+    return record
+
+
+def ensure_shortcode_fixtures(lab_url, admin_cookies, shortcode_names,
+                              slug="", state=None):
+    """Create (or reuse) seeded posts for several shortcodes.
+
+    Returns {shortcode_name: record} -- one record per name, in the
+    order given. One failed fixture never stops the others.
+    """
+    _require_local(lab_url)
+    jar_path = _cookie_jar_path(admin_cookies)
+    fixtures = {}
+    for name in shortcode_names or []:
+        name = str(name or "").strip().strip("[]")
+        if not name:
+            continue
+        try:
+            record = ensure_shortcode_fixture(
+                lab_url, jar_path, name, slug=slug, state=state)
+        except Exception as exc:
+            record = {"key": "shortcode-%s" % name,
+                      "label": "seeded post for shortcode [%s]" % name,
+                      "shortcode": name,
+                      "canary": shortcode_canary(name),
+                      "created": False, "reused": False, "method": None,
+                      "id": None, "route": "/wp-json/wp/v2/posts",
+                      "content": shortcode_fixture_content(name),
+                      "detail": "factory error: %s" % exc,
+                      "attempts": ["factory error: %s" % exc]}
+        fixtures[name] = record
+    return fixtures
+
+
 # ---------------------------------------------------------------------------
 # Public entry point (wired into the audit flow by the coordinator)
 # ---------------------------------------------------------------------------
@@ -1221,7 +2506,7 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
             lab.py rejects anything else).
         admin_cookies: admin cookie jar path, or a {role: path} dict
             (same shapes lab._cookie_jar_path accepts).
-        plugin_type: one of the 16 types in data/plugin_profiles.json
+        plugin_type: one of the 70 types in data/plugin_profiles.json
             (e.g. "form", "ecommerce", "lms"). Unknown values fall back
             to the "other" spec.
         slug: plugin slug (used in canary markers, cache keys and the
@@ -1240,6 +2525,8 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
         {"plugin_type": ..., "slug": ...,
          "objects": {key: {"key","label","canary","created","reused",
                            "method","id","route","detail","attempts"}},
+         "shortcodes": {name: seeded-post record (same shape, plus
+                        "shortcode" and "content")},
          "manual": [guided-manual instruction dicts],
          "not_applicable": [{"type","reason"}],
          "errors": [strings]}
@@ -1255,7 +2542,31 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
     plugin_type = (plugin_type or "other").strip().lower()
     spec = type_spec(plugin_type)
     result = {"plugin_type": plugin_type, "slug": slug, "objects": {},
-              "manual": [], "not_applicable": [], "errors": []}
+              "manual": [], "not_applicable": [], "errors": [],
+              "shortcodes": {}}
+
+    # Shortcode entries (from static_data) get a seeded fixture post
+    # each, so the binder can probe them via the seeded post instead
+    # of skipping them. This runs for every plugin type -- even
+    # not-applicable ones (a cache plugin can still ship a
+    # shortcode). A fixture that cannot be created stays in
+    # result["shortcodes"] with id None -- the binder then keeps
+    # skipping that shortcode, same as before.
+    shortcode_names = []
+    if isinstance(static_data, dict):
+        for entry in static_data.get("entry_points") or []:
+            if isinstance(entry, dict) and entry.get("type") == "shortcode":
+                name = str(entry.get("name") or "").strip().strip("[]")
+                if name and name not in shortcode_names:
+                    shortcode_names.append(name)
+    if shortcode_names:
+        try:
+            result["shortcodes"] = ensure_shortcode_fixtures(
+                lab_url, jar_path, shortcode_names, slug=slug,
+                state=state)
+        except Exception as exc:
+            result["errors"].append(
+                "shortcode fixtures failed: %s" % exc)
 
     if spec.get("not_applicable_reason"):
         result["not_applicable"].append(
@@ -1265,6 +2576,14 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
             state["factory"] = {
                 "plugin_type": plugin_type,
                 "objects": {},
+                "shortcodes": {
+                    name: {"id": rec.get("id"),
+                           "route": rec.get("route"),
+                           "canary": rec.get("canary"),
+                           "created": rec.get("created"),
+                           "reused": rec.get("reused")}
+                    for name, rec in result["shortcodes"].items()
+                },
                 "manual": [],
                 "not_applicable": list(result["not_applicable"]),
             }
@@ -1312,6 +2631,14 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
                       "created": rec.get("created"),
                       "reused": rec.get("reused")}
                 for key, rec in result["objects"].items()
+            },
+            "shortcodes": {
+                name: {"id": rec.get("id"),
+                       "route": rec.get("route"),
+                       "canary": rec.get("canary"),
+                       "created": rec.get("created"),
+                       "reused": rec.get("reused")}
+                for name, rec in result["shortcodes"].items()
             },
             "manual": result["manual"],
             "not_applicable": result["not_applicable"],

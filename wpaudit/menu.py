@@ -59,8 +59,26 @@ import select
 import sys
 
 from .ui import (BOLD, RESET, TEAL_BG, WHITE, clear_screen, divider,
+
                  get_clear_sequence, key_hints_footer, terminal_size,
                  truncate_ansi, visible_length, wrap_text)
+
+try:
+    from . import i18n as _i18n
+except ImportError:
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent."""
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
 
 # ---------------------------------------------------------------------------
 # Menu items — value (action descriptor) is REQUIRED
@@ -73,7 +91,7 @@ from .ui import (BOLD, RESET, TEAL_BG, WHITE, clear_screen, divider,
 #       cli.COMMANDS.  "kwargs" (audit only) maps to CLI flags:
 #       kind -> --kind, static_only -> --static-only,
 #       dry_run -> --dry-run, tactics -> --tactics N,
-#       severity -> --severity X.
+#       preset -> --preset NAME, severity -> --severity X.
 #   {"submenu": "<name>"} — open a submenu by name (see ALL_MENUS).
 #   {"menu": "audit"}     — the audit prompt flow (kind/slug/options).
 #   {"help": True}        — show the help screen, stay in the menu.
@@ -454,9 +472,9 @@ def read_key(timeout=0.05):
 def _check_tty():
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise RuntimeError(
-            "Interactive menu needs a terminal (stdin/stdout is not a "
+            _t("interactive_menu_needs_a_terminal_stdin", "Interactive menu needs a terminal (stdin/stdout is not a "
             "tty). Use subcommands instead, e.g. `wp-audit <slug>` or "
-            "`wp-audit --help`.")
+            "`wp-audit --help`."))
 
 
 def run_menu(items, title=None, ctrl_c="quit", footer=None):
@@ -580,7 +598,7 @@ def _prompt_slug(kind="plugin"):
         return None
     slug = slug.strip().lower()
     if not slug:
-        print("No slug given — back to menu.")
+        print(_t("no_slug_given_back_to_menu", "No slug given — back to menu."))
         return None
     return slug
 
@@ -903,6 +921,30 @@ _SUBMENU_RUNNERS = {
 # Audit prompt flow + help screen
 # ---------------------------------------------------------------------------
 
+def _prompt_preset():
+    """Ask for an audit preset (quick / full / deep) — the LAST
+    question of the audit flow. Returns the preset name, or None
+    when the user backs out (EOF/Ctrl+C). Empty = full (default).
+    Unknown input falls back to full with a printed note.
+
+    The preset replaces the old numeric tactics-budget prompt: no
+    number typing in the menu — the preset carries the budget AND
+    the vector set (see wpaudit/presets.py).
+    """
+    from . import presets as presets_mod
+    print(_t("audit_preset_tactics_budget_vector_set", "Audit preset (tactics budget + vector set):"))
+    for name in presets_mod.preset_names():
+        preset = presets_mod.get_preset(name)
+        print("  %-5s %s" % (name, preset["summary"]))
+    raw = _prompt("Preset (quick/full/deep) [full]: ", default="")
+    if raw is None:
+        return None
+    name = presets_mod.normalize_preset_choice(raw)
+    if raw.strip() and raw.strip().lower() != name:
+        print(_t("unknown_preset_using_full", "Unknown preset %r — using full.") % raw.strip())
+    return name
+
+
 def run_audit_flow():
     """Prompt for an audit (kind, slug, options) AFTER the selection.
 
@@ -911,7 +953,10 @@ def run_audit_flow():
     None when the user backs out (caller re-shows the main menu).
     ``kwargs`` maps to CLI flags: kind -> --kind, static_only ->
     --static-only, dry_run -> --dry-run, tactics -> --tactics N,
-    severity -> --severity X.
+    preset -> --preset NAME, severity -> --severity X. The preset
+    is asked LAST and carries both the tactics budget (also passed
+    as ``tactics`` so the descriptor states the budget explicitly)
+    and the vector set (via ``--preset``).
     """
     kind = _prompt("Audit a plugin or a theme? (plugin/theme) "
                    "[plugin]: ", default="plugin")
@@ -931,19 +976,18 @@ def run_audit_flow():
                              default=False)
     if dry_run is None:
         return None
-    tactics = _prompt("Tactics budget (1-99999, empty = default 50000): ")
-    if tactics is None:
-        return None
-    tactics = tactics.strip()
     severity = _prompt("Severity override (e.g. medium+, empty = "
-                       "settings default): ")
+                       "settings default): ", default="")
     if severity is None:
         return None
     severity = severity.strip()
+    preset = _prompt_preset()
+    if preset is None:
+        return None
+    from . import presets as presets_mod
     kwargs = {"kind": kind, "static_only": bool(static_only),
-              "dry_run": bool(dry_run)}
-    if tactics:
-        kwargs["tactics"] = tactics
+              "dry_run": bool(dry_run), "preset": preset,
+              "tactics": str(presets_mod.preset_tactics(preset))}
     if severity:
         kwargs["severity"] = severity
     command = "audit" if kind == "plugin" else "theme"

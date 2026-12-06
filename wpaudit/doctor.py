@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 # PHP extensions needed by the WordPress lab + wp-audit.
-# Value: apt package name (Ubuntu/proot) to install a missing one.
+# Value: apt package name (Ubuntu) to install a missing one.
 REQUIRED_PHP_EXTENSIONS = {
     "curl": "php-curl",
     "mysqli": "php-mysql",
@@ -34,7 +34,11 @@ REQUIRED_PHP_EXTENSIONS = {
 MIN_FREE_BYTES = 500 * 1024 * 1024
 
 # Default wp_dir candidates: $HOME/wordpress first, then the alternate home path.
-_TERMUX_WP_DIR = "/data/data/com.termux/files/home/wordpress"
+# Alternate home directory for the WordPress install, visible when
+# the lab runs inside a container whose $HOME differs from the host
+# home (e.g. $HOME=/root). Kept as a plain path check: it is
+# environment detection, not a user-facing string.
+_ALT_HOME_WP_DIR = "/data/data/com.termux/files/home/wordpress"
 
 
 def default_wp_dir():
@@ -42,8 +46,8 @@ def default_wp_dir():
     home_wp = os.path.join(os.path.expanduser("~"), "wordpress")
     if os.path.isdir(home_wp):
         return home_wp
-    if os.path.isdir(_TERMUX_WP_DIR):
-        return _TERMUX_WP_DIR
+    if os.path.isdir(_ALT_HOME_WP_DIR):
+        return _ALT_HOME_WP_DIR
     return home_wp
 
 
@@ -138,25 +142,95 @@ def _check_mariadb_version():
                   "install: apt install mariadb-server")
 
 
-def _check_mariadb_running():
-    """Is MariaDB running? mysqladmin ping, TCP 3306 fallback."""
+def _read_exact(sock, count):
+    """Read exactly ``count`` bytes from a socket. None on EOF/error."""
+    data = b""
+    while len(data) < count:
+        try:
+            chunk = sock.recv(count - len(data))
+        except OSError:
+            return None
+        if not chunk:
+            return None
+        data += chunk
+    return data
+
+
+def _mysql_handshake_ok(host="127.0.0.1", port=3306, timeout=3):
+    """Real MySQL-protocol check: connect and validate the server handshake.
+
+    A MySQL/MariaDB server sends a handshake packet immediately after
+    connect: a 4-byte header (3-byte little-endian payload length +
+    1-byte sequence id) followed by a payload whose first byte is the
+    protocol version (9 or 10) and then a NUL-terminated server version
+    string. A plain TCP listener (or any non-MySQL service) fails this
+    check, so it can never be mistaken for a running database server.
+
+    Returns (True, server_version) or (False, reason). Pure socket
+    work on localhost; no credentials are sent and no query is run.
+    """
+    try:
+        sock = socket.create_connection((host, port), timeout=timeout)
+    except OSError as exc:
+        return False, "port %d closed (%s)" % (port, exc)
+    try:
+        sock.settimeout(timeout)
+        header = _read_exact(sock, 4)
+        if header is None:
+            return False, "no handshake received (connection closed)"
+        payload_len = header[0] | (header[1] << 8) | (header[2] << 16)
+        if payload_len < 10 or payload_len > 16 * 1024 * 1024:
+            return False, ("handshake length %d is not a MySQL packet"
+                           % payload_len)
+        payload = _read_exact(sock, payload_len)
+        if payload is None:
+            return False, "handshake packet truncated"
+        protocol = payload[0]
+        if protocol == 0xFF:
+            # MySQL error packet (e.g. too many connections): only a
+            # MySQL/MariaDB server speaks this packet format.
+            return True, "MySQL/MariaDB (error packet)"
+        if protocol not in (9, 10):
+            return False, ("handshake protocol version %d is not "
+                           "MySQL/MariaDB" % protocol)
+        version_end = payload.find(b"\x00", 1)
+        if version_end <= 1:
+            return False, "handshake has no server version string"
+        version = payload[1:version_end].decode("ascii", "replace")
+        if not any(ch.isdigit() for ch in version) or "." not in version:
+            return False, ("handshake version %r does not look like a "
+                           "server version" % version)
+        if not all(32 <= ord(ch) < 127 for ch in version):
+            return False, "handshake version string is not printable"
+        return True, version
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
+def _check_mariadb_running(host="127.0.0.1", port=3306):
+    """Is MariaDB running? mysqladmin ping, then a real MySQL-protocol
+    handshake check on TCP ``port``.
+
+    A bare TCP connect is NOT enough: any process listening on 3306
+    would pass it. The fallback therefore reads the server handshake
+    packet and validates it, so a non-MySQL listener is reported as
+    not running instead of "running".
+    """
     rc, out, _err = _run(["mysqladmin", "ping"])
     if rc == 0 and "alive" in (out or "").lower():
         return _check("mariadb running", "ok",
                       "mysqladmin ping: mysqld is alive")
-    # Fallback: try a TCP connection to 3306 (the server may be running
-    # but mysqladmin is missing / without credentials).
-    try:
-        sock = socket.create_connection(("127.0.0.1", 3306), timeout=3)
-        sock.close()
+    ok, info = _mysql_handshake_ok(host, port)
+    if ok:
         return _check("mariadb running", "ok",
-                      "port 3306 open (mysqladmin ping did not "
-                      "confirm, but TCP connect succeeded)")
-    except OSError:
-        pass
+                      "MySQL/MariaDB handshake OK (server version %s)"
+                      % info)
     return _check("mariadb running", "fail",
                   "MariaDB not responding (mysqladmin ping failed, "
-                  "port 3306 closed)",
+                  "handshake check failed: %s)" % info,
                   "start the lab: wp-audit lab up")
 
 

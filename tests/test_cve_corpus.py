@@ -318,5 +318,87 @@ class TestGzipSnapshot(unittest.TestCase):
             self.assertEqual(list(cve_corpus.iter_records(db_path)), [])
 
 
+class TestIterRecordsNonePath(unittest.TestCase):
+    """Regression: iter_records(None) used to raise TypeError.
+
+    compare.py called iter_records(None, slug=slug); _ensure_db(None)
+    crashed on os.path.exists(None), so the duplicate-check /
+    cross-check path died instead of degrading gracefully. None now
+    means the default shipped corpus (_db_path()).
+    """
+
+    def _tiny_db(self, tmp):
+        nvd_dir = os.path.join(tmp, "nvd")
+        wpv_dir = os.path.join(tmp, "wpvuln")
+        os.makedirs(nvd_dir)
+        os.makedirs(wpv_dir)
+        with open(os.path.join(nvd_dir, "page_0.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump(_nvd_page([
+                _nvd_record(
+                    "CVE-2026-0002",
+                    "Cross-site scripting (XSS) in the Foo WordPress "
+                    "plugin via the title parameter.",
+                    cwe="CWE-79", cvss=6.1),
+            ]), fh)
+        with open(os.path.join(wpv_dir, "foo.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump({"data": {
+                "name": "Foo", "plugin": "foo", "latest": "1.0",
+                "vulnerability": [{
+                    "uuid": "abc123",
+                    "name": "Foo < 1.0 - XSS",
+                    "operator": {"max_version": "1.0",
+                                 "max_operator": "lt"},
+                    "source": [{
+                        "id": "CVE-2026-0002",
+                        "name": "CVE-2026-0002",
+                        "link": "https://www.cve.org/CVERecord"
+                                "?id=CVE-2026-0002",
+                        "description": "XSS in Foo via title.",
+                        "date": "2026-01-02"}],
+                }]}}, fh)
+        db_path = os.path.join(tmp, "cve_corpus.sqlite3")
+        cve_corpus.build_corpus(nvd_dir, wpv_dir, db_path)
+        return db_path
+
+    def test_none_resolves_to_default_corpus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = self._tiny_db(tmp)
+            old_db_path = cve_corpus._db_path
+            cve_corpus._db_path = lambda data_dir=None: db_path
+            try:
+                rows = list(cve_corpus.iter_records(None, slug="foo"))
+            finally:
+                cve_corpus._db_path = old_db_path
+            self.assertEqual([r["id"] for r in rows],
+                             ["CVE-2026-0002"])
+
+    def test_none_with_missing_corpus_returns_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, "no-such.sqlite3")
+            old_db_path = cve_corpus._db_path
+            cve_corpus._db_path = lambda data_dir=None: missing
+            try:
+                rows = list(cve_corpus.iter_records(None, slug="foo"))
+            finally:
+                cve_corpus._db_path = old_db_path
+            self.assertEqual(rows, [])
+
+    def test_compare_corpus_signals_survive_none_path(self):
+        # The compare.py duplicate-check path: real signals, no crash.
+        from wpaudit import compare as compare_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = self._tiny_db(tmp)
+            old_db_path = cve_corpus._db_path
+            cve_corpus._db_path = lambda data_dir=None: db_path
+            try:
+                signals = compare_mod._corpus_cve_signals("foo")
+            finally:
+                cve_corpus._db_path = old_db_path
+            self.assertEqual(signals.get("cve_count"), 1)
+            self.assertEqual(signals.get("latest_cve"), "CVE-2026-0002")
+
+
 if __name__ == "__main__":
     unittest.main()

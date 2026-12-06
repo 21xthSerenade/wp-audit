@@ -72,10 +72,26 @@ def _exhausted_text():
         return _i18n.t("hunt_exhausted")
     return "all targets have been audited"
 
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
 __all__ = ["DEFAULT_SEEDS", "EXCLUDED_SLUGS", "CATEGORIES",
            "MIN_AUDIT_INSTALLS", "build_shortlist", "cmd_hunt",
            "mark_audited", "load_state", "save_state",
-           "build_category_shortlist"]
+           "build_category_shortlist", "read_audit_history",
+           "apply_hunt_dedupe"]
 
 # COLD rules (see shortlist-6.md "How COLD was measured").
 MIN_INSTALLS = 100000
@@ -197,8 +213,7 @@ def _in_band(installs, category):
 def _default_fetch(slug, kind="plugin"):
     """fetch_fn default: metadata + Patchstack + history CVE (fetch.py)."""
     if _fetch_mod is None:
-        raise ImportError("wpaudit.fetch not available — provide fetch_fn "
-                          "own to build_shortlist().")
+        raise ImportError(_t("fetch_not_available_provide_fetch_fn", 'wpaudit.fetch not available — provide fetch_fn own to build_shortlist().'))
     if kind == "theme":
         meta = _fetch_mod.fetch_theme(slug)
     else:
@@ -211,10 +226,232 @@ def _default_fetch(slug, kind="plugin"):
 def _default_query(kind, page, per_page):
     """default query_fn: list of popular wordpress.org (fetch.py)."""
     if _fetch_mod is None:
-        raise ImportError("wpaudit.fetch not available — provide query_fn "
-                          "own.")
+        raise ImportError(_t("fetch_not_available_provide_query_fn", 'wpaudit.fetch not available — provide query_fn own.'))
     return _fetch_mod.query_popular(kind=kind, page=page,
                                     per_page=per_page)
+
+
+# ---------------------------------------------------------------------------
+# Hunt dedupe against audit history (no repeat targets for no reason)
+# ---------------------------------------------------------------------------
+
+def _version_key(version):
+    """Normalize a version string into a comparable tuple, or None.
+
+    "1.10.0" > "1.9.0" (numeric segments compare numerically, not
+    lexicographically). "?" / None / "" -> None (unknown). A trailing
+    pre-release tag ("1.2.3-beta1") sorts below the release itself.
+    """
+    if version is None:
+        return None
+    text = str(version).strip()
+    if not text or text == "?":
+        return None
+    prerelease = ""
+    if "-" in text:
+        text, prerelease = text.split("-", 1)
+    parts = []
+    for segment in text.split("."):
+        segment = segment.strip()
+        if not segment:
+            continue
+        if segment.isdigit():
+            parts.append((0, int(segment), ""))
+        else:
+            m = re.match(r"(\d+)(.*)$", segment)
+            if m:
+                parts.append((0, int(m.group(1)), m.group(2)))
+            else:
+                parts.append((1, 0, segment))
+    if not parts:
+        return None
+    # A release (no tag) sorts above any pre-release of the same number.
+    return (tuple(parts), 0 if prerelease else 1, prerelease)
+
+
+def _read_json_file(path):
+    """Read a small JSON file; None on any failure."""
+    import json
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def read_audit_history(audits_dir="audits"):
+    """Read the audit history (same source as `wp-audit list`/`history`).
+
+    Scans ``audits/<slug>-<version>/audit.json`` and returns
+    {slug: {"version", "date", "decision"}} for the LATEST audit of
+    each slug (latest by date, then by version). ``results-*``
+    folders are finding containers, not audit directories, and are
+    skipped. A missing/empty directory means no history (empty dict).
+    """
+    history = {}
+    try:
+        names = sorted(os.listdir(audits_dir))
+    except OSError:
+        return history
+    for name in names:
+        if name.startswith("results-"):
+            continue
+        path = os.path.join(audits_dir, name)
+        if not os.path.isdir(path):
+            continue
+        audit = _read_json_file(os.path.join(path, "audit.json")) or {}
+        plugin = audit.get("plugin") or {}
+        if isinstance(plugin, dict):
+            slug = plugin.get("slug") or name
+            version = plugin.get("version")
+        else:
+            slug = name
+            version = audit.get("version")
+        verdict_data = audit.get("verdict") or {}
+        decision = None
+        if isinstance(verdict_data, dict):
+            decision = verdict_data.get("decision")
+        date = ((audit.get("generated_at") or "")[:10]
+                or audit.get("audit_date") or audit.get("date") or "")
+        entry = {"version": version or None, "date": date or None,
+                 "decision": decision}
+        prev = history.get(slug)
+        if prev is None:
+            history[slug] = entry
+            continue
+        # Latest wins: newer date first, then higher version.
+        if (entry["date"] or "") > (prev["date"] or ""):
+            history[slug] = entry
+        elif (entry["date"] or "") == (prev["date"] or ""):
+            new_key = _version_key(entry["version"])
+            old_key = _version_key(prev["version"])
+            if new_key is not None and (old_key is None
+                                        or new_key > old_key):
+                history[slug] = entry
+    return history
+
+
+def _default_version_fetch(slug, kind="plugin"):
+    """Latest released version from wordpress.org (meta only, 1 call).
+
+    Returns the version string, or None when the fetch fails or the
+    version is missing. Never raises.
+    """
+    if _fetch_mod is None:
+        return None
+    try:
+        if kind == "theme":
+            meta = _fetch_mod.fetch_theme(slug)
+        else:
+            meta = _fetch_mod.fetch_plugin(slug)
+    except Exception:
+        return None
+    if not isinstance(meta, dict) or meta.get("error"):
+        return None
+    version = meta.get("version")
+    return str(version).strip() if version else None
+
+
+def apply_hunt_dedupe(picks, history, version_fetch_fn=None,
+                      re_audit=False):
+    """Drop picks already audited at the latest released version.
+
+    ``picks`` = list of select_shortlist dicts {slug, record, source}.
+    ``history`` = read_audit_history() output {slug: {version, date,
+    decision}}. ``version_fetch_fn(slug, kind)`` returns the latest
+    released version string (or None when unknown); the default fetches
+    wordpress.org metadata (one call per audited slug, only for slugs
+    that ARE in history — never-audited slugs cost no call).
+
+    Returns (kept, skipped):
+      kept    — picks to shortlist; a kept pick that IS in history gets
+                "dedupe_note" explaining why (new version / forced /
+                unknown version) and its record version is refreshed to
+                the latest release when known.
+      skipped — dicts {slug, record, source, reason, audited_version,
+                latest_version, audited_date}.
+
+    Rules:
+      never audited            -> keep, no note.
+      audited + same version   -> skip ("already audited at vX on DATE").
+      audited + newer version  -> keep as a re-audit candidate.
+      audited + older version  -> skip (audited version is newer than
+                                  the latest release — nothing new).
+      audited version unknown  -> keep with a note (cannot compare).
+      latest version unknown   -> KEEP with a note, never skip silently:
+                                  a failed fetch must not hide a target.
+      re_audit=True            -> keep everything audited, with a note.
+    """
+    fetch_fn = version_fetch_fn or _default_version_fetch
+    kept = []
+    skipped = []
+    for pick in picks:
+        slug = pick.get("slug")
+        record = pick.get("record") or {}
+        entry = history.get(slug) if history else None
+        if entry is None:
+            kept.append(pick)
+            continue
+        audited_version = entry.get("version")
+        audited_date = entry.get("date")
+        if re_audit:
+            pick["dedupe_note"] = (
+                "re-audit forced by --re-audit (audited at v%s%s)"
+                % (audited_version or "?",
+                   " on %s" % audited_date if audited_date else ""))
+            kept.append(pick)
+            continue
+        audited_key = _version_key(audited_version)
+        if audited_key is None:
+            pick["dedupe_note"] = (
+                "audited version unknown — included, verify at audit time")
+            kept.append(pick)
+            continue
+        try:
+            latest_version = fetch_fn(slug, record.get("kind") or "plugin")
+        except Exception:
+            latest_version = None
+        if latest_version is None:
+            pick["dedupe_note"] = (
+                "latest version unknown (version fetch failed) — "
+                "included, verify at audit time")
+            pick["dedupe_unknown_version"] = True
+            kept.append(pick)
+            continue
+        latest_key = _version_key(latest_version)
+        if latest_key is None:
+            pick["dedupe_note"] = (
+                "latest version %r could not be compared — included, "
+                "verify at audit time" % latest_version)
+            pick["dedupe_unknown_version"] = True
+            kept.append(pick)
+            continue
+        if latest_key > audited_key:
+            pick["dedupe_note"] = (
+                "re-audit: new version %s since audited v%s%s"
+                % (latest_version, audited_version,
+                   " on %s" % audited_date if audited_date else ""))
+            # Refresh the stale record version so the shortlist shows
+            # the version that will actually be audited.
+            record["version"] = latest_version
+            kept.append(pick)
+            continue
+        if latest_key == audited_key:
+            reason = ("already audited at version %s%s — same as the "
+                      "latest release, nothing new to audit"
+                      % (audited_version,
+                         " on %s" % audited_date if audited_date else ""))
+        else:
+            reason = ("audited version %s is newer than the latest "
+                      "release %s — nothing new to audit"
+                      % (audited_version, latest_version))
+        skipped.append({"slug": slug, "record": record,
+                        "source": pick.get("source"),
+                        "reason": reason,
+                        "audited_version": audited_version,
+                        "latest_version": latest_version,
+                        "audited_date": audited_date})
+    return kept, skipped
 
 
 # ---------------------------------------------------------------------------
@@ -337,11 +574,11 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     # 1) Installs: band category, or >= 100K (legacy).
     if installs is None:
         passed = False
-        reasons.append("active_installs unknown")
+        reasons.append(_t("active_installs_unknown", 'active_installs unknown'))
     elif category is not None:
         if not _in_band(installs, category):
             passed = False
-            reasons.append("installs %d outside the band %s"
+            reasons.append(_t("installs_outside_band", 'installs %d outside the band %s')
                            % (installs, CATEGORIES[category]["label"]))
         else:
             reasons.append("installs %d falls in the band %s"
@@ -352,17 +589,13 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     else:
         reasons.append("installs %d >= %d" % (installs, MIN_INSTALLS))
     if below_100k:
-        warnings.append("installs %d BELOW 100K — 100K+ audit rule; "
-                        "choose target this is decision aware, not "
-                        "change rule" % installs)
+        warnings.append(_t("installs_below_100k", 'installs %d BELOW 100K — 100K+ audit rule; choose target this is decision aware, not change rule') % installs)
 
     # 2) Patched < 15.
     if patched is None:
-        warnings.append("patched count Patchstack not confirmed "
-                        "(scrape failed) — assume it does not pass the COLD filter "
-                        "until checked manually")
+        warnings.append(_t("patched_count_patchstack_not_confirmed", 'patched count Patchstack not confirmed (scrape failed) — assume it does not pass the COLD filter until checked manually'))
         passed = False
-        reasons.append("patched not confirmed")
+        reasons.append(_t("patched_not_confirmed", 'patched not confirmed'))
     elif patched >= MAX_PATCHED:
         passed = False
         reasons.append("patched %d >= %d (too busy)"
@@ -374,24 +607,20 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     if hit:
         if security_fix_fresh:
             passed = False
-            reasons.append("the latest release changelog mentions security "
-                           "(%s) and release %s — release security-fix fresh"
+            reasons.append(_t("latest_changelog_mentions_security", 'the latest release changelog mentions security (%s) and release %s — release security-fix fresh')
                            % (", ".join(hit), meta.get("last_updated")))
         else:
-            warnings.append("changelog mention security (%s), but release "
-                            "last %s (more than %d days ago)"
+            warnings.append(_t("changelog_mention_security_s_but_release", 'changelog mention security (%s), but release last %s (more than %d days ago)')
                             % (", ".join(hit), meta.get("last_updated"),
                                QUIET_DAYS))
 
     # 4) Disclosure cluster last 30 days (from history CVE/NVD).
     if recent:
         passed = False
-        reasons.append("disclosure cluster in the last %d days: %s"
+        reasons.append(_t("disclosure_cluster_in_the_last_d_days_s", 'disclosure cluster in the last %d days: %s')
                        % (QUIET_DAYS, ", ".join(recent[:5])))
     elif cve_error:
-        warnings.append("history CVE not complete (one source failed) — "
-                        "disclosure cluster last 30 days 'not "
-                        "confirmed', check manual before audit")
+        warnings.append(_t("history_cve_incomplete", "history CVE not complete (one source failed) — disclosure cluster last 30 days 'not confirmed', check manual before audit"))
 
     # 5) Classification: only COLD enters primary.
     if classification == "hot":
@@ -402,12 +631,10 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                           else "fresh security-fix release (<30 days)"))
     elif classification == "fresh":
         passed = False
-        reasons.append("FRESH: last updated %s (<30 days, "
-                       "non-security) — not cold yet"
+        reasons.append(_t("fresh_last_updated_s_30_days", 'FRESH: last updated %s (<30 days, non-security) — not cold yet')
                        % meta.get("last_updated"))
     else:
-        reasons.append("COLD: without disclosure for 30+ days, without "
-                       "security-fix release 30 day")
+        reasons.append(_t("cold_without_disclosure_for_30_days_with", 'COLD: without disclosure for 30+ days, without security-fix release 30 day'))
 
     if ps.get("error"):
         warnings.append("Patchstack: %s" % ps["error"])
@@ -672,7 +899,7 @@ def _rank_key(record, focus=None):
             -installs)
 
 
-def select_shortlist(category, count, state, focus=None):
+def select_shortlist(category, count, state, focus=None, exclude=None):
     """Choose `count` targets from the category pool.
 
     Order: primary (candidate) -> fallback (candidate) -> pending
@@ -687,10 +914,23 @@ def select_shortlist(category, count, state, focus=None):
     ``focus`` (dict severity, spec #8): used _rank_key — target
     whose CVE history is only below the enabled severity
     ranked lower inside each pool.
+
+    ``exclude`` (set of slugs, optional): slugs never picked — used by
+    the hunt-dedupe backfill loop so a skipped slug is not picked
+    again in the next round.
     """
     slugs_state = state.get("slugs", {})
+    excluded = set(exclude or [])
     in_category = {s: r for s, r in slugs_state.items()
-                   if r.get("category") == category}
+                   if r.get("category") == category
+                   and s not in excluded}
+
+    def _pick(pool, statuses, limit):
+        cands = [(s, r) for s, r in in_category.items()
+                 if r.get("pool") == pool
+                 and r.get("status") in statuses]
+        cands.sort(key=lambda sr: _rank_key(sr[1], focus))
+        return cands[:limit]
 
     def _pick(pool, statuses, limit):
         cands = [(s, r) for s, r in in_category.items()
@@ -771,7 +1011,7 @@ def _next_shortlist_name(hunt_dir, category):
 
 
 def _render_category_shortlist(category, picks, flags, date_str,
-                               pages_scanned, evaluated_count):
+                               pages_scanned, evaluated_count, skipped=None):
     """Render markdown shortlist category (with pool + flag <100K)."""
     band = CATEGORIES[category]
     lines = [
@@ -797,15 +1037,10 @@ def _render_category_shortlist(category, picks, flags, date_str,
         "",
     ]
     if flags.get("used_fallback"):
-        lines.append("> ⚠ **Fallback pool used:** primary pool not "
-                     "enough to fill shortlist — entry fallback "
-                     "marked below along with its filter reason.")
+        lines.append(_t("fallback_pool_used_primary_pool_not", '> ⚠ **Fallback pool used:** primary pool not enough to fill shortlist — entry fallback marked below along with its filter reason.'))
         lines.append("")
     if flags.get("used_pending"):
-        lines.append("> ℹ **Pending used:** exists target that already "
-                     "entered the shortlist/queue before but not yet "
-                     "being audited — they inserted again so that not "
-                     "forgotten.")
+        lines.append(_t("pending_used_note", '> ℹ **Pending used:** exists target that already entered the shortlist/queue before but not yet being audited — they inserted again so that not forgotten.'))
         lines.append("")
     if flags.get("exhausted"):
         lines.append("> 🔔 **" + _exhausted_text() + ":** "
@@ -815,7 +1050,7 @@ def _render_category_shortlist(category, picks, flags, date_str,
                      "Generating again is still allowed — this notice, "
                      "not blocked.")
         lines.append("")
-    lines.append("## Targets (%d)" % len(picks))
+    lines.append(_t("targets", "## Targets (%d)") % len(picks))
     lines.append("")
     lines.append("| # | Plugin | Installs | Version | Patched | CVE | Last "
                  "disclosure | VDP | Class | Pool | Note |")
@@ -825,18 +1060,18 @@ def _render_category_shortlist(category, picks, flags, date_str,
         r = pick["record"]
         note_parts = []
         if r.get("below_100k"):
-            note_parts.append("⚠ BELOW 100K — rule audit 100K+; "
-                              "choose deliberately")
+            note_parts.append(_t("below_100k_rule_audit_100k", '⚠ BELOW 100K — rule audit 100K+; choose deliberately'))
         if pick["source"] == "fallback":
             note_parts.append("FALLBACK: %s"
                               % (r.get("filter_reason") or "filter"))
         elif pick["source"] == "pending":
-            note_parts.append("already in-shortlist previously, not yet "
-                              "being audited")
+            note_parts.append(_t("already_shortlisted_note", 'already in-shortlist previously, not yet being audited'))
         elif pick["source"] == "re-audit":
-            note_parts.append("RE-AUDIT — already audited %s (%s)"
+            note_parts.append(_t("re_audit_already_audited_s_s", 'RE-AUDIT — already audited %s (%s)')
                               % (r.get("audited_at") or "?",
                                  r.get("status") or "?"))
+        if pick.get("dedupe_note"):
+            note_parts.append(pick["dedupe_note"])
         lines.append("| %d | %s (`%s`) | %s | %s | %s | %s | %s | %s | "
                      "%s | %s | %s |"
                      % (i, r.get("name") or pick["slug"], pick["slug"],
@@ -853,7 +1088,17 @@ def _render_category_shortlist(category, picks, flags, date_str,
                         pick["source"],
                         "; ".join(note_parts) if note_parts else "-"))
     lines.append("")
-    lines.append("## Queue — run audit one-per-one")
+    if skipped:
+        lines.append(_t("skipped_by_hunt_dedupe_2", "## Skipped by hunt dedupe (%d)") % len(skipped))
+        lines.append("")
+        lines.append("Already audited at the latest released version — "
+                     "no new version, no re-audit. Use `--re-audit` to "
+                     "include them anyway.")
+        lines.append("")
+        for item in skipped:
+            lines.append("- `%s`: %s" % (item["slug"], item["reason"]))
+        lines.append("")
+    lines.append(_t("queue_run_audit_one_per_one", '## Queue — run audit one-per-one'))
     lines.append("")
     slugs = [p["slug"] for p in picks]
     if slugs:
@@ -861,15 +1106,14 @@ def _render_category_shortlist(category, picks, flags, date_str,
         lines.append("wp-audit queue run %s" % ",".join(slugs))
         lines.append("```")
         lines.append("")
-        lines.append("Or one-by-one (one-plugin-per-run):")
+        lines.append(_t("or_one_by_one_one_plugin_per_run", 'Or one-by-one (one-plugin-per-run):'))
         lines.append("")
         for slug in slugs:
             lines.append("- `wp-audit %s`" % slug)
         lines.append("")
-    lines.append("## Collection notes")
+    lines.append(_t("collection_notes", '## Collection notes'))
     lines.append("")
-    lines.append("- Page popular wordpress.org that read: %d; "
-                 "candidate evaluated run this: %d."
+    lines.append(_t("collection_pages_read", '- Page popular wordpress.org that read: %d; candidate evaluated run this: %d.')
                  % (pages_scanned, evaluated_count))
     lines.append("- Re-verify fresh at audit time — versions move fast.")
     lines.append("- Audit ONE plugin per run, full audit (static + "
@@ -917,7 +1161,7 @@ def _render_status_ledger(category, state):
                         else "?",
                         r.get("last_shortlist") or "-"))
     lines.append("")
-    lines.append("## Fallback reasons")
+    lines.append(_t("fallback_reasons", '## Fallback reasons'))
     lines.append("")
     any_fallback = False
     for slug, r in rows:
@@ -925,7 +1169,7 @@ def _render_status_ledger(category, state):
             any_fallback = True
             lines.append("- `%s`: %s" % (slug, r["filter_reason"]))
     if not any_fallback:
-        lines.append("(no fallback entry in this category)")
+        lines.append(_t("no_fallback_entry_in_this_category", '(no fallback entry in this category)'))
     lines.append("")
     return "\n".join(lines)
 
@@ -956,22 +1200,38 @@ def build_category_shortlist(category, count, kind="plugin",
                              hunt_dir="hunt", fetch_fn=None,
                              query_fn=None, no_queue=False,
                              max_evaluate=MAX_EVALUATE_PER_RUN,
-                             max_pages=MAX_PAGES_PER_RUN, focus=None):
+                             max_pages=MAX_PAGES_PER_RUN, focus=None,
+                             audits_dir="audits", re_audit=False,
+                             version_fetch_fn=None, history=None):
     """Build one category shortlist; return the result dict.
 
     Step: load state -> collect + evaluation candidate new ->
     choose from pool (primary -> fallback -> pending -> re-audit) ->
-    write file shortlist + status ledger -> update state (status
-    queued/shortlisted + history) -> return the summary.
+    hunt dedupe against audit history (skip slugs already audited at
+    the latest released version, backfilling the freed slots from the
+    pool) -> write file shortlist + status ledger -> update state
+    (status queued/shortlisted + history) -> return the summary.
 
-    Dict result: {"category", "count", "file", "picks": [...], "flags",
-    "pages_scanned", "evaluated", "queue_command"}.
+    ``audits_dir`` is the audit history directory (same source as
+    `wp-audit list` / `wp-audit history`); ``history`` injects a
+    pre-read history dict (tests). ``version_fetch_fn(slug, kind)``
+    returns the latest released version (default: wordpress.org
+    metadata, one call per audited slug). ``re_audit`` forces
+    already-audited slugs back in (CLI flag --re-audit).
+
+    Dict result: {"category", "count", "file", "picks": [...],
+    "skipped": [...], "flags", "pages_scanned", "evaluated",
+    "queue_command"}. flags gains "dedupe_skipped" (count),
+    "dedupe_reaudit" (kept picks that are re-audits on a new version),
+    "dedupe_unknown" (kept picks whose latest version could not be
+    fetched) and "dedupe_skipped_all" (True when every candidate was
+    skipped by dedupe and the shortlist is empty).
     """
     if category not in CATEGORIES:
-        raise ValueError("category not known: %s (choose: %s)"
+        raise ValueError(_t("category_not_known_s_choose_s", 'category not known: %s (choose: %s)')
                          % (category, ", ".join(CATEGORY_ORDER)))
     if count < 1:
-        raise ValueError("count must >= 1")
+        raise ValueError(_t("count_must_be_at_least_1", 'count must >= 1'))
     if focus is None:
         try:
             from . import settings as _settings_mod
@@ -979,11 +1239,51 @@ def build_category_shortlist(category, count, kind="plugin",
         except Exception:
             focus = None
     state = load_state(hunt_dir)
+    # Over-gather by a small margin: dedupe below may skip picks, and
+    # the freed slots are backfilled from the pool — without extra
+    # candidates there would be nothing to backfill from. Surplus
+    # candidates stay in state as fresh records for the next run.
     evaluated, pages_scanned = gather_candidates(
-        category, kind, count, fetch_fn=fetch_fn, query_fn=query_fn,
+        category, kind, count + 5, fetch_fn=fetch_fn, query_fn=query_fn,
         state=state, max_evaluate=max_evaluate, max_pages=max_pages)
-    picks, flags = select_shortlist(category, count, state, focus)
-    if flags.get("exhausted"):
+    if history is None:
+        history = read_audit_history(audits_dir)
+    # Dedupe with backfill: a skipped pick frees its slot for the next
+    # best candidate from the pool, so the shortlist still fills up.
+    # Bounded rounds — each round either fills the shortlist or
+    # exhausts the pool.
+    kept = []
+    skipped_all = []
+    excluded = set()
+    flags = {"used_fallback": False, "used_pending": False,
+             "used_reaudit": False, "exhausted": False}
+    for _ in range(5):
+        picks, round_flags = select_shortlist(
+            category, count - len(kept), state, focus, exclude=excluded)
+        for key in flags:
+            flags[key] = flags[key] or bool(round_flags.get(key))
+        if not picks:
+            break
+        kept_new, skipped_new = apply_hunt_dedupe(
+            picks, history, version_fetch_fn=version_fetch_fn,
+            re_audit=re_audit)
+        kept.extend(kept_new)
+        skipped_all.extend(skipped_new)
+        excluded.update(s["slug"] for s in skipped_new)
+        excluded.update(p["slug"] for p in kept_new)
+        if len(kept) >= count:
+            break
+        if not skipped_new:
+            break  # pool exhausted — nothing more to backfill from
+    picks = kept
+    flags["dedupe_skipped"] = len(skipped_all)
+    flags["dedupe_reaudit"] = sum(
+        1 for p in kept
+        if (p.get("dedupe_note") or "").startswith("re-audit"))
+    flags["dedupe_unknown"] = sum(
+        1 for p in kept if p.get("dedupe_unknown_version"))
+    flags["dedupe_skipped_all"] = (not picks and bool(skipped_all))
+    if flags.get("exhausted") and picks:
         _notify_exhausted(category)
 
     # Write the shortlist file + ledger status.
@@ -993,7 +1293,8 @@ def build_category_shortlist(category, count, kind="plugin",
     filepath = os.path.join(folder, filename)
     date_str = _today_str()
     markdown = _render_category_shortlist(
-        category, picks, flags, date_str, pages_scanned, len(evaluated))
+        category, picks, flags, date_str, pages_scanned, len(evaluated),
+        skipped=skipped_all)
     with open(filepath, "w", encoding="utf-8") as fh:
         fh.write(markdown)
 
@@ -1019,6 +1320,9 @@ def build_category_shortlist(category, count, kind="plugin",
         "slugs": [p["slug"] for p in picks],
         "used_fallback": bool(flags.get("used_fallback")),
         "used_reaudit": bool(flags.get("used_reaudit")),
+        "dedupe_skipped": len(skipped_all),
+        "dedupe_skipped_slugs": [s["slug"] for s in skipped_all],
+        "re_audit": bool(re_audit),
     })
     save_state(hunt_dir, state)
     with open(os.path.join(folder, STATUS_FILENAME), "w",
@@ -1028,7 +1332,8 @@ def build_category_shortlist(category, count, kind="plugin",
     slugs = [p["slug"] for p in picks]
     return {"category": category, "kind": kind, "count": len(picks),
             "count_requested": count, "file": filepath,
-            "filename": filename, "picks": picks, "flags": flags,
+            "filename": filename, "picks": picks,
+            "skipped": skipped_all, "flags": flags,
             "pages_scanned": pages_scanned,
             "evaluated": len(evaluated),
             "queue_command": ("wp-audit queue run " + ",".join(slugs)
@@ -1062,7 +1367,7 @@ def mark_audited(slug, kind="plugin", status="audited", severity=None,
 
 def _prompt_category():
     """Ask for the category interactively; return the category slug."""
-    print("Choose a category (based on active installs):")
+    print(_t("choose_category_prompt", 'Choose a category (based on active installs):'))
     for i, key in enumerate(CATEGORY_ORDER, 1):
         band = CATEGORIES[key]
         below = ("  ⚠ below 100K — choose deliberately"
@@ -1070,7 +1375,7 @@ def _prompt_category():
                  else "")
         print("  %d. %-9s %s%s" % (i, key, band["label"], below))
     while True:
-        answer = input("Category [1-4]: ").strip()
+        answer = input(_t("category_1_4", "Category [1-4]: ")).strip()
         if answer in CATEGORY_ORDER:
             return answer
         try:
@@ -1079,16 +1384,15 @@ def _prompt_category():
                 return CATEGORY_ORDER[idx - 1]
         except ValueError:
             pass
-        print("Choice not known — type 1-4 or name category.")
+        print(_t("choice_not_known", 'Choice not known — type 1-4 or name category.'))
 
 
 def _prompt_count():
     """Ask count target (TOTAL in shortlist); return int."""
-    print("How many targets in this shortlist? (TOTAL plugin/themes, "
-          "not count list)")
-    print("  5 / 10 / 15 / 20 / Custom (free-form number)")
+    print(_t("how_many_targets_prompt", 'How many targets in this shortlist? (TOTAL plugin/themes, not count list)'))
+    print(_t("5_10_15_20_custom_free_form_number", "  5 / 10 / 15 / 20 / Custom (free-form number)"))
     while True:
-        answer = input("Count [5]: ").strip()
+        answer = input(_t("count_prompt", 'Count [5]: ')).strip()
         if not answer:
             return 5
         try:
@@ -1097,7 +1401,7 @@ def _prompt_count():
                 return n
         except ValueError:
             pass
-        print("Enter a number >= 1 (e.g. 5, 10, 15, 20, or 7).")
+        print(_t("enter_a_number", 'Enter a number >= 1 (e.g. 5, 10, 15, 20, or 7).'))
 
 
 # ---------------------------------------------------------------------------
@@ -1110,11 +1414,16 @@ def cmd_hunt(args):
     Mode new (subsystem spec #7):
       wp-audit hunt [--category low|medium|high|critical]
                     [--count N] [--kind plugin|theme] [--no-queue]
-                    [--hunt-dir DIR]
+                    [--hunt-dir DIR] [--re-audit]
     Without --category/--count and stdin is a tty -> interactive (ask
     category then count). Without a tty -> --category + --count are required.
+    Hunt dedupe: slugs already audited at the latest released version
+    are skipped (reason listed in the shortlist file); a newer version
+    since the last audit makes the slug a re-audit candidate.
+    --re-audit forces already-audited slugs back in.
     Mode legacy (seed-based):
       wp-audit hunt --seeds FILE | --slugs a,b,c [--out PATH]
+      [--re-audit]
     Subcommand:
       wp-audit hunt status [category]   — show the pool + status
       wp-audit hunt mark <slug> <status> [--severity S]
@@ -1138,6 +1447,7 @@ def cmd_hunt(args):
     kind = getattr(args, "kind", None) or "plugin"
     hunt_dir = getattr(args, "hunt_dir", None) or "hunt"
     no_queue = bool(getattr(args, "no_queue", False))
+    re_audit = bool(getattr(args, "re_audit", False))
     # Override focus severity per-run (--severity medium+).
     focus = None
     severity_flag = getattr(args, "severity", None)
@@ -1152,42 +1462,57 @@ def cmd_hunt(args):
     import sys
     if category is None or count is None:
         if not sys.stdin.isatty():
-            print("hunt: need --category and --count (mode non-interactive).")
-            print("Example: wp-audit hunt --category high --count 5")
+            print(_t("hunt_need_category_count", 'hunt: need --category and --count (mode non-interactive).'))
+            print(_t("hunt_example", 'Example: wp-audit hunt --category high --count 5'))
             return 2
         if category is None:
             category = _prompt_category()
         if count is None:
             count = _prompt_count()
     if category not in CATEGORIES:
-        print("hunt: category not known: %s (choose: %s)"
+        print(_t("hunt_category_not_known_s_choose_s", 'hunt: category not known: %s (choose: %s)')
               % (category, ", ".join(CATEGORY_ORDER)))
         return 2
     if kind not in ("plugin", "theme"):
-        print("hunt: kind not known: %s (plugin/theme)" % kind)
+        print(_t("hunt_kind_not_known_s_plugin_theme", 'hunt: kind not known: %s (plugin/theme)') % kind)
         return 2
     try:
         count = int(count)
         if count < 1:
             raise ValueError
     except (TypeError, ValueError):
-        print("hunt: count must be a number >= 1.")
+        print(_t("hunt_count_must_be_a_number_1", 'hunt: count must be a number >= 1.'))
         return 2
 
-    print("hunt: category %s (%s), %d target, kind=%s ..."
+    print(_t("hunt_category_target_kind", "hunt: category %s (%s), %d target, kind=%s ...")
           % (category, CATEGORIES[category]["label"], count, kind))
     try:
         result = build_category_shortlist(
             category, count, kind=kind, hunt_dir=hunt_dir,
-            no_queue=no_queue, focus=focus)
+            no_queue=no_queue, focus=focus, re_audit=re_audit)
     except Exception as exc:
-        print("hunt failed: %s" % exc)
+        print(_t("hunt_failed_s", 'hunt failed: %s') % exc)
         return 1
-    print("Shortlist written to %s" % result["file"])
-    print("Target: %d / %d requested (page popular read: %d, "
-          "candidate evaluated: %d)"
+    print(_t("shortlist_written_to_s", 'Shortlist written to %s') % result["file"])
+    print(_t("hunt_target_counts", 'Target: %d / %d requested (page popular read: %d, candidate evaluated: %d)')
           % (result["count"], result["count_requested"],
              result["pages_scanned"], result["evaluated"]))
+    if result["flags"].get("dedupe_skipped"):
+        print(_t("dedupe_already_audited_at_the_latest_ver", "Dedupe: %d already audited at the latest version — "
+              "skipped (see the shortlist file); use --re-audit to "
+              "include them anyway.")
+              % result["flags"]["dedupe_skipped"])
+    if result["flags"].get("dedupe_reaudit"):
+        print(_t("dedupe_re_audit_candidate_s_with_a_new_v", "Dedupe: %d re-audit candidate(s) with a new version "
+              "since the last audit.")
+              % result["flags"]["dedupe_reaudit"])
+    if result["flags"].get("dedupe_unknown"):
+        print(_t("dedupe_candidate_s_included_with_unknown", "Dedupe: %d candidate(s) included with unknown latest "
+              "version (fetch failed) — verify at audit time.")
+              % result["flags"]["dedupe_unknown"])
+    if not result["picks"] and result["flags"].get("dedupe_skipped"):
+        print(_t("nothing_new_to_audit_in_this_category_ev", "Nothing new to audit in this category — every candidate "
+              "was already audited at the latest version."))
     for i, pick in enumerate(result["picks"], 1):
         r = pick["record"]
         flag = ""
@@ -1204,13 +1529,12 @@ def cmd_hunt(args):
                  (r.get("classification") or "?").upper(),
                  r.get("version") or "?", flag))
     if result["flags"].get("used_fallback"):
-        print("Note: fallback pool used (primary not enough) — "
-              "see the reason for each entry in the shortlist file.")
+        print(_t("note_fallback_pool_used", 'Note: fallback pool used (primary not enough) — see the reason for each entry in the shortlist file.'))
     if result["flags"].get("exhausted"):
-        print("Note: %s (shortlist this RE-AUDIT)."
+        print(_t("note_shortlist_this_re_audit", "Note: %s (shortlist this RE-AUDIT).")
               % _exhausted_text())
     if result["queue_command"]:
-        print("Queue for audit:")
+        print(_t("queue_for_audit", 'Queue for audit:'))
         print("  %s" % result["queue_command"])
     return 0
 
@@ -1221,7 +1545,7 @@ def _cmd_status(category, hunt_dir):
     cats = [category] if category else CATEGORY_ORDER
     for cat in cats:
         if cat not in CATEGORIES:
-            print("category not known: %s" % cat)
+            print(_t("category_not_known_s", "category not known: %s") % cat)
             return 2
         rows = [(s, r) for s, r in state.get("slugs", {}).items()
                 if r.get("category") == cat]
@@ -1235,8 +1559,7 @@ def _cmd_status(category, hunt_dir):
                       if r.get("status") in _AUDITED_STATUSES)
         queued = sum(1 for _, r in rows
                      if r.get("status") in ("queued", "shortlisted"))
-        print("%s (%s): %d recorded | primary available: %d | "
-              "fallback available: %d | queue: %d | already audited: %d"
+        print(_t("hunt_pool_stats_fmt", '%s (%s): %d recorded | primary available: %d | fallback available: %d | queue: %d | already audited: %d')
               % (cat, CATEGORIES[cat]["label"], len(rows),
                  primary_avail, fallback_avail, queued, audited))
         for slug, r in sorted(rows, key=lambda sr: _rank_key(sr[1])):
@@ -1258,14 +1581,12 @@ def _cmd_mark(args):
     allowed = ("candidate", "shortlisted", "queued", "audited",
                "clean", "finding")
     if not slug or status not in allowed:
-        print("hunt mark: use `wp-audit hunt mark <slug> "
-              "<candidate|shortlisted|queued|audited|clean|finding> "
-              "[--severity low|medium|high|critical|zero-day]`")
+        print(_t("hunt_mark_usage", 'hunt mark: use `wp-audit hunt mark <slug> <candidate|shortlisted|queued|audited|clean|finding> [--severity low|medium|high|critical|zero-day]`'))
         return 2
     state = load_state(hunt_dir)
     record = state.get("slugs", {}).get(slug)
     if record is None:
-        print("hunt mark: `%s` not yet recorded in hunt state." % slug)
+        print(_t("hunt_mark_not_recorded", 'hunt mark: `%s` not yet recorded in hunt state.') % slug)
         return 1
     record["status"] = status
     if severity:
@@ -1273,7 +1594,7 @@ def _cmd_mark(args):
     if status in _AUDITED_STATUSES:
         record["audited_at"] = _today_str()
     save_state(hunt_dir, state)
-    print("hunt mark: `%s` -> %s%s"
+    print(_t("hunt_mark", "hunt mark: `%s` -> %s%s")
           % (slug, status, (" (%s)" % severity) if severity else ""))
     return 0
 
@@ -1282,34 +1603,32 @@ def _cmd_mark(args):
 # Mode legacy (seed-based, spec #2) — kept
 # ---------------------------------------------------------------------------
 
-def _render_shortlist(results, ranked, date_str):
+def _render_shortlist(results, ranked, date_str, skipped=None):
     """Render markdown shortlist style shortlist-6.md."""
     lines = [
         "# Patchstack Hunt — Shortlist (wp-audit hunt)",
         "",
-        "Built: %s. Research only — no downloads, no audits, no "
-        "submissions, no vendor contact." % date_str,
-        "Rules: **100,000+ active installs only**, severity "
+        _t("built_research_only_no_downloads_no_audi", "Built: %s. Research only — no downloads, no audits, no "
+        "submissions, no vendor contact.") % date_str,
+        _t("rules_100_000_active_installs_only_sever", "Rules: **100,000+ active installs only**, severity "
         "Medium/High/Critical/Zero Day (Low only if CVSS >8.5 or Zero "
         "Day), lab only, Unauthenticated / Subscriber / Customer roles "
-        "only. Strict mode applies.",
+        "only. Strict mode applies."),
         "",
-        "**Theme: COLD (quiet).** Target with history Patchstack "
+        _t("theme_cold_quiet_target_with_history_pat", "**Theme: COLD (quiet).** Target with history Patchstack "
         "thin (patched < 15), without security-fix release and without "
         "disclosure cluster in the last %d days. Re-verify fresh at "
-        "audit time — versions move fast." % QUIET_DAYS,
+        "audit time — versions move fast.") % QUIET_DAYS,
         "",
-        "## Exclusions (audited, reported, or ruled out)",
+        _t("exclusions_audited_reported_or_ruled_out", "## Exclusions (audited, reported, or ruled out)"),
         "",
         ", ".join(sorted(EXCLUDED_SLUGS)) + ".",
         "",
-        "## Ranked list",
+        _t("ranked_list", "## Ranked list"),
         "",
     ]
     if not ranked:
-        lines.append("No candidates passed the COLD filter from "
-                     "the given seed — see the evaluation table in "
-                     "below for its reason.")
+        lines.append(_t("no_candidates_passed_cold_filter", 'No candidates passed the COLD filter from the given seed — see the evaluation table in below for its reason.'))
         lines.append("")
     else:
         lines.append("| # | Plugin | Installs | Latest version | "
@@ -1326,9 +1645,9 @@ def _render_shortlist(results, ranked, date_str):
                             item["vdp"],
                             "; ".join(item["reasons"])))
         lines.append("")
-    lines.append("## Evaluation each seed (including that failed filter)")
+    lines.append(_t("evaluation_each_seed", '## Evaluation each seed (including that failed filter)'))
     lines.append("")
-    lines.append("| Slug | Installs | Patched | VDP | Passed? | Reason |")
+    lines.append(_t("seed_table_header", '| Slug | Installs | Patched | VDP | Passed? | Reason |'))
     lines.append("|------|----------|---------|-----|--------|--------|")
     for item in results:
         lines.append("| `%s` | %s | %s | %s | %s | %s |"
@@ -1338,10 +1657,22 @@ def _render_shortlist(results, ranked, date_str):
                         item["patched"] if item["patched"] is not None
                         else "?",
                         item["vdp"],
-                        "YES" if item["passed"] else "NO",
+                        _t("yes", "YES") if item["passed"] else _t("no", "NO"),
                         "; ".join(item["reasons"])))
     lines.append("")
-    lines.append("## Rejected this round")
+    if skipped:
+        lines.append(_t("skipped_by_hunt_dedupe", "## Skipped by hunt dedupe"))
+        lines.append("")
+        lines.append("Already audited at the latest released version — "
+                     "no new version, no re-audit. Use `--re-audit` to "
+                     "include them anyway.")
+        lines.append("")
+        for item in skipped:
+            lines.append("- **%s** (`%s`): %s"
+                         % (item["record"].get("name") or item["slug"],
+                            item["slug"], item["reason"]))
+        lines.append("")
+    lines.append(_t("rejected_this_round", "## Rejected this round"))
     lines.append("")
     for item in results:
         if not item["passed"]:
@@ -1352,7 +1683,7 @@ def _render_shortlist(results, ranked, date_str):
         for warning in item["warnings"]:
             lines.append("- Warning %s: %s" % (item["slug"], warning))
     lines.append("")
-    lines.append("## Workflow reminder (one-plugin-per-run)")
+    lines.append(_t("workflow_reminder_one_plugin_per_run", "## Workflow reminder (one-plugin-per-run)"))
     lines.append("")
     lines.append("Audit ONE plugin per run, full audit (static + dynamic "
                  "lab PoC, or manual PoC in Indonesian if blocked), "
@@ -1362,16 +1693,23 @@ def _render_shortlist(results, ranked, date_str):
     return "\n".join(lines)
 
 
-def build_shortlist(seed_slugs, out_path, fetch_fn=None):
+def build_shortlist(seed_slugs, out_path, fetch_fn=None,
+                    audits_dir="audits", re_audit=False, history=None):
     """Build a shortlist from a seed slug; write markdown; return the dict.
 
     ``seed_slugs`` list slug (if empty, use DEFAULT_SEEDS).
     ``fetch_fn(slug)`` -> {"meta":..., "patchstack":..., "cves":...};
     by default uses wpaudit.fetch. ``out_path`` destination markdown file
-    (directory created if needed).
+    (directory created if needed). Hunt dedupe applies to the ranked
+    list the same way as in the category flow (audit history from
+    ``audits_dir``; the already-fetched seed version is the latest
+    version, so no extra fetch is needed); ``re_audit`` forces
+    already-audited slugs back in. ``history`` injects a pre-read
+    history dict (tests).
 
     Dict result: {"date", "seeds", "ranked": [...], "rejected": [...],
-    "out_path"} — ranked ordered patched naik, installs drops.
+    "skipped": [...], "out_path"} — ranked ordered patched naik,
+    installs drops.
     """
     seeds = list(seed_slugs) if seed_slugs else list(DEFAULT_SEEDS)
     fetch_fn = fetch_fn or _default_fetch
@@ -1393,15 +1731,33 @@ def build_shortlist(seed_slugs, out_path, fetch_fn=None):
                                else 999,
                                -(r["installs"] or 0)))
     rejected = [r for r in results if not r["passed"]]
+    # Hunt dedupe: the seed version already fetched IS the latest
+    # version, so the version lookup costs no extra call.
+    if history is None:
+        history = read_audit_history(audits_dir)
+    versions = {r["slug"]: r.get("version") for r in results}
+    dedupe_picks = [{"slug": r["slug"], "record": r, "source": "primary"}
+                    for r in ranked]
+    kept, skipped = apply_hunt_dedupe(
+        dedupe_picks, history,
+        version_fetch_fn=lambda slug, kind="plugin": versions.get(slug),
+        re_audit=re_audit)
+    ranked = [p["record"] for p in kept]
+    for pick in kept:
+        if pick.get("dedupe_note"):
+            item = pick["record"]
+            item["reasons"] = (list(item.get("reasons") or [])
+                               + [pick["dedupe_note"]])
     date_str = _today_str()
-    markdown = _render_shortlist(results, ranked, date_str)
+    markdown = _render_shortlist(results, ranked, date_str, skipped=skipped)
     if out_path:
         directory = os.path.dirname(os.path.abspath(out_path))
         os.makedirs(directory, exist_ok=True)
         with open(out_path, "w", encoding="utf-8") as fh:
             fh.write(markdown)
     return {"date": date_str, "seeds": seeds, "ranked": ranked,
-            "rejected": rejected, "out_path": out_path}
+            "rejected": rejected, "skipped": skipped,
+            "out_path": out_path}
 
 
 def _read_seeds_file(path):
@@ -1424,21 +1780,24 @@ def _cmd_legacy(args):
         try:
             seeds = _read_seeds_file(seeds_file)
         except OSError as exc:
-            print("hunt: cannot read %s: %s" % (seeds_file, exc))
+            print(_t("hunt_cannot_read_s_s", 'hunt: cannot read %s: %s') % (seeds_file, exc))
             return 1
     elif slugs_arg:
         seeds = [s.strip() for s in slugs_arg.split(",") if s.strip()]
     out_path = getattr(args, "out", None) or "shortlist-wp-audit.md"
-    print("hunt: evaluating %d seeds (COLD filter) ..." % len(seeds))
-    result = build_shortlist(seeds, out_path)
-    print("Shortlist written to %s" % out_path)
-    print("Passed: %d / %d seed" % (len(result["ranked"]), len(seeds)))
+    re_audit = bool(getattr(args, "re_audit", False))
+    print(_t("hunt_evaluating_seeds", 'hunt: evaluating %d seeds (COLD filter) ...') % len(seeds))
+    result = build_shortlist(seeds, out_path, re_audit=re_audit)
+    print(_t("shortlist_written_to_s", 'Shortlist written to %s') % out_path)
+    print(_t("passed_seeds_count", 'Passed: %d / %d seed') % (len(result["ranked"]), len(seeds)))
     for i, item in enumerate(result["ranked"], 1):
         print("%d. %s (`%s`) — %s installs, %s patched, v%s"
               % (i, item["name"], item["slug"], item["installs"],
                  item["patched"], item["version"]))
     for item in result["rejected"]:
         print("   x %s: %s" % (item["slug"], "; ".join(item["reasons"])))
+    for item in result.get("skipped") or []:
+        print("   dedupe skip %s: %s" % (item["slug"], item["reason"]))
     return 0
 
 

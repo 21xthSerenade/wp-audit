@@ -16,6 +16,9 @@ import os
 # Module cache so JSON files are not re-read on every call.
 _MATRIX_CACHE = None
 _PROFILES_CACHE = None
+_NICHES_CACHE = None
+_THEME_PROFILES_CACHE = None
+_THEME_NICHES_CACHE = None
 
 
 def _data_path(filename):
@@ -42,22 +45,58 @@ def load_profiles():
     return _PROFILES_CACHE["profiles"]
 
 
+def load_niches():
+    """Read data/plugin_niches.json -> dict {"niches": {...}}.
+
+    Niches are keyword-driven labels under a broad plugin archetype
+    (two-level taxonomy). Each niche maps to one archetype, which
+    drives the factory builder and the probe relevance.
+    """
+    global _NICHES_CACHE
+    if _NICHES_CACHE is None:
+        with open(_data_path("plugin_niches.json"), encoding="utf-8") as f:
+            _NICHES_CACHE = json.load(f)
+    return _NICHES_CACHE["niches"]
+
+
+def load_theme_profiles():
+    """Read data/theme_profiles.json -> dict {"profiles": {...}}."""
+    global _THEME_PROFILES_CACHE
+    if _THEME_PROFILES_CACHE is None:
+        with open(_data_path("theme_profiles.json"), encoding="utf-8") as f:
+            _THEME_PROFILES_CACHE = json.load(f)
+    return _THEME_PROFILES_CACHE["profiles"]
+
+
+def load_theme_niches():
+    """Read data/theme_niches.json -> dict {"niches": {...}}."""
+    global _THEME_NICHES_CACHE
+    if _THEME_NICHES_CACHE is None:
+        with open(_data_path("theme_niches.json"), encoding="utf-8") as f:
+            _THEME_NICHES_CACHE = json.load(f)
+    return _THEME_NICHES_CACHE["niches"]
+
+
 def _vector_ids():
     """Set of all vector ids in the matrix (for validation)."""
     return {v["id"] for v in load_matrix().get("vectors", [])}
 
 
 def priority_vectors(plugin_type):
-    """Return ordered vector ids for a plugin type.
+    """Return ordered vector ids for a plugin or theme type.
 
-    The order comes from plugin_profiles.json; only ids that actually
-    exist in attack_matrix.json are returned. When the type is unknown
-    or the profile is empty, return the highest-priority vectors from
-    the matrix (priority 5 first, then 4, ...).
+    The order comes from plugin_profiles.json (or theme_profiles.json
+    for theme- types); only ids that actually exist in
+    attack_matrix.json are returned. When the type is unknown or the
+    profile is empty, return the highest-priority vectors from the
+    matrix (priority 5 first, then 4, ...).
     """
     profiles = load_profiles()
     known = _vector_ids()
-    profile = profiles.get(plugin_type) or profiles.get("other") or {}
+    profile = profiles.get(plugin_type)
+    if not profile:
+        profile = (load_theme_profiles().get(plugin_type)
+                   or profiles.get("other") or {})
     ids = [v for v in profile.get("priority_vectors", []) if v in known]
     if ids:
         return ids

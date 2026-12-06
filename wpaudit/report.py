@@ -4,7 +4,9 @@ The report style follows three example reports in ~/workspace/patchstack/:
 google-site-kit/audit-report-1.193.0.md, redirection/audit-report-5.10.1.md,
 duplicate-post/audit-report-4.7.md — title + verdict table, freshness,
 static summary with counts, dynamic probe table P1..Pn with
-Expected/Got/Verdict, weak candidates, cleanup, compliance.
+Expected/Got/Verdict, weak candidates, coverage (what was NOT tested,
+with a reason each — a NO FINDING verdict never means "100% safe"),
+cleanup, compliance.
 
 ``render_report(audit_dir, data)`` writes ``<audit_dir>/report.md`` and
 returns its path (per ARCHITECTURE.md). When ``audit_dir`` is empty
@@ -77,7 +79,9 @@ def _verdict_line(verdict):
         return "**NO FINDING for the strict gate — finding parked in ledger.**"
     if decision == "SKIP":
         return "**NO FINDING — finding discarded (duplicate / dead).**"
-    return "**NO FINDING.**"
+    return ("**NO FINDING** — no finding passed the strict gate in the "
+            "areas tested. This is NOT a claim that the plugin is safe; "
+            "see Coverage (section 5) for what was not tested.")
 
 
 def _render_freshness(fetch, ps):
@@ -235,6 +239,160 @@ def _render_weak(verdict, static, dynamic):
     return "\n".join(lines)
 
 
+def _collect_coverage_items(data, static, dynamic, verdict):
+    """Collect what this audit did NOT test, with a reason each.
+
+    Fed only by the audit run's own records — nothing is guessed:
+    an explicit ``data["coverage"]`` list ({"item", "reason"} dicts or
+    plain strings), the dynamic phase status/reason, skipped probe
+    counts, binder skipped/deferred/unbound entries, factory fixtures
+    that need manual setup, and static findings skipped by the guard
+    database. Returns a list of {"item": ..., "reason": ...} dicts.
+    """
+    items = []
+
+    def _add(item, reason):
+        item = (item or "").strip()
+        reason = (reason or "").strip()
+        if item and not any(entry["item"] == item for entry in items):
+            items.append({"item": item, "reason": reason or "no reason "
+                         "recorded"})
+
+    data = data or {}
+    static = static or {}
+    dynamic = dynamic or {}
+    # Explicit coverage records supplied by the audit run.
+    for entry in (data.get("coverage") or []):
+        if isinstance(entry, dict):
+            _add(entry.get("item") or entry.get("what"),
+                 entry.get("reason") or entry.get("why"))
+        elif entry:
+            _add(str(entry), "")
+    # Compat pre-check (v1.1): gaps it found, what it auto-installed,
+    # and what it could NOT install — recorded in data["compat"]
+    # by the audit flow (cli.py) so the coverage statement notes it.
+    compat = data.get("compat") or {}
+    for entry in (compat.get("coverage") or []):
+        if isinstance(entry, dict):
+            _add(entry.get("item") or entry.get("what"),
+                 entry.get("reason") or entry.get("why"))
+        elif entry:
+            _add(str(entry), "")
+    # Dynamic phase skipped as a whole (static-only, lab down, no login).
+    if dynamic.get("status") == "skipped" or dynamic.get("reason"):
+        _add("Dynamic probes",
+             dynamic.get("reason") or "dynamic phase skipped")
+    summary = dynamic.get("summary") or {}
+    skipped = summary.get("skipped")
+    if isinstance(skipped, int) and skipped > 0:
+        _add("%d dynamic probe(s) skipped" % skipped,
+             "skipped during the dynamic phase (see dynamic.json)")
+    for probe in (dynamic.get("probes") or []):
+        if not isinstance(probe, dict):
+            continue
+        verdict_text = str(probe.get("verdict", "")).strip().upper()
+        if verdict_text in ("SKIPPED", "ERROR", "INCONCLUSIVE"):
+            _add("Probe %s (%s)" % (probe.get("id", "?"),
+                                    probe.get("probe")
+                                    or probe.get("title", "")),
+                 probe.get("reason") or probe.get("got")
+                 or ("probe ended %s" % verdict_text.lower()))
+    # Binder: sinks and entries the tactic binder could not cover.
+    binder = dynamic.get("binder") or {}
+    for entry in (binder.get("skipped_entries") or []):
+        if isinstance(entry, dict):
+            _add("Binder entry: %s" % (entry.get("tactic")
+                                       or entry.get("sink") or "?"),
+                 entry.get("reason") or "skipped by the tactic binder")
+        elif entry:
+            _add("Binder entry: %s" % entry,
+                 "skipped by the tactic binder")
+    for key, label in (("deferred_bindings", "deferred binding"),
+                       ("unbound_sinks", "unbound sink"),
+                       ("uncovered_sinks", "uncovered sink")):
+        entries = binder.get(key) or []
+        if isinstance(entries, int):
+            if entries > 0:
+                _add("%d %s(s)" % (entries, label),
+                     "recorded by the tactic binder (see dynamic.json)")
+        else:
+            for entry in entries:
+                if isinstance(entry, dict):
+                    _add("%s: %s" % (label, entry.get("sink")
+                                     or entry.get("tactic") or "?"),
+                         entry.get("reason") or
+                         "not covered by the tactic binder")
+                elif entry:
+                    _add("%s: %s" % (label, entry),
+                         "not covered by the tactic binder")
+    # Factory: objects that need manual setup, inapplicable classes, errors.
+    factory = dynamic.get("factory") or {}
+    for entry in (factory.get("manual") or []):
+        if isinstance(entry, dict):
+            _add("Fixture: %s" % (entry.get("object")
+                                  or entry.get("type") or "?"),
+                 entry.get("reason") or entry.get("note") or
+                 "needs manual setup in the lab (not auto-created)")
+        elif entry:
+            _add("Fixture: %s" % entry,
+                 "needs manual setup in the lab (not auto-created)")
+    for entry in (factory.get("not_applicable") or []):
+        if isinstance(entry, dict):
+            _add("Not applicable: %s" % (entry.get("object")
+                                         or entry.get("type") or "?"),
+                 entry.get("reason") or "vector class not applicable "
+                 "to this plugin type")
+        elif entry:
+            _add("Not applicable: %s" % entry,
+                 "vector class not applicable to this plugin type")
+    for entry in (factory.get("errors") or []):
+        if isinstance(entry, dict):
+            _add("Factory error: %s" % (entry.get("object")
+                                        or entry.get("type") or "?"),
+                 entry.get("reason") or entry.get("error") or
+                 "fixture could not be created")
+        elif entry:
+            _add("Factory error: %s" % entry,
+                 "fixture could not be created")
+    # Static findings skipped by the guard database (known false positive).
+    for entry in (static.get("guard_skipped") or []):
+        if isinstance(entry, dict):
+            _add("Static finding skipped by guard: %s"
+                 % (entry.get("id") or entry.get("title") or "?"),
+                 entry.get("reason") or "known false positive / guard")
+        elif entry:
+            _add("Static finding skipped by guard: %s" % entry,
+                 "known false positive / guard")
+    return items
+
+
+def _render_coverage(data, static, dynamic, verdict):
+    """Section 5: coverage — what was NOT tested, and why.
+
+    A NO FINDING verdict must never read as "100% safe": it only means
+    no finding passed the strict gate in the areas actually tested.
+    This section states the gaps honestly, from the run's own records.
+    """
+    items = _collect_coverage_items(data, static, dynamic, verdict)
+    lines = ["## 5. Coverage — what was NOT tested", ""]
+    lines.append("A NO FINDING verdict means no finding passed the strict "
+                 "gate in the areas actually tested. It is NOT a claim "
+                 "that the plugin is safe or 100% free of vulnerabilities.")
+    lines.append("")
+    if not items:
+        lines.append("No skipped items were recorded by this run. That "
+                     "only means the run recorded no gaps — coverage is "
+                     "still limited to the static review (section 2) and "
+                     "the dynamic probes (section 3) above; anything "
+                     "outside those was not tested.")
+        lines.append("")
+        return "\n".join(lines)
+    for entry in items:
+        lines.append("- **%s** — %s" % (entry["item"], entry["reason"]))
+    lines.append("")
+    return "\n".join(lines)
+
+
 def render_patchstack_draft(finding, meta):
     """Patchstack report draft per finding (in English), DRAFT only.
 
@@ -302,7 +460,8 @@ def build_audit_json(data):
     Used by the CLI to write ``audit.json`` next to ``report.md``;
     ``render_report()`` also calls it automatically. Structure: tool +
     plugin identity, static/dynamic summaries, verdict (including gate,
-    warnings, duplicate check), findings list, and compliance.
+    warnings, duplicate check), coverage (what was NOT tested),
+    findings list, and compliance.
     """
     data = data or {}
     fetch = data.get("fetch") or data.get("meta") or {}
@@ -356,6 +515,7 @@ def build_audit_json(data):
             "warnings": verdict.get("warnings"),
             "duplicate_check": verdict.get("duplicate_check"),
         },
+        "coverage": _collect_coverage_items(data, static, dynamic, verdict),
         "findings": findings,
         "compliance": {
             "submitted_to_patchstack": False,
@@ -892,9 +1052,10 @@ def render_report(audit_dir, data):
     lines.append(_render_static(static))
     lines.append(_render_dynamic(dynamic))
     lines.append(_render_weak(verdict, static, dynamic))
+    lines.append(_render_coverage(data, static, dynamic, verdict))
 
-    # Bagian 5: cleanup / lab state.
-    lines.append("## 5. Lab state after audit")
+    # Bagian 6: cleanup / lab state.
+    lines.append("## 6. Lab state after audit")
     lines.append("")
     cleanup = dynamic.get("cleanup") or data.get("cleanup")
     if cleanup:
@@ -908,8 +1069,8 @@ def render_report(audit_dir, data):
                      "stays installed in the lab unless stated otherwise.")
     lines.append("")
 
-    # Bagian 6: scope / VDP note.
-    lines.append("## 6. Scope / VDP note")
+    # Bagian 7: scope / VDP note.
+    lines.append("## 7. Scope / VDP note")
     lines.append("")
     vdp = str(ps.get("vdp") or fetch.get("vdp") or "not indicated")
     if "no vdp" in vdp.lower() or vdp.lower() == "not indicated":
@@ -920,8 +1081,8 @@ def render_report(audit_dir, data):
         lines.append("VDP: %s." % vdp)
     lines.append("")
 
-    # Section 7: compliance — what was NOT done.
-    lines.append("## 7. Compliance")
+    # Section 8: compliance — what was NOT done.
+    lines.append("## 8. Compliance")
     lines.append("")
     lines.append("- Nothing submitted to Patchstack (the tool never "
                  "submits; a draft needs manual approval from the user).")
@@ -932,8 +1093,8 @@ def render_report(audit_dir, data):
                  "genuine finding that passes triage.")
     lines.append("")
 
-    # Bagian 8: evidence.
-    lines.append("## 8. Evidence")
+    # Bagian 9: evidence.
+    lines.append("## 9. Evidence")
     lines.append("")
     lines.append("- `fetch.json`, `static.json`, `dynamic.json`, "
                  "`verdict.json` in this audit directory.")

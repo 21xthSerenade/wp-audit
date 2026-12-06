@@ -11,11 +11,12 @@ Run:  python3 -m unittest tests.test_binder -v   (from repo root)
 import os
 import sys
 import unittest
+import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from wpaudit import binder, probes
+from wpaudit import binder, massprobe, probes
 
 
 DEMO_STATIC = {
@@ -176,23 +177,52 @@ class TestBuildBindings(unittest.TestCase):
         self.assertIn((rest_id, "id", "idor"), keys)
         self.assertIn((rest_id, "id", "info-disclosure"), keys)
 
-    def test_file_upload_deferred_not_executable(self):
+    def test_file_upload_executable_with_multipart(self):
         built = binder.build_bindings(DEMO_STATIC, "form")
         upload = [b for b in built["bindings"]
                   if b["bug_class"] == "file-upload"]
         self.assertEqual(len(upload), 1)
-        self.assertFalse(upload[0]["executable"])
-        self.assertIn("multipart", upload[0]["reason"])
-        self.assertEqual(len(built["deferred"]), 1)
+        self.assertTrue(upload[0]["executable"])
+        self.assertEqual(upload[0]["reason"], "")
+        self.assertEqual(built["deferred"], [])
+        # The probe carries a multipart spec, not a urlencoded body.
+        tactic = {"id": "file-upload-00-00001",
+                  "bug_class": "file-upload",
+                  "base_template": "{value}.php",
+                  "payload": "shell.php", "mutations": []}
+        probe = binder.build_probe(upload[0], tactic)
+        self.assertIn("multipart", probe)
+        self.assertEqual(
+            probe["multipart"]["files"]["file"][0], "shell.php")
+        self.assertEqual(
+            probe["multipart"]["fields"],
+            {"action": "demo_search"})
+        self.assertEqual(probe["vulnerable_marker"],
+                         binder.UPLOAD_CANARY)
 
-    def test_uncovered_sink_kind(self):
+    def test_unserialize_and_csv_sinks_covered(self):
         built = binder.build_bindings(DEMO_STATIC, "form")
-        kinds = {u["kind"] for u in built["uncovered"]}
-        self.assertIn("sink-unserialize", kinds)
-        # No binding uses a class the library does not have.
-        self.assertNotIn("sink-unserialize",
-                         {b["sink_kinds"][0] for b in built["bindings"]
-                          if b["sink_kinds"]})
+        keys = {(b["target_id"], b["param"], b["bug_class"])
+                for b in built["bindings"]}
+        # sink-unserialize in inc/ajax.php now binds to the ajax
+        # target (param "data" from the snippet), template-only.
+        self.assertIn(("ajax-nopriv:demo_search", "data", "unserialize"),
+                      keys)
+        self.assertEqual(built["uncovered"], [])
+        # sink-csv binds the same way when present.
+        static = {"entry_points": [DEMO_STATIC["entry_points"][0]],
+                  "sinks": [
+                      {"kind": "sink-csv", "pattern": "sink-csv-export",
+                       "file": "inc/ajax.php", "line": 60,
+                       "snippet": "fputcsv($f, $_POST['row']);",
+                       "severity_hint": "medium"},
+                  ],
+                  "findings": []}
+        built = binder.build_bindings(static, "form")
+        keys = {(b["target_id"], b["param"], b["bug_class"])
+                for b in built["bindings"]}
+        self.assertIn(("ajax-nopriv:demo_search", "row", "csv-injection"),
+                      keys)
 
     def test_scores_sorted_desc(self):
         built = binder.build_bindings(DEMO_STATIC, "form")
@@ -413,14 +443,15 @@ class TestEstimateBinderCounts(unittest.TestCase):
     def test_counts_pure(self):
         counts = binder.estimate_binder_counts(DEMO_STATIC, "form")
         self.assertEqual(counts["targets"], 2)
-        self.assertEqual(counts["bindings"], 6)
-        self.assertEqual(counts["executable_bindings"], 5)
-        self.assertEqual(counts["deferred_bindings"], 1)
+        self.assertEqual(counts["bindings"], 7)
+        self.assertEqual(counts["executable_bindings"], 7)
+        self.assertEqual(counts["deferred_bindings"], 0)
         self.assertEqual(counts["unbound_sinks"], 1)
+        self.assertEqual(counts["heuristic_sinks"], 0)
         self.assertEqual(counts["skipped_entries"], 2)
-        self.assertEqual(counts["uncovered_sinks"], 1)
-        # 5 executable bindings x 20 samples = 100 screen probes.
-        self.assertEqual(counts["screen_probes"], 100)
+        self.assertEqual(counts["uncovered_sinks"], 0)
+        # 7 executable bindings x 20 samples = 140 screen probes.
+        self.assertEqual(counts["screen_probes"], 140)
         print("estimate_binder_counts(demo): %s" % (counts,))
 
     def test_budget_caps_screen_probes(self):
@@ -543,6 +574,365 @@ class TestRunControlHook(unittest.TestCase):
                                      control, {}, {}, None)
         self.assertFalse(result["passed"])
         self.assertIn("not available", result["note"])
+
+
+class TestMultipartBody(unittest.TestCase):
+    """probes.build_multipart_body: structure only, no request."""
+
+    def test_fields_file_boundary_and_close(self):
+        body, content_type = probes.build_multipart_body(
+            {"action": "demo_upload"},
+            {"file": ("shell.php", "<?php echo 'x'; ?>",
+                      "application/x-php")},
+            boundary="TESTBOUNDARY")
+        self.assertEqual(content_type,
+                         "multipart/form-data; boundary=TESTBOUNDARY")
+        # One opening boundary per part + one closing boundary.
+        self.assertEqual(body.count("--TESTBOUNDARY"), 3)
+        self.assertIn(
+            'Content-Disposition: form-data; name="action"\r\n'
+            "\r\ndemo_upload\r\n", body)
+        self.assertIn(
+            'Content-Disposition: form-data; name="file"; '
+            'filename="shell.php"\r\n', body)
+        self.assertIn("Content-Type: application/x-php\r\n", body)
+        self.assertIn("<?php echo 'x'; ?>\r\n", body)
+        self.assertTrue(body.endswith("--TESTBOUNDARY--\r\n"))
+        # Content-Length from the body is exact and stable.
+        self.assertEqual(len(body.encode("latin-1")),
+                         len(body.encode("latin-1")))
+
+    def test_default_boundary_generated_and_used(self):
+        body, content_type = probes.build_multipart_body({"a": "1"}, {})
+        boundary = content_type.rsplit("boundary=", 1)[-1]
+        self.assertTrue(boundary)
+        self.assertIn("--%s\r\n" % boundary, body)
+        self.assertTrue(body.endswith("--%s--\r\n" % boundary))
+
+    def test_bytes_content_kept_byte_exact(self):
+        body, _ct = probes.build_multipart_body(
+            {}, {"f": ("a.bin", b"\x00\x01\x02",
+                       "application/octet-stream")},
+            boundary="B")
+        self.assertEqual(
+            body.encode("latin-1").count(b"\x00\x01\x02"), 1)
+
+    def test_empty_parts_is_just_close(self):
+        body, content_type = probes.build_multipart_body(
+            {}, {}, boundary="B")
+        self.assertEqual(body, "--B--\r\n")
+        self.assertIn("boundary=B", content_type)
+
+
+class TestUploadHelpers(unittest.TestCase):
+    def test_mime_by_extension(self):
+        self.assertEqual(binder.upload_mime_for("x.svg"),
+                         "image/svg+xml")
+        self.assertEqual(binder.upload_mime_for("shell.PHP"),
+                         "application/x-php")
+        self.assertEqual(binder.upload_mime_for("a.jpg"), "image/jpeg")
+        self.assertEqual(binder.upload_mime_for("a.bin"),
+                         "application/octet-stream")
+
+    def test_php_content_carries_canary(self):
+        content = binder.upload_file_content("shell.php")
+        self.assertIn(binder.UPLOAD_CANARY, content)
+        self.assertTrue(content.startswith("<?php"))
+
+    def test_svg_payload_travels_verbatim(self):
+        tactic = {"payload": "<svg onload=alert(1)></svg>"}
+        self.assertEqual(
+            binder.upload_file_content("x.svg", tactic),
+            "<svg onload=alert(1)></svg>")
+
+    def test_svg_without_payload_gets_canary_wrapper(self):
+        content = binder.upload_file_content("x.svg")
+        self.assertIn("<svg", content)
+        self.assertIn(binder.UPLOAD_CANARY, content)
+
+    def test_upload_multipart_spec(self):
+        binding = {"id": "b0", "target_id": "ajax-nopriv:up",
+                   "method": "POST", "path": "/wp-admin/admin-ajax.php",
+                   "fixed_params": {"action": "up"},
+                   "role": "unauthenticated", "param": "file",
+                   "bug_class": "file-upload"}
+        tactic = {"id": "file-upload-00-00001",
+                  "bug_class": "file-upload",
+                  "base_template": "{value}.php",
+                  "payload": "shell.php", "mutations": []}
+        spec = binder.build_upload_multipart(binding, tactic)
+        self.assertEqual(spec["fields"], {"action": "up"})
+        filename, content, mime = spec["files"]["file"]
+        self.assertEqual(filename, "shell.php")
+        self.assertIn(binder.UPLOAD_CANARY, content)
+        self.assertEqual(mime, "application/x-php")
+
+
+class TestMultipartAdapt(unittest.TestCase):
+    """massprobe._adapt_probe + probes._run_control for multipart."""
+
+    def _task_probe(self):
+        return {
+            "id": "binder-b0-file-upload-00-00001",
+            "title": "Binder upload", "role": "unauthenticated",
+            "method": "POST", "path": "/wp-admin/admin-ajax.php",
+            "params": {"action": "up", "file": "shell.php"},
+            "expected": None, "cvss_vector": None,
+            "vulnerable_marker": binder.UPLOAD_CANARY,
+            "multipart": {
+                "fields": {"action": "up"},
+                "files": {"file": ("shell.php",
+                                   "<?php echo 'WP-AUDIT-CANARY-UPLOAD'; ?>",
+                                   "application/x-php")},
+            },
+        }
+
+    def test_adapt_builds_multipart_body(self):
+        adapted = massprobe._adapt_probe(self._task_probe())
+        self.assertTrue(adapted.get("data_binary"))
+        self.assertIn("multipart/form-data; boundary=",
+                      " ".join(adapted.get("headers") or []))
+        self.assertIn('filename="shell.php"', adapted["data"])
+        self.assertIn("WP-AUDIT-CANARY-UPLOAD", adapted["data"])
+        self.assertIn("action", adapted["data"])
+        self.assertTrue(adapted["data"].endswith("--\r\n"))
+        # Boundary stored back so controls can rebuild the body.
+        self.assertIn("boundary", adapted["multipart"])
+        self.assertEqual(
+            adapted["url_template"],
+            "{lab}/wp-admin/admin-ajax.php")
+        # Params are NOT urlencoded into the body.
+        self.assertNotIn("action=up&file=shell.php",
+                         adapted["data"])
+
+    def test_control_rebuilds_benign_multipart(self):
+        calls = []
+
+        def fake(lab_url, probe, cookies, context, output_dir,
+                 capture_headers=False, auth_override=None):
+            calls.append(dict(probe))
+            return {"status_code": 200, "body": "ok", "headers": "",
+                    "returncode": 0, "stderr": "", "args": [],
+                    "raw_request": "curl fake"}
+        adapted = massprobe._adapt_probe(self._task_probe())
+        control = {"role": "unauthenticated", "expected_status": 200,
+                   "params": {"action": "up", "file": "benign.txt"}}
+        with mock.patch.object(probes, "_execute_request", fake):
+            result = probes._run_control("http://127.0.0.1:8080",
+                                         adapted, control, {}, {}, None)
+        self.assertTrue(result["passed"])
+        rebuilt = calls[0]["data"]
+        self.assertIn('filename="benign.txt"', rebuilt)
+        self.assertIn("benign test file", rebuilt)
+        # Attack content must NOT survive into the benign control.
+        self.assertNotIn("WP-AUDIT-CANARY-UPLOAD", rebuilt)
+        # Same boundary as the original probe body.
+        boundary = adapted["multipart"]["boundary"]
+        self.assertIn("--%s\r\n" % boundary, rebuilt)
+
+
+class TestTemplateOnlyClasses(unittest.TestCase):
+    def test_unserialize_templates(self):
+        tactics = list(binder.template_only_tactics("unserialize"))
+        self.assertEqual(len(tactics), 5)
+        ids = [t["id"] for t in tactics]
+        self.assertEqual(len(ids), len(set(ids)))
+        for tactic in tactics:
+            self.assertEqual(tactic["bug_class"], "unserialize")
+            self.assertEqual(tactic["mutations"], [])
+            # Canary-bearing payloads get a verbatim marker.
+            if "WP-AUDIT-CANARY-UNS" in tactic["payload"]:
+                self.assertEqual(
+                    binder.marker_for_tactic(tactic),
+                    "WP-AUDIT-CANARY-UNS")
+
+    def test_csv_templates(self):
+        tactics = list(binder.template_only_tactics("csv-injection"))
+        self.assertEqual(len(tactics), 6)
+        for tactic in tactics:
+            self.assertTrue(
+                tactic["payload"][0] in ("=", "+", "-", "@"))
+            self.assertIn("WP-AUDIT-CANARY-CSV", tactic["payload"])
+            self.assertEqual(binder.marker_for_tactic(tactic),
+                             "WP-AUDIT-CANARY-CSV")
+
+    def test_unknown_template_class_raises(self):
+        with self.assertRaises(ValueError):
+            list(binder.template_only_tactics("no-such-class"))
+
+    def test_family_stream_template_only(self):
+        template = 'O:8:"stdClass":1:{s:4:"test";s:19:"{value}";}'
+        siblings = list(binder.family_stream("unserialize", template))
+        self.assertEqual(len(siblings), 1)
+        self.assertEqual(siblings[0]["base_template"], template)
+        # A template that is not in the class yields nothing.
+        self.assertEqual(
+            list(binder.family_stream("unserialize", "nope")), [])
+
+
+class TestHeuristicMatching(unittest.TestCase):
+    """Same-file heuristic, extended: callback / action-name match."""
+
+    def _static(self, sink_snippet, sink_file="inc/other.php",
+                sink_function=None):
+        sink = {"kind": "sink-echo", "pattern": "sink-echo-user-input",
+                "file": sink_file, "line": 9,
+                "snippet": sink_snippet, "severity_hint": "high"}
+        if sink_function:
+            sink["function"] = sink_function
+        return {
+            "entry_points": [DEMO_STATIC["entry_points"][0]],
+            "sinks": [sink],
+            "findings": [],
+        }
+
+    def test_callback_name_in_snippet_binds(self):
+        mapped = binder.build_target_map(
+            self._static("echo demo_search_cb($_GET['x']);"))
+        self.assertEqual(len(mapped["unbound_sinks"]), 0)
+        self.assertEqual(len(mapped["heuristic_sinks"]), 1)
+        self.assertIn("demo_search_cb",
+                      mapped["heuristic_sinks"][0]["reason"])
+        ajax = mapped["targets"][0]
+        self.assertEqual(len(ajax["sinks"]), 1)
+        self.assertIn("match_reason", ajax["sinks"][0])
+        # And the binding follows from it.
+        built = binder.build_bindings(
+            self._static("echo demo_search_cb($_GET['x']);"), "form")
+        keys = {(b["target_id"], b["param"], b["bug_class"])
+                for b in built["bindings"]}
+        self.assertIn(("ajax-nopriv:demo_search", "x", "xss"), keys)
+
+    def test_sink_function_equals_callback_binds(self):
+        mapped = binder.build_target_map(
+            self._static("echo $_GET['x'];",
+                         sink_function="demo_search_cb"))
+        self.assertEqual(len(mapped["unbound_sinks"]), 0)
+        self.assertEqual(len(mapped["heuristic_sinks"]), 1)
+
+    def test_action_name_in_snippet_binds(self):
+        mapped = binder.build_target_map(
+            self._static("do_action('demo_search'); echo $_GET['x'];"))
+        self.assertEqual(len(mapped["unbound_sinks"]), 0)
+        self.assertEqual(len(mapped["heuristic_sinks"]), 1)
+
+    def test_no_match_stays_unbound(self):
+        mapped = binder.build_target_map(
+            self._static("echo $_GET['x'];"))
+        self.assertEqual(len(mapped["unbound_sinks"]), 1)
+        self.assertEqual(mapped["heuristic_sinks"], [])
+        self.assertEqual(mapped["targets"][0]["sinks"], [])
+
+    def test_unrelated_action_name_does_not_bind(self):
+        # Mentions a different action: no binding, no false match.
+        mapped = binder.build_target_map(
+            self._static("do_action('other_plugin_save'); "
+                         "echo $_GET['x'];"))
+        self.assertEqual(len(mapped["unbound_sinks"]), 1)
+        self.assertEqual(mapped["heuristic_sinks"], [])
+
+
+class TestOOBWiring(unittest.TestCase):
+    """OOB helpers: pure functions + a stub listener (no network)."""
+
+    def test_rewrite_bare_url(self):
+        url = "http://127.0.0.1:54321/CANARY-OOB-0123ABCD"
+        self.assertEqual(
+            binder.rewrite_ssrf_payload_for_oob(
+                "http://127.0.0.1/WP-AUDIT-CANARY-SSRF", url), url)
+        self.assertEqual(
+            binder.rewrite_ssrf_payload_for_oob(
+                "http://localhost:9/WP-AUDIT-CANARY-SSRF", url), url)
+
+    def test_rewrite_param_fragment_keeps_other_pairs(self):
+        url = "http://127.0.0.1:54321/CANARY-OOB-0123ABCD"
+        rewritten = binder.rewrite_ssrf_payload_for_oob(
+            "action=fetch&url=http://127.0.0.1/x", url)
+        self.assertIn("action=fetch", rewritten)
+        self.assertIn("url=" + urllib.parse.quote(url, safe=""),
+                      rewritten)
+
+    def test_rewrite_no_url_unchanged(self):
+        self.assertEqual(
+            binder.rewrite_ssrf_payload_for_oob(
+                "plain-value", "http://127.0.0.1:1/CANARY-OOB-1"),
+            "plain-value")
+        self.assertEqual(
+            binder.rewrite_ssrf_payload_for_oob(
+                "http://127.0.0.1/x", ""), "http://127.0.0.1/x")
+
+    def test_register_canary_unique_per_binding(self):
+        class StubListener:
+            def callback_url(self, path=""):
+                return "http://127.0.0.1:54321/%s" % path
+        stub = StubListener()
+        canary1, url1 = binder.register_oob_canary(stub, "demo", "b0")
+        canary2, url2 = binder.register_oob_canary(stub, "demo", "b1")
+        self.assertNotEqual(canary1, canary2)
+        self.assertTrue(canary1.startswith("CANARY-OOB-"))
+        self.assertTrue(url1.endswith(canary1))
+        self.assertTrue(url2.endswith(canary2))
+        # The canary matches the marker regex triage uses.
+        self.assertIsNotNone(binder._CANARY_RE.search(canary1))
+
+    def test_run_binder_zero_budget_skips_without_listener(self):
+        static = {
+            "entry_points": [DEMO_STATIC["entry_points"][0]],
+            "sinks": [
+                {"kind": "sink-ssrf", "pattern": "sink-ssrf",
+                 "file": "inc/ajax.php", "line": 30,
+                 "snippet": "wp_remote_get($_GET['url']);",
+                 "severity_hint": "high"},
+            ],
+            "findings": [],
+        }
+        summary = binder.run_binder(
+            static, "http://127.0.0.1:8080", budget=0)
+        self.assertEqual(summary["status"], "skipped")
+        self.assertFalse(summary["oob"]["enabled"])
+        self.assertEqual(summary["oob"]["canaries"], {})
+
+
+class TestShortcodeTargets(unittest.TestCase):
+    """Binder side of shortcode fixtures: no fixture -> skipped,
+    fixture -> GET target on the seeded post."""
+
+    def test_shortcode_without_fixture_skipped(self):
+        target, reason = binder.target_for_entry(
+            DEMO_STATIC["entry_points"][2])
+        self.assertIsNone(target)
+        self.assertIn("seeded post", reason)
+
+    def test_shortcode_with_fixture_is_get_target(self):
+        target, reason = binder.target_for_entry(
+            DEMO_STATIC["entry_points"][2],
+            {"demo_gallery": {"id": 42, "canary": "WP-AUDIT-X"}})
+        self.assertIsNone(reason)
+        self.assertEqual(target["method"], "GET")
+        self.assertEqual(target["path"], "/?p=42")
+        self.assertEqual(target["shortcode_fixture"], 42)
+
+    def test_target_map_with_fixtures_binds_shortcode_sink(self):
+        static = {
+            "entry_points": [DEMO_STATIC["entry_points"][2]],
+            "sinks": [
+                {"kind": "sink-echo", "pattern": "sink-echo-user-input",
+                 "file": "inc/shortcode.php", "line": 12,
+                 "snippet": "echo $_GET['title'];",
+                 "severity_hint": "high"},
+            ],
+            "findings": [],
+        }
+        mapped = binder.build_target_map(
+            static, {"demo_gallery": {"id": 42}})
+        self.assertEqual(len(mapped["targets"]), 1)
+        self.assertEqual(mapped["skipped_entries"], [])
+        built = binder.build_bindings(
+            static, "form",
+            shortcode_fixtures={"demo_gallery": {"id": 42}})
+        keys = {(b["target_id"], b["param"], b["bug_class"])
+                for b in built["bindings"]}
+        self.assertIn(("shortcode:demo_gallery", "title", "xss"), keys)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,23 @@ Other settings here (spec #9):
 
 import copy
 
+try:
+    from . import i18n as _i18n
+except ImportError:
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent."""
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
+
 SEVERITIES = ["low", "medium", "high", "critical", "zero-day"]
 
 # Repo default (spec #9): ALL severities ON. Recommended setup: Low OFF,
@@ -57,10 +74,11 @@ DEFAULT_FOCUS = {
 DEFAULT_NO_RATE_LIMIT = True
 
 # Tactic budget (spec #11): maximum tactics per audit from the
-# mutation engine — default tens of thousands (range 10,000–99,999, not
-# a 10 thousand cap). Per-run override: --tactics N / --tactics max.
+# mutation engine — default tens of thousands (range 10,000–132,125,
+# the true total of the tactic space). Per-run override:
+# --tactics N / --tactics max.
 DEFAULT_TACTICS_BUDGET = 50000
-TACTICS_BUDGET_MAX = 99999
+TACTICS_BUDGET_MAX = 132125
 
 # Non-finding Telegram notifications auto-delete after N seconds (spec #9).
 DEFAULT_AUTODELETE_SECONDS = 60
@@ -186,7 +204,7 @@ def load_language(config=None):
 
 
 def load_tactics_budget(config=None):
-    """Tactics budget per audit (spec #11): int 0..99999.
+    """Tactics budget per audit (spec #11): int 0..132125.
 
     Config key: `tactics_budget` (default 50000). 0 = practically
     unlimited (uses TACTICS_BUDGET_MAX). Invalid value -> default.
@@ -207,7 +225,7 @@ def load_tactics_budget(config=None):
 
 
 def parse_tactics_flag(spec, default=None):
-    """Parse the --tactics flag: "max" -> 99999, number -> int, None -> default.
+    """Parse the --tactics flag: "max" -> 132125, number -> int, None -> default.
 
     Raise ValueError when the format is unknown / out of range.
     """
@@ -219,9 +237,9 @@ def parse_tactics_flag(spec, default=None):
     try:
         value = int(text)
     except (TypeError, ValueError):
-        raise ValueError("--tactics: %r (number 1..99999 or 'max')" % spec)
+        raise ValueError(_t("tactics_number_1_132125_or_max", "--tactics: %r (number 1..132125 or 'max')") % spec)
     if value <= 0 or value > TACTICS_BUDGET_MAX:
-        raise ValueError("--tactics: %d out of range 1..%d"
+        raise ValueError(_t("tactics_out_of_range_1", "--tactics: %d out of range 1..%d")
                          % (value, TACTICS_BUDGET_MAX))
     return value
 
@@ -250,7 +268,7 @@ def parse_severity_flag(spec):
     if text.endswith("+"):
         base = text[:-1]
         if base not in _SEVERITY_ORDER:
-            raise ValueError("unknown severity: %s" % spec)
+            raise ValueError(_t("unknown_severity", "unknown severity: %s") % spec)
         idx = _SEVERITY_ORDER.index(base)
         enabled = set(_SEVERITY_ORDER[idx:])
         return {key: (key in enabled) for key in SEVERITIES}
@@ -259,7 +277,7 @@ def parse_severity_flag(spec):
         return None
     for token in wanted:
         if token not in SEVERITIES:
-            raise ValueError("unknown severity: %s (choose from %s)"
+            raise ValueError(_t("unknown_severity_choose_from", "unknown severity: %s (choose from %s)")
                              % (token, ", ".join(SEVERITIES)))
     enabled = set(wanted)
     return {key: (key in enabled) for key in SEVERITIES}
@@ -346,8 +364,8 @@ def _show():
     from .toolconfig import _dump_simple_yaml
     config = effective_config()
     focus = normalize_focus(config.get("severity_focus"))
-    print("wp-audit settings — severity focus (repo default: ALL ON; "
-          "Recommended setup: Low OFF, Medium+ ON):")
+    print(_t("wp_audit_settings_severity_focus_repo_de", "wp-audit settings — severity focus (repo default: ALL ON; "
+          "Recommended setup: Low OFF, Medium+ ON):"))
     pairs = []
     for key in SEVERITIES:
         pairs.append((key.capitalize(),
@@ -362,14 +380,14 @@ def _show():
     pairs.append(("Telegram auto-delete (non-finding)",
                   "%d seconds (0 = never delete; findings are PERMANENT)"
                   % load_autodelete_seconds(config)))
-    pairs.append(("Tactics budget", "%d (range 10,000–99,999; streaming, "
+    pairs.append(("Tactics budget", "%d (range 10,000–132,125; streaming, "
                   "deduplicated)" % load_tactics_budget(config)))
     pairs.append(("Lab URL", str(config.get("lab_url"))))
     pairs.append(("WPScan token", "set" if config.get("wpscan_token")
                   else "not set"))
     print("\n".join(_aligned_kv(pairs)))
     print("")
-    print("Effective config file (token masked):")
+    print(_t("effective_config_file_token_masked", "Effective config file (token masked):"))
     print("\n".join(_dump_simple_yaml(_mask_token(config))))
     return 0
 
@@ -386,12 +404,12 @@ def _reset():
     config["telegram_autodelete_seconds"] = DEFAULT_AUTODELETE_SECONDS
     config["tactics_budget"] = DEFAULT_TACTICS_BUDGET
     _write_config_file(CONFIG_PATH, config)
-    print("settings reset to repo defaults: %s; language %s; "
-          "rate limit %s; autodelete %ds; tactics budget %d"
+    print(_t("settings_reset_to_repo_defaults_language", "settings reset to repo defaults: %s; language %s; "
+          "rate limit %s; autodelete %ds; tactics budget %d")
           % (focus_label(), DEFAULT_LANGUAGE,
              "OFF" if DEFAULT_NO_RATE_LIMIT else "ON",
              DEFAULT_AUTODELETE_SECONDS, DEFAULT_TACTICS_BUDGET))
-    print("Config: %s" % CONFIG_PATH)
+    print(_t("config", "Config: %s") % CONFIG_PATH)
     return 0
 
 
@@ -401,19 +419,19 @@ def _set_one(key, value):
     if key in ("language", "lang"):
         text = str(value or "").strip().lower()
         if text not in ("en", "id", "english", "indonesia"):
-            print("settings set: language must be en or id.")
+            print(_t("settings_set_language_must_be_en_or_id", "settings set: language must be en or id."))
             return 2
         lang = "id" if text.startswith("id") or text.startswith("ind") \
             else "en"
         config = load_tool_config()
         config["language"] = lang
         _write_config_file(CONFIG_PATH, config)
-        print("settings: language -> %s" % lang)
+        print(_t("settings_language", "settings: language -> %s") % lang)
         return 0
     if key in ("rate_limit", "no_rate_limit"):
         enabled = _parse_on_off(value)
         if enabled is None:
-            print("settings set: value must be on/off.")
+            print(_t("settings_set_value_must_be_on_off", "settings set: value must be on/off."))
             return 2
         config = load_tool_config()
         if key == "rate_limit":
@@ -422,15 +440,15 @@ def _set_one(key, value):
             # key), so the audit path is unchanged.
             config["no_rate_limit"] = not enabled
             config.pop("rate_limit", None)
-            print("settings: rate_limit -> %s"
+            print(_t("settings_rate_limit", "settings: rate_limit -> %s")
                   % ("ON (throttling active)" if enabled
                      else "OFF (no throttling)"))
         else:
             # Legacy alias: `no_rate_limit` ON = no throttling.
             config["no_rate_limit"] = enabled
             config.pop("rate_limit", None)
-            print("settings: rate_limit -> %s (set via the legacy "
-                  "no_rate_limit key)"
+            print(_t("settings_rate_limit_legacy_no_rate_limit", "settings: rate_limit -> %s (set via the legacy "
+                  "no_rate_limit key)")
                   % ("OFF (no throttling)" if enabled
                      else "ON (throttling active)"))
         _write_config_file(CONFIG_PATH, config)
@@ -441,40 +459,40 @@ def _set_one(key, value):
             if seconds < 0:
                 raise ValueError
         except (TypeError, ValueError):
-            print("settings set: autodelete needs seconds >= 0 "
-                  "(0 = never delete).")
+            print(_t("settings_set_autodelete_needs_seconds_0", "settings set: autodelete needs seconds >= 0 "
+                  "(0 = never delete)."))
             return 2
         config = load_tool_config()
         config["telegram_autodelete_seconds"] = seconds
         _write_config_file(CONFIG_PATH, config)
-        print("settings: telegram_autodelete_seconds -> %d" % seconds)
+        print(_t("settings_telegram_autodelete_seconds", "settings: telegram_autodelete_seconds -> %d") % seconds)
         return 0
     if key in ("tactics", "tactics_budget"):
         try:
             budget = parse_tactics_flag(value)
         except ValueError as exc:
-            print("settings set: %s" % exc)
+            print(_t("settings_set", "settings set: %s") % exc)
             return 2
         config = load_tool_config()
         config["tactics_budget"] = budget
         _write_config_file(CONFIG_PATH, config)
-        print("settings: tactics_budget -> %d" % budget)
+        print(_t("settings_tactics_budget", "settings: tactics_budget -> %d") % budget)
         return 0
     if key not in SEVERITIES:
-        print("settings set: unknown key: %s (severity: %s; or "
-              "rate_limit, language, autodelete)"
+        print(_t("settings_set_unknown_key_severity_or_rat", "settings set: unknown key: %s (severity: %s; or "
+              "rate_limit, language, autodelete)")
               % (key, ", ".join(SEVERITIES)))
         return 2
     enabled = _parse_on_off(value)
     if enabled is None:
-        print("settings set: value must be on/off.")
+        print(_t("settings_set_value_must_be_on_off", "settings set: value must be on/off."))
         return 2
     config = load_tool_config()
     focus = normalize_focus(config.get("severity_focus"))
     focus[key] = enabled
     config["severity_focus"] = focus
     _write_config_file(CONFIG_PATH, config)
-    print("settings: %s -> %s (focus: %s)"
+    print(_t("settings_focus", "settings: %s -> %s (focus: %s)")
           % (key.capitalize(), "ON" if enabled else "OFF",
              focus_label(focus)))
     return 0
@@ -494,9 +512,9 @@ def _interactive_menu():
     """Interactive menu: type a number to toggle, 0/done to exit."""
     import sys
     if not sys.stdin.isatty():
-        print("wp-audit settings: interactive mode needs a terminal.")
-        print("Use: wp-audit settings show | wp-audit settings reset | "
-              "wp-audit settings set <key> <value>")
+        print(_t("wp_audit_settings_interactive_mode_needs", "wp-audit settings: interactive mode needs a terminal."))
+        print(_t("use_wp_audit_settings_show_wp_audit_sett", "Use: wp-audit settings show | wp-audit settings reset | "
+              "wp-audit settings set <key> <value>"))
         return 2
     from .toolconfig import load_tool_config, CONFIG_PATH
     config = load_tool_config()
@@ -506,42 +524,42 @@ def _interactive_menu():
     autodelete = load_autodelete_seconds(config)
     while True:
         print("")
-        print("wp-audit settings — severity focus")
-        print("(Focus drives hunt ranking, probe order, and in-focus vs "
-              "parked labels. Not a block — findings are still recorded.)")
+        print(_t("wp_audit_settings_severity_focus", "wp-audit settings — severity focus"))
+        print(_t("focus_drives_hunt_ranking_probe_order_an", "(Focus drives hunt ranking, probe order, and in-focus vs "
+              "parked labels. Not a block — findings are still recorded.)"))
         for i, key in enumerate(SEVERITIES, 1):
             state = "ON " if focus.get(key) else "OFF"
             print("  %d. %-9s [%s]" % (i, key.capitalize(), state))
-        print("  6. Language [%s] (en = everything English; id = verbose "
-              "log + menu + manual-test.md in Indonesian)" % language)
-        print("  7. Rate limit [%s] (ON = throttling active; forced ON "
-              "with --allow-remote-lab)"
+        print(_t("6_language_en_everything_english_id_verb", "  6. Language [%s] (en = everything English; id = verbose "
+              "log + menu + manual-test.md in Indonesian)") % language)
+        print(_t("7_rate_limit_on_throttling_active_forced", "  7. Rate limit [%s] (ON = throttling active; forced ON "
+              "with --allow-remote-lab)")
               % ("ON" if rate_limit else "OFF"))
-        print("  8. Telegram auto-delete (non-finding) [%d seconds; "
-              "0 = never]" % autodelete)
-        print("  0. Save & exit")
-        answer = input("Toggle number (0 to finish): ").strip()
+        print(_t("8_telegram_auto_delete_non_finding_secon", "  8. Telegram auto-delete (non-finding) [%d seconds; "
+              "0 = never]") % autodelete)
+        print(_t("0_save_exit", "  0. Save & exit"))
+        answer = input(_t("toggle_number_0_to_finish", "Toggle number (0 to finish): ")).strip()
         if answer in ("0", "q", "quit", "exit", ""):
             break
         if answer == "6":
             language = "id" if language == "en" else "en"
-            print("Language -> %s" % language)
+            print(_t("language", "Language -> %s") % language)
             continue
         if answer == "7":
             rate_limit = not rate_limit
-            print("Rate limit -> %s"
+            print(_t("rate_limit", "Rate limit -> %s")
                   % ("ON" if rate_limit else "OFF"))
             continue
         if answer == "8":
-            raw = input("Auto-delete seconds (0 = never): ").strip()
+            raw = input(_t("auto_delete_seconds_0_never", "Auto-delete seconds (0 = never): ")).strip()
             try:
                 seconds = int(raw)
                 if seconds < 0:
                     raise ValueError
                 autodelete = seconds
-                print("Auto-delete -> %d seconds" % autodelete)
+                print(_t("auto_delete_seconds", "Auto-delete -> %d seconds") % autodelete)
             except ValueError:
-                print("Not a number >= 0 — unchanged.")
+                print(_t("not_a_number_0_unchanged", "Not a number >= 0 — unchanged."))
             continue
         try:
             idx = int(answer)
@@ -553,7 +571,7 @@ def _interactive_menu():
                 continue
         except ValueError:
             pass
-        print("Unknown choice — type 1-8 or 0.")
+        print(_t("unknown_choice_type_1_8_or_0", "Unknown choice — type 1-8 or 0."))
     config["severity_focus"] = focus
     config["language"] = language
     # Positive polarity in the menu, inverted storage (cli.py reads
@@ -562,8 +580,8 @@ def _interactive_menu():
     config.pop("rate_limit", None)
     config["telegram_autodelete_seconds"] = autodelete
     _write_config_file(CONFIG_PATH, config)
-    print("Saved to %s — focus: %s; language %s; rate limit %s; "
-          "autodelete %ds"
+    print(_t("saved_to_focus_language_rate_limit_autod", "Saved to %s — focus: %s; language %s; rate limit %s; "
+          "autodelete %ds")
           % (CONFIG_PATH, focus_label(focus), language,
              "ON" if rate_limit else "OFF", autodelete))
     return 0

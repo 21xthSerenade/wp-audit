@@ -86,6 +86,26 @@ from datetime import datetime
 
 from . import config
 
+try:  # used as a package
+    from . import i18n as _i18n
+except ImportError:  # used as a standalone module
+    _i18n = None
+
+
+def _t(key, default):
+    """Localised user-facing string; English `default` when i18n is absent.
+
+    The catalog entry is used when present; otherwise the English
+    default is returned unchanged (output stays identical).
+    """
+    if _i18n is not None:
+        try:
+            if key in _i18n.STRINGS:
+                return _i18n.t(key)
+        except Exception:
+            pass
+    return default
+
 # --- Rule lead-not-finding (copied to each lead) ------------------------
 LEAD_NOTE = ("Scanner leads are NOT findings — confirm with a Stage 2 "
              "probe first.")
@@ -259,8 +279,7 @@ def _validate_lab_url(lab_url):
             "the scanner at a live site."
             % (host, ", ".join(sorted(config.LOCAL_HOSTS))))
     if parsed.scheme not in ("http", "https"):
-        raise ValueError("lab-url rejected: scheme %r not supported "
-                         "(use http://...)" % parsed.scheme)
+        raise ValueError(_t("lab_url_rejected_scheme_r_not_supported", 'lab-url rejected: scheme %r not supported (use http://...)') % parsed.scheme)
     return lab_url.rstrip("/")
 
 
@@ -366,13 +385,13 @@ def _run_tool(name, argv, timeout=DEFAULT_TOOL_TIMEOUT):
                               timeout=timeout)
         return proc.returncode, proc.stdout, proc.stderr, time.time() - start
     except subprocess.TimeoutExpired:
-        return (124, "", "timeout: %s did not finish in %d seconds"
+        return (124, "", _t("tool_run_timeout", 'timeout: %s did not finish in %d seconds')
                 % (name, timeout), time.time() - start)
     except FileNotFoundError:
-        return (127, "", "%s not found in PATH" % name,
+        return (127, "", _t("tool_not_found_in_path", "%s not found in PATH") % name,
                 time.time() - start)
     except Exception as exc:
-        return (1, "", "failed run %s: %s" % (name, exc),
+        return (1, "", _t("failed_run_tool", "failed run %s: %s") % (name, exc),
                 time.time() - start)
 
 
@@ -1047,7 +1066,7 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
             # when failed — if no lead can be parsed, record it
             # as an error so it is not mistaken for clean.
             status = "error"
-            reason = "exit with code %d" % returncode
+            reason = _t("exit_with_code", 'exit with code %d') % returncode
         else:
             status = "completed"
             reason = None
@@ -1067,6 +1086,7 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
     # in stage3.json as skipped, NOT crash. Not tool scanner
     # network lab — not scan lab_url, only read code + OSV.
     deps_info = None
+    deps_result = None
     if root_dir:
         try:
             from . import deps as deps_mod
@@ -1104,6 +1124,35 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
                 "returncode": None, "output_excerpt": "", "leads": [],
             })
 
+    # --- js-vuln-lib -> Stage 3 OSV mapping (v1.1 completion) --------
+    # The JS bundle miner flags a shipped library version below its
+    # offline safe floor as a js-vuln-lib static finding; the OSV
+    # check above (deps.audit_js_deps) is the authoritative version
+    # check for it. Map each finding to its OSV result so stage3.json
+    # records what OSV actually said about that library+version
+    # (confirmed-vulnerable / osv-clean / not-in-osv-scope /
+    # osv-unchecked) instead of leaving the finding unmapped.
+    # Best-effort: a mapping failure never fails Stage 3. When
+    # root_dir is unknown, deps_result is None and every finding
+    # maps to osv-unchecked ("OSV was not queried").
+    js_vuln_lib_osv = []
+    try:
+        _js_findings = []
+        if isinstance(static_summary, dict):
+            _js_findings = [
+                f for f in (static_summary.get("findings") or [])
+                if isinstance(f, dict) and f.get("kind") == "js-vuln-lib"]
+        if _js_findings:
+            from . import deps as _deps_mod
+            js_vuln_lib_osv = _deps_mod.js_vuln_lib_to_osv(
+                _js_findings, deps_result)
+    except Exception as exc:  # best-effort: record, continue
+        js_vuln_lib_osv = [{
+            "finding": "", "library": "", "version": "", "cve": "",
+            "osv_status": "osv-unchecked", "osv_vulns": [],
+            "note": "js-vuln-lib mapping failed: %s" % exc,
+        }]
+
     finished = datetime.now()
     data = {
         "lab_url": lab_url,
@@ -1118,6 +1167,9 @@ def run_stage3(lab_url, audit_dir, static_summary=None, suspected_sqli=None,
         # New step in spec update #6 (best-effort, may be None).
         "wordlist": wordlist_info,
         "deps": deps_info,
+        # js-vuln-lib findings mapped to their Stage 3 OSV result
+        # (v1.1 completion; [] when no such finding exists).
+        "js_vuln_lib_osv": js_vuln_lib_osv,
         "counts": {
             "tools_available": sum(1 for i in detected.values()
                                    if i.get("available")),
