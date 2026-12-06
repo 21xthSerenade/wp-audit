@@ -400,5 +400,18 @@ class TestIterRecordsNonePath(unittest.TestCase):
             self.assertEqual(signals.get("latest_cve"), "CVE-2026-0002")
 
 
+class TestEnsureDbNone(unittest.TestCase):
+    def test_ensure_db_none_means_default(self):
+        path = cve_corpus._ensure_db(None)
+        self.assertIsInstance(path, str)
+        self.assertTrue(path.endswith(cve_corpus.DB_FILENAME))
+
+    def test_corpus_counts_none_returns_real_counts(self):
+        counts = cve_corpus.corpus_counts(None)
+        self.assertTrue(counts.get("exists"))
+        self.assertGreater(counts.get("total", 0), 0)
+        self.assertGreater(counts.get("cve_ids", 0), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

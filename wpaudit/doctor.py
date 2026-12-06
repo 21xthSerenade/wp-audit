@@ -55,10 +55,17 @@ def _run(cmd, timeout=10):
     """Run a command, return (returncode, stdout, stderr).
 
     When the binary is missing / timeout / other error -> (None, "", <message>).
+
+    WP-CLI refuses to run as root unless told otherwise, and the
+    lab runs as root — so ``WP_CLI_ALLOW_ROOT=1`` is set for every
+    child here. It only affects wp-cli; every other command
+    ignores the variable.
     """
+    env = dict(os.environ)
+    env["WP_CLI_ALLOW_ROOT"] = "1"
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout)
+                              timeout=timeout, env=env)
         return proc.returncode, proc.stdout or "", proc.stderr or ""
     except FileNotFoundError:
         return None, "", "command not found: %s" % cmd[0]

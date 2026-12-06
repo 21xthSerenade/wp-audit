@@ -62,7 +62,7 @@ import sys
 from .ui import (BOLD, RESET, TEAL_BG, WHITE, clear_screen, divider,
 
                  get_clear_sequence, key_hints_footer, terminal_size,
-                 truncate_ansi, visible_length, wrap_text)
+                 truncate_ansi, visible_length, wrap_text, write_frame)
 
 try:
     from . import i18n as _i18n
@@ -519,7 +519,7 @@ def run_menu(items, title=None, ctrl_c="quit", footer=None):
             two_column = layout["mode"] == "two-column"
             text = render_menu(items, selected, width, height,
                                title=title_now, footer=footer)
-            sys.stdout.write(text)
+            write_frame(sys.stdout, text)
             sys.stdout.flush()
             try:
                 key = read_key()
@@ -780,14 +780,30 @@ def _submenu_title(name, width, color):
     return banner_text(width, variant="compact", color=color)
 
 
-def _main_title(width, height, color):
+def _main_title(width, height, color, lab_status=None):
     """Main-menu title: banner + live info block, sized fresh for the
     current terminal (called on every redraw via the title callable,
-    so a resize is picked up — spec #14)."""
+    so a resize is picked up — spec #14).
+
+    The title follows the terminal size in BOTH directions: the
+    banner already picks its variant by width, and the height
+    decides between the full title (~20 lines) and a compact one
+    (mini banner + the four info lines that matter for the next
+    action).  On a short screen the full title would leave only a
+    couple of rows for the menu, so the compact title is used when
+    the full one would leave fewer than 5 menu rows.
+    """
     from .banner import banner_text
     from .info_block import render_info_block
-    return "%s\n%s" % (banner_text(width, color=color),
-                       render_info_block(width, color=color))
+    full = "%s\n%s" % (banner_text(width, color=color),
+                       render_info_block(width, color=color,
+                                         lab_status=lab_status))
+    if height - len(full.split("\n")) - 6 >= 5:
+        return full
+    return "%s\n%s" % (banner_text(width, variant="mini", color=color),
+                       render_info_block(width, color=color,
+                                         lab_status=lab_status,
+                                         compact=True))
 
 
 def _resolve_value(item):

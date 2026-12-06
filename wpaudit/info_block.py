@@ -404,7 +404,7 @@ def _colorize_line(line):
 
 
 def render_info_block(width=80, color=False, lab_status=None,
-                      audits_dir="audits", config=None):
+                      audits_dir="audits", config=None, compact=False):
     """Render the info block as a string (headless-testable).
 
     Format (spec #15, FINAL): SINGLE COLUMN ONLY, one item per line —
@@ -417,6 +417,11 @@ def render_info_block(width=80, color=False, lab_status=None,
     when an active session exists).  Values never contain ``":"`` —
     a second colon would break the alignment.  Counts use thousands
     separators (``132,125``).
+
+    ``compact=True`` keeps only the four lines that matter for the
+    next action (Version, Lab, Audits, Focus) — used by the main
+    menu on short terminals, where the full 13-line block would
+    leave almost no rows for the menu itself.
 
     ``lab_status``: dict / no-arg callable / None (live probe, TTL
     cached).  Every line fits within ``width``: a long value is
@@ -444,8 +449,11 @@ def render_info_block(width=80, color=False, lab_status=None,
         _telegram_pair(),
     ]
     session = _session_pair()
-    if session:
+    if session and not compact:
         pairs.append(session)
+    if compact:
+        pairs = [p for p in pairs
+                 if p[0] in ("Version", "Lab", "Audits", "Focus")]
     lines = []
     for plain in format_kv_lines(pairs, width, overflow="truncate"):
         lines.append(_colorize_line(plain) if color else plain)

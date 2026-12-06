@@ -515,5 +515,18 @@ class BannerAndReportTest(unittest.TestCase):
                             for entry in items))
 
 
+class TestDefaultRunnerEnv(unittest.TestCase):
+    def test_runner_sets_wp_cli_allow_root(self):
+        # wp-cli refuses to run as root without WP_CLI_ALLOW_ROOT;
+        # the lab runs as root, so every child the compat runner
+        # spawns must carry it (it is ignored by other commands).
+        code = ("import os, sys; sys.stdout.write("
+                "os.environ.get('WP_CLI_ALLOW_ROOT') or '')")
+        rc, out, _err = compat.default_runner(
+            [sys.executable, "-c", code], timeout=20)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, "1")
+
+
 if __name__ == "__main__":
     unittest.main()

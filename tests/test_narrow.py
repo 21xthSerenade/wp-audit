@@ -13,18 +13,21 @@ from the repo data files, as the doctor self-test does.
 Run:  python3 -m unittest tests.test_narrow -v   (from repo root)
 """
 
+import io
 import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from wpaudit import banner as banner_mod
 from wpaudit import doctor_cli
 from wpaudit import info_block as info_block_mod
-from wpaudit.menu import ALL_MENUS, render_menu
-from wpaudit.ui import format_kv_lines, truncate_ellipsis, visible_length
+from wpaudit.menu import ALL_MENUS, _main_title, render_menu
+from wpaudit.ui import (format_kv_lines, terminal_size, truncate_ellipsis,
+                        visible_length, write_frame)
 
 
 def _plain_lines(text):
@@ -217,6 +220,100 @@ class TestFullScreenNarrow(unittest.TestCase):
         failures = []
         description = doctor_cli._check_narrow(failures)
         self.assertEqual(failures, [], description)
+
+
+class TestRawModeFrame(unittest.TestCase):
+    def test_write_frame_converts_lf_to_crlf(self):
+        buf = io.StringIO()
+        write_frame(buf, "AAA\nBBB\nCCC\n")
+        self.assertEqual(buf.getvalue(), "AAA\r\nBBB\r\nCCC\r\n")
+
+    def test_write_frame_never_doubles_carriage_return(self):
+        buf = io.StringIO()
+        write_frame(buf, "AAA\r\nBBB\n")
+        self.assertEqual(buf.getvalue(), "AAA\r\nBBB\r\n")
+
+    def test_write_frame_passes_plain_text_through(self):
+        buf = io.StringIO()
+        write_frame(buf, "no-newline")
+        self.assertEqual(buf.getvalue(), "no-newline")
+
+
+class TestCompactTitle(unittest.TestCase):
+    def test_full_title_at_120x50(self):
+        text = _main_title(120, 50, False,
+                           lab_status=doctor_cli.FAKE_LAB_STATUS)
+        self.assertIn("Payloads", text)
+        self.assertIn("Lab", text)
+        self.assertGreaterEqual(len(text.split("\n")), 15)
+
+    def test_compact_title_on_short_terminal(self):
+        full = _main_title(120, 50, False,
+                           lab_status=doctor_cli.FAKE_LAB_STATUS)
+        compact = _main_title(60, 25, False,
+                              lab_status=doctor_cli.FAKE_LAB_STATUS)
+        self.assertLess(len(compact.split("\n")),
+                        len(full.split("\n")))
+        self.assertIn("wp-audit", compact)
+        self.assertIn("Lab", compact)
+        self.assertNotIn("Payloads", compact)
+
+    def test_compact_info_block_keeps_four_lines(self):
+        text = info_block_mod.render_info_block(
+            80, lab_status=doctor_cli.FAKE_LAB_STATUS, compact=True)
+        lines = _plain_lines(text)
+        self.assertEqual(len(lines), 4)
+        keys = [line.split(":")[0].strip() for line in lines]
+        self.assertEqual(keys, ["Version", "Lab", "Audits", "Focus"])
+
+    def test_compact_title_leaves_room_for_menu(self):
+        for width, height in ((60, 25), (50, 30), (40, 24)):
+            text = _main_title(width, height, False,
+                               lab_status=doctor_cli.FAKE_LAB_STATUS)
+            rows_left = height - len(text.split("\n")) - 6
+            self.assertGreaterEqual(rows_left, 5,
+                                    "compact title at %dx%d leaves %d rows"
+                                    % (width, height, rows_left))
+
+
+class TestTerminalSize(unittest.TestCase):
+    def test_size_from_tty(self):
+        size = os.terminal_size((100, 40))
+        with mock.patch("os.get_terminal_size", return_value=size):
+            self.assertEqual(terminal_size(), (100, 40))
+
+    def test_does_not_depend_on_shutil_name(self):
+        # Regression: some Python builds spell the shutil helper
+        # get_terminal_size, so shutil.getterminal_size raises
+        # AttributeError — the size must still come from the tty,
+        # never silently fall back to 80x24.
+        size = os.terminal_size((63, 27))
+        with mock.patch("os.get_terminal_size", return_value=size), \
+                mock.patch("shutil.getterminal_size",
+                           side_effect=AttributeError("no such name"),
+                           create=True):
+            self.assertEqual(terminal_size(), (63, 27))
+
+    def test_env_fallback_when_no_tty(self):
+        with mock.patch("os.get_terminal_size",
+                        side_effect=OSError("no tty")), \
+                mock.patch.dict(os.environ,
+                                {"COLUMNS": "63", "LINES": "27"},
+                                clear=False):
+            self.assertEqual(terminal_size(), (63, 27))
+
+    def test_default_fallback_when_nothing_known(self):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("COLUMNS", "LINES")}
+        with mock.patch("os.get_terminal_size",
+                        side_effect=OSError("no tty")), \
+                mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(terminal_size(), (80, 24))
+
+    def test_minimum_clamp(self):
+        size = os.terminal_size((20, 5))
+        with mock.patch("os.get_terminal_size", return_value=size):
+            self.assertEqual(terminal_size(), (40, 10))
 
 
 if __name__ == "__main__":

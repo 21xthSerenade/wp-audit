@@ -253,5 +253,18 @@ class TestDryRunLabels(unittest.TestCase):
                 self.assertRegex(line, r"\d+")
 
 
+class TestRunEnv(unittest.TestCase):
+    def test_run_sets_wp_cli_allow_root(self):
+        # Same root rule as compat.default_runner: the doctor runs
+        # wp --version as root in the lab, so its runner must carry
+        # WP_CLI_ALLOW_ROOT or wp-cli refuses and reports missing.
+        code = ("import os, sys; sys.stdout.write("
+                "os.environ.get('WP_CLI_ALLOW_ROOT') or '')")
+        rc, out, _err = doctor._run(
+            [sys.executable, "-c", code], timeout=20)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, "1")
+
+
 if __name__ == "__main__":
     unittest.main()

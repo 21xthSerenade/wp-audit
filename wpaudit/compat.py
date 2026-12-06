@@ -210,9 +210,17 @@ def default_runner(argv, timeout=60):
     """Run a command; return (returncode, stdout, stderr).
 
     Missing binary -> (-1, "", "not found"). Never raises.
+
+    WP-CLI refuses to run as root unless told otherwise, and the
+    lab runs as root — so ``WP_CLI_ALLOW_ROOT=1`` is set for every
+    child here. It only affects wp-cli; every other command
+    ignores the variable.
     """
+    env = dict(os.environ)
+    env["WP_CLI_ALLOW_ROOT"] = "1"
     try:
-        proc = subprocess.run(argv, capture_output=True, timeout=timeout)
+        proc = subprocess.run(argv, capture_output=True, timeout=timeout,
+                              env=env)
         return (proc.returncode,
                 proc.stdout.decode("utf-8", "replace"),
                 proc.stderr.decode("utf-8", "replace"))

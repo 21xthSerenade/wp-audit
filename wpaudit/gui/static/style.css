@@ -201,7 +201,7 @@
     .mobile-bottom-nav {
       flex-shrink: 0;
       display: grid;
-      grid-template-columns: repeat(8, 1fr);
+      grid-template-columns: repeat(6, 1fr);
       gap: 2px;
       padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
       background: var(--bg-elev);

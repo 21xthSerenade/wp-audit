@@ -14,8 +14,8 @@ on the terminal take ``width`` / ``height`` as parameters, and
 (so piped output stays clean).
 """
 
+import os
 import re
-import shutil
 import sys
 
 # ---------------------------------------------------------------------------
@@ -66,6 +66,23 @@ def get_clear_sequence():
     return _CLEAR_CACHE["sequence"]
 
 
+def write_frame(file, text):
+    """Write a rendered menu frame to the live terminal.
+
+    The interactive menu runs with the tty in raw mode
+    (``tty.setraw``), which turns OPOST off — a bare ``"\\n"`` then
+    only moves the cursor down without returning the carriage, so
+    every line starts where the previous one ended (staircase) and
+    long lines wrap mid-glyph.  Normalising each newline to
+    ``"\\r\\n"`` makes the frame land exactly where the headless
+    render puts it.  Input is expected to use ``"\\n"`` only (as
+    ``render_menu`` produces); a stray ``"\\r\\n"`` is normalised
+    first so the carriage return is never doubled.
+    """
+    out = file if file is not None else sys.stdout
+    out.write((text or "").replace("\r\n", "\n").replace("\n", "\r\n"))
+
+
 def clear_screen(file=None):
     """Write the cached clear sequence, but only on a real terminal.
 
@@ -101,17 +118,36 @@ DEFAULT_HEIGHT = 24
 def terminal_size():
     """Return ``(columns, rows)`` clamped to at least 40x10.
 
-    Falls back to 80x24 when the size cannot be determined (piped
-    output, no controlling terminal).  The minimum clamp guarantees
-    the menu engine always has room for at least 3 menu rows.
+    Queries the terminal directly with ``os.get_terminal_size`` on
+    stdout, stderr, then stdin — the size the terminal actually
+    reports, picked up fresh on every call so a resize is honoured.
+    Falls back to the COLUMNS/LINES environment, then to 80x24
+    when the size cannot be determined (piped output, no
+    controlling terminal).  The minimum clamp guarantees the menu
+    engine always has room for at least 3 menu rows.
+
+    Deliberately NOT ``shutil.getterminal_size``: some Python
+    builds spell it ``get_terminal_size`` instead, so calling the
+    ``shutil`` name raises AttributeError and the size silently
+    stuck at the 80x24 fallback on every terminal.
     """
+    for fd in (1, 2, 0):
+        try:
+            size = os.get_terminal_size(fd)
+        except (AttributeError, ValueError, OSError):
+            continue
+        return (max(MIN_WIDTH, int(size.columns)),
+                max(MIN_HEIGHT, int(size.lines)))
     try:
-        size = shutil.getterminal_size(fallback=(DEFAULT_WIDTH,
-                                                 DEFAULT_HEIGHT))
-        columns, rows = size.columns, size.lines
-    except Exception:
-        columns, rows = DEFAULT_WIDTH, DEFAULT_HEIGHT
-    return (max(MIN_WIDTH, int(columns)), max(MIN_HEIGHT, int(rows)))
+        columns = int(os.environ.get("COLUMNS") or 0)
+        rows = int(os.environ.get("LINES") or 0)
+    except ValueError:
+        columns = rows = 0
+    if columns <= 0:
+        columns = DEFAULT_WIDTH
+    if rows <= 0:
+        rows = DEFAULT_HEIGHT
+    return (max(MIN_WIDTH, columns), max(MIN_HEIGHT, rows))
 
 
 # ---------------------------------------------------------------------------

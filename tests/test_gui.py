@@ -10,8 +10,11 @@ layers while the real build_category_shortlist engine runs.
 import json
 import os
 import shutil
+import socketserver
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from wpaudit.gui import server as gui_mod
 from wpaudit import i18n as i18n_mod
@@ -430,6 +433,82 @@ class TestSettingsSave(GuiFixture):
         self.assertIn("freshness", data)
         self.assertIn("derived", data)
         self.assertIn("total", data["corpus"])
+
+
+class _BrokenPipeHandler:
+    """Fake request handler whose client went away mid-response."""
+
+    def __init__(self):
+        self.status = None
+        self.headers = {}
+
+    def send_response(self, status):
+        self.status = status
+
+    def send_header(self, key, value):
+        self.headers[key] = value
+
+    def end_headers(self):
+        pass
+
+    @property
+    def wfile(self):
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+class TestJsonResponseBrokenPipe(unittest.TestCase):
+    def test_broken_pipe_is_silent(self):
+        # A browser that navigates away mid-response must not raise
+        # (and must not print a traceback): the client is gone.
+        handler = _BrokenPipeHandler()
+        gui_mod._json_response(handler, 200, {"ok": True})
+        self.assertEqual(handler.status, 200)
+
+    def test_handle_error_swallows_disconnect(self):
+        # Backstop: any other write path that hits a dead client
+        # must not print the "Exception occurred during processing"
+        # traceback either. handle_error lives on the server, not
+        # the request handler.
+        server = gui_mod.GuiServer.__new__(gui_mod.GuiServer)
+        try:
+            raise BrokenPipeError(32, "Broken pipe")
+        except BrokenPipeError:
+            server.handle_error(None, ("127.0.0.1", 1))
+
+    def test_handle_error_still_reports_real_errors(self):
+        # A non-disconnect error must still go through the default
+        # handler (which logs it) instead of being swallowed.
+        server = gui_mod.GuiServer.__new__(gui_mod.GuiServer)
+        logged = []
+
+        def _capture(self, request, client_address):
+            logged.append(sys.exc_info()[1])
+
+        with mock.patch.object(socketserver.BaseServer,
+                               "handle_error", _capture):
+            try:
+                raise ValueError("boom")
+            except ValueError:
+                server.handle_error(None, ("127.0.0.1", 1))
+        self.assertEqual(len(logged), 1)
+        self.assertIsInstance(logged[0], ValueError)
+
+
+class TestDerivedEntryCount(unittest.TestCase):
+    def test_probe_library_dict_counts_probes_not_keys(self):
+        # probe_library.json is {"_notes": ..., "probes": [...]} —
+        # len(data) counts its 2 keys, not its 8,798 probes.
+        data = {"_notes": "x", "probes": list(range(10))}
+        self.assertEqual(gui_mod._derived_entry_count(
+            "probe_library.json", data), 10)
+
+    def test_plain_list_counts_entries(self):
+        self.assertEqual(gui_mod._derived_entry_count(
+            "patterns.json", ["a", "b", "c"]), 3)
+
+    def test_dict_without_known_key_counts_keys(self):
+        self.assertEqual(gui_mod._derived_entry_count(
+            "tools.json", {"a": 1, "b": 2}), 2)
 
 
 if __name__ == "__main__":

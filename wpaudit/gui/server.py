@@ -718,8 +718,7 @@ class GuiApp(object):
             try:
                 with open(path, "r", encoding="utf-8") as handle:
                     data = json.load(handle)
-                if isinstance(data, (list, dict)):
-                    derived[name] = len(data)
+                derived[name] = _derived_entry_count(name, data)
             except (OSError, ValueError):
                 pass
         integrity = _read_json_file(
@@ -1096,11 +1095,39 @@ def cancel_job(app, job_id):
 
 def _json_response(handler, status, payload):
     body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-    handler.send_response(status)
-    handler.send_header("Content-Type", "application/json; charset=utf-8")
-    handler.send_header("Content-Length", str(len(body)))
-    handler.end_headers()
-    handler.wfile.write(body)
+    try:
+        handler.send_response(status)
+        handler.send_header("Content-Type", "application/json; charset=utf-8")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+    except (BrokenPipeError, ConnectionResetError):
+        # The browser went away mid-response (navigated, refreshed,
+        # closed the tab, abandoned a slow poll). The client is
+        # gone, so there is nothing to send and nothing to log:
+        # a disconnected client is not a server error.
+        pass
+
+
+def _derived_entry_count(name, data):
+    """How many entries a derived artifact file holds.
+
+    The files are not all shaped alike: ``probe_library.json`` is
+    a dict with a ``probes`` list (``len(data)`` would count its
+    two top-level keys, not its 8,798 probes), while the others
+    are plain lists. Count the collection inside, not the
+    container.
+    """
+    if isinstance(data, list):
+        return len(data)
+    if isinstance(data, dict):
+        for key in ("probes", "chains", "patterns", "tools",
+                    "entries", "items"):
+            value = data.get(key)
+            if isinstance(value, list):
+                return len(value)
+        return len(data)
+    return 0
 
 
 def _read_json_body(handler):
@@ -1324,12 +1351,31 @@ def check_host(host, allow_remote_host=False):
     return host
 
 
+class GuiServer(ThreadingHTTPServer):
+    """HTTP server for the GUI.
+
+    ``BaseServer.handle_error`` prints a full traceback for every
+    request that raises — including a browser that closed the
+    connection mid-response. A disconnected client is not a server
+    error, so those two are swallowed silently; anything else is
+    still reported the usual way.
+    """
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def make_server(app, host=DEFAULT_HOST, port=DEFAULT_PORT,
                 allow_remote_host=False):
     """Build the HTTP server (binds only after the host check passes)."""
     host = check_host(host, allow_remote_host=allow_remote_host)
     handler = type("BoundGuiHandler", (GuiHandler,), {"app": app})
-    server = ThreadingHTTPServer((host, int(port)), handler)
+    server = GuiServer((host, int(port)), handler)
     server.daemon_threads = True
     return server
 

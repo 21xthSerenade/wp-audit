@@ -600,7 +600,12 @@ def _ensure_db(db_path):
     is unpacked into the user cache dir instead. Readers that cannot
     find any snapshot form get db_path back unchanged and behave as if
     the corpus were empty.
+
+    ``db_path`` of None means the default shipped corpus
+    (``_db_path()``) — callers that have no path to pass use None.
     """
+    if db_path is None:
+        db_path = _db_path()
     if os.path.exists(db_path):
         return db_path
     if not (os.path.exists(db_path + ".gz")
