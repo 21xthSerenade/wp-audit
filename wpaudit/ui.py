@@ -39,9 +39,9 @@ BOLD = "\x1b[1m"
 RESET = "\x1b[0m"
 
 # Footer hints on EVERY screen (spec #13).
-KEY_HINTS = "\u2191\u2193 move \u2022 Enter select \u2022 q quit \u2022 1-9 quick select"
+KEY_HINTS = "\u2191\u2193 move \u2022 Enter select \u2022 q quit \u2022 1-10 quick select"
 KEY_HINTS_GRID = ("\u2190 \u2192 \u2191 \u2193 move \u2022 Enter select \u2022 "
-                  "q quit \u2022 1-9 quick select")
+                  "q quit \u2022 1-10 quick select")
 PROMPT = "wp-audit > "
 
 # Full terminal clear: clear the visible screen, clear the scrollback
@@ -321,7 +321,7 @@ def divider(width=None, color=False):
 
 
 def key_hints_footer(hints=None):
-    """Footer hint line, e.g. ``"↑↓ move • Enter select • q quit • 1-9 quick select"``.
+    """Footer hint line, e.g. ``"↑↓ move • Enter select • q quit • 1-10 quick select"``.
 
     ``hints`` may be a list of hint strings (joined with ``" • "``) or
     a ready-made string.  With no argument the default menu hints are

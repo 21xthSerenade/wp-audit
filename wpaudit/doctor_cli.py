@@ -298,7 +298,7 @@ def _check_menus(failures):
                 # (Compare on whitespace-normalised text: the hints
                 # wrap onto two lines on narrow terminals.)
                 flat = " ".join(_strip_ansi(text).split())
-                if "1-9 quick select" not in flat:
+                if "1-10 quick select" not in flat:
                     failures.append(
                         "menu %r %dx%d is missing the footer hints"
                         % (name, width, height))

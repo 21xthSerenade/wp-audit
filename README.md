@@ -305,7 +305,7 @@ wp-audit example-plugin --skip-compat-check   # run without it
 
 ### Interactive menu (no arguments)
 
-Run `wp-audit` with no arguments in an interactive terminal to open the menu (ASCII-art "WP-AUDIT" banner + info block + 9-item menu):
+Run `wp-audit` with no arguments in an interactive terminal to open the menu (ASCII-art "WP-AUDIT" banner + info block + 10-item menu):
 
 ```
 >  1) Audit Plugin/Theme       [start a new audit]
@@ -313,13 +313,14 @@ Run `wp-audit` with no arguments in an interactive terminal to open the menu (AS
    3) Queue                    [run many targets]
    4) Results & Ledger         [findings & parked]
    5) Lab                      [up / status / doctor]
-   6) Stats Audit              [audit scoreboard]
-   7) Settings                 [toggles & language]
-   8) Help                     [usage & guides]
-   9) Quit                     [exit]
+   6) Web GUI                  [local web UI on 127.0.0.1:8765]
+   7) Stats Audit              [audit scoreboard]
+   8) Settings                 [toggles & language]
+   9) Help                     [usage & guides]
+   10) Quit                    [exit]
 ```
 
-- Navigation: `↑`/`↓` to move, `Enter` to select, `←`/`Backspace`/`Esc` to go back, `q` to quit, number keys 1–9 as shortcuts.
+- Navigation: `↑`/`↓` to move, `Enter` to select, `←`/`Backspace`/`Esc` to go back, `q` to quit, number keys 1–9 as shortcuts (10 by typing `1` then `0`).
 - **Audit presets:** choosing Audit Plugin/Theme asks a few questions (kind, slug, static-only, dry-run, severity) and ends with an **audit preset** — `quick` (light: 10,000 tactics, core vectors only), `full` (default: 50,000 tactics, default vectors), or `deep` (maximum: 132,125 tactics, all vectors). The menu never asks for a tactics number; the preset carries the budget and the vector set. The same presets work on the command line as `--preset quick|full|deep` (overrides `--tactics` for the budget).
 - The terminal is fully cleared (screen + scrollback) on every menu change. The banner adapts to terminal width (large font ≥120 columns, medium 80–119, compact <80) with a 4-space margin on the left and right. On narrow terminals a mini banner + ellipsis truncation keeps everything fitting.
 - **Info block** below the banner shows complete tool info (version, tool/probe/exploit/payload/tactic/vector counts, author, repo, lab status, audits + findings, settings, Telegram status, active session) — all numbers computed LIVE from the data files at startup (not hardcoded), single column, `Key : Value` with all `:` vertically aligned.

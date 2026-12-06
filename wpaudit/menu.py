@@ -21,7 +21,7 @@ Rules the engine enforces (hard, from the spec):
   the CLI self-test can render every menu at 80x24 / 120x40 / 40x10
   without opening a terminal UI.
 
-Layout (spec #13, exact main menu — after banner + info block +
+Layout (spec #13 + Web GUI — exact main menu, after banner + info block +
 divider):
 
     >  1) Audit Plugin/Theme       [start a new audit]
@@ -29,13 +29,14 @@ divider):
        3) Queue                    [run many targets]
        4) Results & Ledger         [findings & parked]
        5) Lab                      [up / status / doctor]
-       6) Stats Audit              [audit scoreboard]
-       7) Settings                 [toggles & language]
-       8) Help                     [usage & guides]
-       9) Quit                     [exit]
+       6) Web GUI                  [local web UI on 127.0.0.1:8765]
+       7) Stats Audit              [audit scoreboard]
+       8) Settings                 [toggles & language]
+       9) Help                     [usage & guides]
+       10) Quit                    [exit]
 
 Footer hints on EVERY screen:
-``↑↓ move • Enter select • q quit • 1-9 quick select``.
+``↑↓ move • Enter select • q quit • 1-10 quick select``.
 Submenus mirror this shape: compact banner on submenus (one-line
 header in the same palette on the smallest screens), same footer.
 
@@ -617,7 +618,7 @@ def _prompt_yes_no(text, default=False):
 # ---------------------------------------------------------------------------
 
 def build_main_menu():
-    """Main menu — the EXACT 9-item layout from spec #13."""
+    """Main menu — the 10-item layout (spec #13 + Web GUI)."""
     return [
         MenuItem("Audit Plugin/Theme", {"menu": "audit"},
                  hint="start a new audit"),
@@ -629,6 +630,8 @@ def build_main_menu():
                  hint="findings & parked"),
         MenuItem("Lab", submenu("lab"),
                  hint="up / status / doctor"),
+        MenuItem("Web GUI", action("gui"),
+                 hint="local web UI on 127.0.0.1:8765"),
         MenuItem("Stats Audit", submenu("stats"),
                  hint="audit scoreboard"),
         MenuItem("Settings", submenu("settings"),
@@ -1004,7 +1007,7 @@ def help_screen():
         "Keys:",
         "  Up / Down arrows (or j / k)   Move the selection",
         "  Enter                          Open the selected item",
-        "  Number keys (1-9)              Jump to an item",
+        "  Number keys (1-10)              Jump to an item",
         "  Esc / Backspace                Go back",
         "  q or Ctrl+C                    Quit",
         "",
