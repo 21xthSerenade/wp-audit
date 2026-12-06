@@ -37,8 +37,12 @@
 #
 # Lab facts (do NOT re-guess):
 #   - MariaDB runs as `sh .../mysqld_safe` (no arguments)
-#   - PHP server runs as `php -S 127.0.0.1:8080` with cwd ~/wordpress
-#     (no -t flag; docroot = cwd)
+#   - PHP server runs as `php -d upload_max_filesize=64M -d post_max_size=64M
+#     -d memory_limit=512M -S 127.0.0.1:8080` with cwd ~/wordpress
+#     (no -t flag; docroot = cwd). The -d overrides matter: the
+#     system php.ini defaults (upload_max_filesize 2M) reject big
+#     plugin zips at upload (AMP 2.5.5, 2026-12-07: HTTP 500 "The
+#     uploaded file exceeds the upload_max_filesize directive").
 #   - wp-config: DB_NAME=wordpress, DB_USER=wp, DB_HOST=127.0.0.1
 #   - Lab URL http://127.0.0.1:8080/ (HTTP 200 when running)
 #   - /tmp may not be writable in some environments — temp/log files go in ~/workspace/...
@@ -143,9 +147,14 @@ WP_ADMIN_PASS="${WP_ADMIN_PASS:-labadmin123}"
 WP_DB_PASS="${WP_DB_PASS:-wp-lab-pass}"
 
 MYSQLD_CMD="${MYSQLD_CMD:-mysqld_safe}"
-PHP_CMD="${PHP_CMD:-php -S ${WP_HOST}:${WP_PORT}}"
+# -d flags go BEFORE -S (php -d ... -S addr:port). 64M covers the
+# largest wordpress.org plugin zips; post_max_size must be >=
+# upload_max_filesize, and memory_limit covers the unzip.
+PHP_CMD="${PHP_CMD:-php -d upload_max_filesize=64M -d post_max_size=64M -d memory_limit=512M -S ${WP_HOST}:${WP_PORT}}"
 MYSQLD_PATTERN="${MYSQLD_PATTERN:-mysqld_safe}"
-PHP_PATTERN="${PHP_PATTERN:-php -S ${WP_HOST}:${WP_PORT}}"
+# Pattern (not literal): "php.*-S" matches both the old `php -S ...`
+# cmdline and the new `php -d ... -S ...` one.
+PHP_PATTERN="${PHP_PATTERN:-php.*-S ${WP_HOST}:${WP_PORT}}"
 
 MARIADB_LOG="$LOG_DIR/mariadb.log"
 PHP_LOG="$LOG_DIR/php-server.log"

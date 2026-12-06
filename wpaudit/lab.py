@@ -179,7 +179,10 @@ def lab_status(lab_url):
         "http": status,
         "wordpress": wordpress,
         "mariadb": _pgrep("mysqld_safe"),
-        "php": _pgrep(r"php -S"),
+        # "php.*-S" matches both the old `php -S ...` cmdline and the
+        # new `php -d ... -S ...` one (lab-up.sh adds -d upload/memory
+        # overrides since 2026-12-07); "php -S" would miss the latter.
+        "php": _pgrep(r"php.*-S"),
     }
 
 

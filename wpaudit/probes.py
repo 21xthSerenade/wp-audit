@@ -495,7 +495,14 @@ def _execute_request(lab_url, probe, cookies, context, output_dir,
                 "page_id"):
         context.setdefault(key, 1)
 
-    url = _fill(probe["url_template"], base, context)
+    template = probe.get("url_template") or probe.get("url") or ""
+    if not template:
+        # A bare KeyError here used to kill the whole audit (AMP 2.5.5,
+        # 2026-12-07: a CVE auto-probe with no url_template crashed
+        # Stage 2). Name the probe so the log says which one is bad.
+        raise ValueError("probe %s has no url_template (malformed probe)"
+                         % (probe.get("id") or "?"))
+    url = _fill(template, base, context)
     method = (probe.get("method") or "GET").upper()
 
     # --- build ONE curl command as a list of arguments (without a shell) ---
@@ -1600,6 +1607,28 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
         results.append(skipped)
         results_by_id[probe_id] = skipped
     for probe in ordered_plan:
+        if probe.get("skipped"):
+            # CVE auto-probes carry skipped=True when the CVE maps to
+            # an out-of-scope CWE or a missing library template -- they
+            # have NO url_template, so running them dies with a bare
+            # KeyError and kills the whole audit (AMP 2.5.5, 2026-12-07:
+            # 50 CVE entries, the first out-of-scope one crashed
+            # Stage 2). Record them as skipped, like guard/cycle skips.
+            skipped = _skipped_result(
+                probe, "probe skipped: %s"
+                % (probe.get("skip_reason") or "marked skipped"))
+            results.append(skipped)
+            results_by_id[probe["id"]] = skipped
+            continue
+        if not probe.get("url_template"):
+            # Defense in depth: a runnable probe without a URL is a
+            # malformed plan entry, not a finding -- skip it visibly
+            # instead of crashing the audit.
+            skipped = _skipped_result(
+                probe, "probe skipped: malformed probe, no url_template")
+            results.append(skipped)
+            results_by_id[probe["id"]] = skipped
+            continue
         role = str(probe.get("role") or "unauthenticated").strip().lower()
         if role not in roles_allowed and not include_out_of_scope:
             # Skipped — recorded, not removed silently.
