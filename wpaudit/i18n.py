@@ -490,6 +490,10 @@ STRINGS = {
         "id": "install_plugin gagal di langkah upload (HTTP %s).",
         "en": "install_plugin failed in step upload (HTTP %s).",
     },
+    "install_plugin_folder_exists": {
+        "id": "install_plugin: folder plugin sudah ada di lab -- lanjut ke aktivasi.",
+        "en": "install_plugin: plugin folder already exists in the lab -- continuing to activation.",
+    },
     "install_plugin_upload_ok_activation_nonce_missing": {
         "id": "install_plugin: upload OK tapi nonce aktivasi tidak ditemukan — aktivasi manual.",
         "en": "install_plugin: upload OK but the activation nonce was not found — activation manual.",

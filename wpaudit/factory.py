@@ -508,8 +508,17 @@ def format_factory_report(result):
                             record.get("id"), record.get("method"),
                             ", reused" if record.get("reused") else ""))
         else:
-            lines.append("  %s: NOT created -- see manual step below"
-                         % key)
+            first_error = ""
+            for instruction in result.get("manual") or []:
+                if instruction.get("object_key") == key:
+                    attempts = instruction.get("attempts") or []
+                    if attempts:
+                        first_error = " -- first error: %s" % attempts[0]
+                    break
+            lines.append("  %s: NOT created%s -- see manual step below"
+                         % (key, first_error))
+        for note in record.get("setup") or []:
+            lines.append("    setup: %s" % note)
     for name, record in (result.get("shortcodes") or {}).items():
         if record.get("id") is not None:
             lines.append("  shortcode [%s]: seeded post id %s (%s)"
@@ -870,10 +879,32 @@ TYPE_SPECS = {
                 # verified against Red_Item::create / Red_Item_Sanitize
                 # in redirection 5.10.1 -- url + action_data.url +
                 # action_code 301 (+ action_type/match_type 'url') and
-                # group_id 1 (the default group created on install).
-                # The handler returns the whole redirect list, so the
-                # created id comes from the list (see
+                # group_id of an EXISTING group. The handler returns
+                # the whole redirect list, so the created id comes
+                # from the list item matching the payload url (see
                 # _extract_created_id).
+                # A redirect needs an EXISTING group: the lab's
+                # Redirection setup wizard may never have run, so the
+                # default group 1 may not exist (route_create then
+                # answers "Invalid group when creating redirect").
+                # Create (or reuse) a canary group first and thread
+                # its id into the redirect payload as {setup.group_id}.
+                "setup_candidates": [
+                    {
+                        "route": "/wp-json/redirection/v1/group",
+                        "payload": {
+                            "name": "wp-audit test group "
+                                    "WP-AUDIT-FACTORY-RULE",
+                            "moduleId": 1,
+                        },
+                        "lookup": True,
+                        "expect": {
+                            "name": "wp-audit test group "
+                                    "WP-AUDIT-FACTORY-RULE",
+                        },
+                        "capture": "group_id",
+                    },
+                ],
                 "rest_candidates": [
                     {
                         "route": "/wp-json/redirection/v1/redirect",
@@ -885,7 +916,7 @@ TYPE_SPECS = {
                             "action_code": 301,
                             "action_type": "url",
                             "match_type": "url",
-                            "group_id": 1,
+                            "group_id": "{setup.group_id}",
                         },
                     },
                 ],
@@ -2095,17 +2126,30 @@ def ensure_theme_fixtures(lab_url, admin_cookies, theme_type, slug,
 # ---------------------------------------------------------------------------
 
 
-def _extract_created_id(item):
-    """Pull a created object id out of a REST/AJAX answer, or None."""
+def _extract_created_id(item, expect=None):
+    """Pull a created object id out of a REST/AJAX answer, or None.
+
+    ``expect`` is {field: value} identifying the object that was just
+    created (usually derived from the payload: url, title, name or
+    slug). Some create handlers return the whole collection instead of
+    the new object (e.g. Redirection's route_create returns the
+    redirect list) -- then only an item MATCHING the expectation
+    counts. Without an expectation a list proves nothing (taking the
+    highest id would attribute somebody else's object to this run:
+    a POST that only returns the current list, e.g. Redirection's
+    route_create called without a ``url``, must not count as created).
+    """
     if isinstance(item, list):
-        # Some create handlers return the whole collection instead of
-        # the new object (e.g. Redirection's route_create returns the
-        # redirect list). The just-created object is the newest one:
-        # take the highest id.
-        ids = [entry.get("id") for entry in item
-               if isinstance(entry, dict)
-               and isinstance(entry.get("id"), int)]
-        return max(ids) if ids else None
+        if not expect:
+            return None
+        for entry in item:
+            if not isinstance(entry, dict):
+                continue
+            if all(str(entry.get(key)) == str(value)
+                   for key, value in expect.items()):
+                if isinstance(entry.get("id"), int):
+                    return entry["id"]
+        return None
     if isinstance(item, dict):
         if isinstance(item.get("id"), int):
             return item["id"]
@@ -2121,36 +2165,94 @@ def _extract_created_id(item):
     return None
 
 
+def _resolve_setup_placeholders(value, setup_values):
+    """Fill ``{setup.<key>}`` placeholders from captured setup values.
+
+    Recurses into dicts/lists; leaves unknown placeholders untouched
+    so the caller can detect them and skip the candidate.
+    """
+    if isinstance(value, str):
+        # A whole-string placeholder keeps its type (group_id stays an
+        # int in the payload); a placeholder inside a longer string is
+        # substituted textually.
+        whole = re.fullmatch(r"\{setup\.([A-Za-z0-9_]+)\}", value)
+        if whole and whole.group(1) in (setup_values or {}):
+            return setup_values[whole.group(1)]
+        for key, val in (setup_values or {}).items():
+            value = value.replace("{setup.%s}" % key, str(val))
+        return value
+    if isinstance(value, dict):
+        return {k: _resolve_setup_placeholders(v, setup_values)
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_resolve_setup_placeholders(v, setup_values)
+                for v in value]
+    return value
+
+
+def _has_unresolved_setup_placeholder(value):
+    """True when any ``{setup.<key>}`` placeholder is still present."""
+    if isinstance(value, str):
+        return "{setup." in value
+    if isinstance(value, dict):
+        return any(_has_unresolved_setup_placeholder(v)
+                   for v in value.values())
+    if isinstance(value, list):
+        return any(_has_unresolved_setup_placeholder(v) for v in value)
+    return False
+
+
 def _normalize_rest_route(route):
     """Make a REST route callable: clean regex groups, add /wp-json/.
 
+    Delegates to :func:`wpaudit.restns.clean_rest_route` (shared with
+    the binder, so probes and factory attempts hit the same URLs).
     Discovered entry names arrive bare (``redirection/v1/redirect``)
     and may still carry WP regex groups (``(?P<id>[\\d]+)``) -- both
     used to go into the URL verbatim, so every factory REST attempt
     404d even with a correct namespace. Full ``/wp-json/...`` paths
-    pass through unchanged. Mirrors binder._clean_rest_route plus
-    the prefix guard.
+    pass through unchanged.
     """
-    text = str(route or "").strip()
-    text = re.sub(r"\(\?P<[^>]+>[^)]+\)", "1", text)
-    text = re.sub(r"\([^)]*\)", "1", text)
-    text = text.lstrip("/")
-    if not text.startswith("wp-json/"):
-        text = "wp-json/" + text
-    return "/" + text
+    from .restns import clean_rest_route as _shared_clean
+    return _shared_clean(route)
 
 
-def _try_rest_create(lab_url, jar_path, route, payload):
-    """POST a payload to one REST route. Return (id_or_None, note)."""
+def _expect_from_payload(payload):
+    """Derive the {field: value} identifying a just-created object.
+
+    First identifying string field of the payload, in priority order:
+    url, title, name, slug. Used to match the created item inside a
+    list response (see :func:`_extract_created_id`).
+    """
+    for key in ("url", "title", "name", "slug"):
+        value = (payload or {}).get(key)
+        if isinstance(value, str) and value:
+            return {key: value}
+    return None
+
+
+def _try_rest_create(lab_url, jar_path, route, payload, expect=None):
+    """POST a payload to one REST route. Return (id_or_None, note).
+
+    ``expect`` overrides the payload-derived identity used to match
+    the created item inside a list response. A 200 that only returns
+    the current collection (no matching item) is a failure, not a
+    silent success.
+    """
     route = _normalize_rest_route(route)
     status, item = _rest(lab_url, jar_path, "POST", route, payload)
-    created_id = _extract_created_id(item)
+    created_id = _extract_created_id(
+        item, expect if expect is not None
+        else _expect_from_payload(payload))
     if status in (200, 201) and created_id is not None:
         return created_id, "REST %s -> HTTP %s, id %s" % (
             route, status, created_id)
     detail = ""
     if isinstance(item, dict) and item.get("code"):
         detail = " (%s: %s)" % (item.get("code"), item.get("message", ""))
+    elif isinstance(item, list):
+        detail = (" (list of %d, no item matched the created object)"
+                  % len(item))
     return None, "REST %s -> HTTP %s%s" % (route, status, detail)
 
 
@@ -2307,8 +2409,11 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
               "attempts": []}
     attempts = []
 
-    def _fail(note):
-        attempts.append(note)
+    def _fail(step, note):
+        # Attempts are shown grouped by step in the manual block, so a
+        # long log reads as a story (setup -> known REST -> discovered
+        # REST -> CPT -> AJAX) instead of an undifferentiated dump.
+        attempts.append("[%s] %s" % (step, note))
         record["attempts"] = attempts
 
     # --- 0. reuse an equivalent object that already exists -----------
@@ -2317,7 +2422,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                                   discovered_cpts, state, slug, plugin_type)
     except Exception as exc:
         existing = None
-        _fail("cache search failed: %s" % exc)
+        _fail("reuse", "cache search failed: %s" % exc)
     if existing is not None:
         found_id, found_route = existing
         record.update({"id": found_id, "reused": True, "method": "reused",
@@ -2328,7 +2433,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
 
     # --- manual-only objects skip automation entirely -----------------
     if obj_spec.get("automation") == "none":
-        _fail("no automated creation method for this object type")
+        _fail("manual-only", "no automated creation method for this object type")
         return record, render_manual_instruction(
             slug, plugin_type, obj_spec, attempts)
 
@@ -2345,9 +2450,50 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                                "route": "/wp-json/wp/v2/media",
                                "detail": "uploaded %s" % DUMMY_PNG_NAME})
                 return record, None
-            _fail("REST media upload -> HTTP %s" % status)
+            _fail("media", "REST media upload -> HTTP %s" % status)
         except Exception as exc:
-            _fail("REST media upload failed: %s" % exc)
+            _fail("media", "REST media upload failed: %s" % exc)
+
+    # --- 0b. setup steps: prerequisites the object needs ---------------
+    # Some objects cannot be created until a prerequisite exists (a
+    # Redirection redirect needs a group; a group is created through
+    # its own REST route). Each setup step may look up an existing item
+    # first (``lookup``), so re-runs stay idempotent -- Redirection's
+    # Red_Group::create has no duplicate-name check. The captured id
+    # is threaded into later payloads as {setup.<key>}.
+    setup_values = {}
+    setup_notes = []
+    record["setup"] = setup_notes
+    for step in obj_spec.get("setup_candidates") or []:
+        route = step.get("route") or ""
+        payload = dict(step.get("payload") or {})
+        expect = step.get("expect") or _expect_from_payload(payload)
+        capture = step.get("capture") or ""
+        found_id = None
+        if step.get("lookup"):
+            try:
+                _status, _items = _rest(lab_url, jar_path, "GET",
+                                        _normalize_rest_route(route))
+                found_id = _extract_created_id(_items, expect)
+            except Exception:
+                found_id = None
+            if found_id is not None:
+                setup_notes.append("%s already exists (id %s) -- reused"
+                                   % (route, found_id))
+        if found_id is None:
+            try:
+                created_id, note = _try_rest_create(lab_url, jar_path,
+                                                    route, payload,
+                                                    expect=expect)
+            except Exception as exc:
+                created_id, note = None, "REST %s failed: %s" % (route, exc)
+            if created_id is not None:
+                found_id = created_id
+                setup_notes.append(note)
+            else:
+                _fail("setup", note)
+        if found_id is not None and capture:
+            setup_values[capture] = found_id
 
     # --- 1. known plugin REST routes from the type spec --------------
     # Curated routes with exact payloads -- tried FIRST, so a
@@ -2356,6 +2502,11 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
     for candidate in obj_spec.get("rest_candidates") or []:
         route = candidate.get("route") or ""
         payload = dict(candidate.get("payload") or {})
+        payload = _resolve_setup_placeholders(payload, setup_values)
+        if _has_unresolved_setup_placeholder(payload):
+            _fail("known REST", "REST %s skipped: missing setup value "
+                  "(prerequisite step failed)" % route)
+            continue
         payload.setdefault("title", obj_spec.get("title")
                            or "wp-audit test %s %s" % (key, canary))
         try:
@@ -2363,7 +2514,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                                                 payload)
         except Exception as exc:
             created_id, note = None, "REST %s failed: %s" % (route, exc)
-        _fail(note)
+        _fail("known REST", note)
         if created_id is not None:
             record.update({"id": created_id, "created": True,
                            "method": "rest-plugin", "route": route,
@@ -2381,14 +2532,14 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                       "content": obj_spec.get("content") or canary,
                       "status": "publish"}
         if skipped:
-            _fail("REST %s: skipped file fields %s (need multipart)"
+            _fail("discovered REST", "REST %s: skipped file fields %s (need multipart)"
                   % (route, ", ".join(skipped)))
         try:
             created_id, note = _try_rest_create(lab_url, jar_path, route,
                                                 fields)
         except Exception as exc:
             created_id, note = None, "REST %s failed: %s" % (route, exc)
-        _fail(note)
+        _fail("discovered REST", note)
         if created_id is not None:
             record.update({"id": created_id, "created": True,
                            "method": "rest-plugin", "route": route,
@@ -2404,7 +2555,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
             created_id, route, note = (
                 None, "/wp-json/wp/v2/%s" % post_type,
                 "CPT %s failed: %s" % (post_type, exc))
-        _fail(note)
+        _fail("CPT", note)
         if created_id is not None:
             record.update({"id": created_id, "created": True,
                            "method": "rest-cpt", "route": route,
@@ -2433,7 +2584,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
             fields = {"title": obj_spec.get("title")
                       or "wp-audit test %s %s" % (key, canary)}
         if skipped:
-            _fail("AJAX %s: skipped file fields %s (need multipart)"
+            _fail("AJAX", "AJAX %s: skipped file fields %s (need multipart)"
                   % (action, ", ".join(skipped)))
         try:
             created_id, note = _try_ajax_create(
@@ -2441,7 +2592,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                 admin_page=obj_spec.get("admin_page"))
         except Exception as exc:
             created_id, note = None, "AJAX %s failed: %s" % (action, exc)
-        _fail(note)
+        _fail("AJAX", note)
         if created_id is not None:
             record.update({"id": created_id, "created": True,
                            "method": "ajax",
@@ -2458,7 +2609,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                 admin_page=obj_spec.get("admin_page"))
         except Exception as exc:
             created_id, note = None, "AJAX %s failed: %s" % (action, exc)
-        _fail(note)
+        _fail("known AJAX", note)
         if created_id is not None:
             record.update({"id": created_id, "created": True,
                            "method": "ajax", "detail": note})

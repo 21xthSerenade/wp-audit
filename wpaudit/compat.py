@@ -883,6 +883,7 @@ def format_compat_banner(result):
                         entry.get("have") or "unknown",
                         entry.get("reason") or "no reason recorded"))
     if not result.get("gaps") and not result.get("unresolved"):
-        lines.append("  All declared requirements satisfied — no "
-                     "install needed.")
+        lines.append("  All declared requirements satisfied — lab "
+                     "WordPress/PHP are new enough (no lab upgrade needed; "
+                     "this is about the lab, not the plugin install).")
     return lines

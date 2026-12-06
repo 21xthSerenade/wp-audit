@@ -30,7 +30,9 @@ downloads anything, or runs wp-cli.
 Run:  python3 -m unittest tests.test_lab_install -v   (from repo root)
 """
 
+import contextlib
 import http.server
+import io
 import os
 import sys
 import tempfile
@@ -162,6 +164,52 @@ class _StubWPActiveHandler(_StubWPHandler):
             super().do_GET()
 
 
+class _StubWPAlreadyExistsHandler(_StubWPHandler):
+    """Upload POST is refused with "Destination folder already
+    exists." — the plugin is already on disk, so the install must
+    continue to activation instead of failing (2026-12-07 phone lab:
+    the Redirection audit died here even though the plugin was
+    installed and active)."""
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        length = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(length)
+        if (parsed.path == "/wp-admin/update.php"
+                and query.get("action") == ["upload-plugin"]
+                and query.get("_wpnonce") == [UPLOAD_NONCE]):
+            self._send_html(
+                200, "<html><body>Destination folder already exists."
+                     "</body></html>")
+        else:
+            self.send_response(403)
+            self.end_headers()
+
+
+class _StubWPUploadErrorHandler(_StubWPHandler):
+    """Upload POST answers 200 with an error page (no success wording)
+    — the failure log must show the actual reason, not just the HTTP
+    status (2026-12-07 phone lab: "install_plugin failed in step
+    upload (HTTP 200)" with no clue why)."""
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        length = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(length)
+        if (parsed.path == "/wp-admin/update.php"
+                and query.get("action") == ["upload-plugin"]
+                and query.get("_wpnonce") == [UPLOAD_NONCE]):
+            self._send_html(
+                200, "<html><body><div class='error'><p><strong>"
+                     "Upload failed.</strong> The uploaded file exceeds "
+                     "the maximum upload size.</p></div></body></html>")
+        else:
+            self.send_response(403)
+            self.end_headers()
+
+
 class LabInstallTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -228,6 +276,53 @@ class LabInstallTest(unittest.TestCase):
                 zip_path = self._make_zip(tmp)
                 self.assertTrue(lab_mod.install_plugin(
                     "http://127.0.0.1:%d" % port, jar, zip_path))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def _run_with_handler(self, handler_cls):
+        server = http.server.HTTPServer(("127.0.0.1", 0), handler_cls)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, "http://127.0.0.1:%d" % port
+
+    def test_install_continues_when_folder_already_exists(self):
+        """The upload is refused because the folder exists, but the
+        plugin is already on disk — the install continues to the
+        activation step and returns True instead of failing."""
+        server, lab_url = self._run_with_handler(
+            _StubWPAlreadyExistsHandler)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                jar = os.path.join(tmp, "cookies-admin.txt")
+                zip_path = self._make_zip(tmp)
+                self.assertTrue(
+                    lab_mod.install_plugin(lab_url, jar, zip_path))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_upload_failure_prints_the_real_reason(self):
+        """A 200 without success wording prints the cleaned WordPress
+        answer, so the log shows WHY the upload failed."""
+        server, lab_url = self._run_with_handler(
+            _StubWPUploadErrorHandler)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                jar = os.path.join(tmp, "cookies-admin.txt")
+                zip_path = self._make_zip(tmp)
+                captured = io.StringIO()
+                with contextlib.redirect_stdout(captured):
+                    result = lab_mod.install_plugin(
+                        lab_url, jar, zip_path)
+                self.assertFalse(result)
+                out = captured.getvalue()
+                self.assertIn("upload response:", out)
+                self.assertIn("The uploaded file exceeds the maximum "
+                              "upload size", out)
+                self.assertNotIn("<div", out)
         finally:
             server.shutdown()
             server.server_close()

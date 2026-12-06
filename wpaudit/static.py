@@ -504,7 +504,8 @@ def analyze(root_dir):
             None)
         if rest_pat is not None:
             content = "\n".join(lines)
-            for match in rest_pat["_re"].finditer(content):
+            rest_matches = list(rest_pat["_re"].finditer(content))
+            for match_no, match in enumerate(rest_matches):
                 line_idx = content[:match.start()].count("\n")
                 name = _extract_name(match, rest_pat)
                 # Resolve a variable/constant namespace (e.g.
@@ -520,7 +521,17 @@ def analyze(root_dir):
                 if key in seen_entries:
                     continue
                 seen_entries.add(key)
-                block = "\n".join(lines[line_idx:line_idx + REST_BLOCK_LINES])
+                # The 20-line window must NOT swallow the NEXT
+                # register_rest_route: routes in real plugins sit
+                # ~20 lines apart, so the old window regularly leaked
+                # the neighbour's methods (and callback) into this
+                # entry -- a GET-only route then looked POST-capable
+                # and the factory/binder tried doomed POSTs at it.
+                block_end = line_idx + REST_BLOCK_LINES
+                if match_no + 1 < len(rest_matches):
+                    next_line = content[:rest_matches[match_no + 1].start()].count("\n")
+                    block_end = min(block_end, next_line)
+                block = "\n".join(lines[line_idx:block_end])
                 entry = {
                     "type": "rest",
                     "name": name,
