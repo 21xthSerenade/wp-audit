@@ -1,19 +1,26 @@
 # Commands
 
-The full command reference for wp-audit v0.1.0. Run `wp-audit --help` for the same list on your machine. Commands marked **(v1.1 stub)** answer with their design, not fake results.
+The full command reference for wp-audit v0.1.0. Run `wp-audit --help` for the same list on your machine. The only command still an honest stub is `wp-audit sync` (multi-device sync needs a server, and none exists — it answers with a clear message, not fake results).
 
 ## Audits
 
 ```sh
 wp-audit <slug>                        # full audit: fetch → static → dynamic → verdict → report
 wp-audit theme <slug>                  # theme audit (same flow, theme data sources)
+wp-audit <path-to-zip>                 # audit a local plugin/theme zip (same flow; slug/kind/version read from the zip headers)
+wp-audit --zip <path>                  # same, explicit flag
+wp-audit --url <url>                   # audit a zip from a direct download URL (Google Drive share links converted automatically)
 wp-audit --static-only <slug>          # static-only — no dynamic phase, no lab
 wp-audit --dry-run <slug>              # audit plan without executing anything
 wp-audit --quiet <slug>                # log to file only, not to screen
 wp-audit --offline <slug>              # cached data only, no network
 wp-audit --max-time 30m <slug>         # time-box the audit (30m | 2h | 90s); checkpoints + stops cleanly
-wp-audit --tactics 20000 <slug>        # tactic budget (1–99,999; default 50,000)
-wp-audit --tactics max <slug>          # tactic budget = 99,999
+wp-audit --tactics 20000 <slug>        # tactic budget (1–132,125; default 50,000)
+wp-audit --tactics max <slug>          # tactic budget = 132,125
+wp-audit --preset quick|full|deep <slug>  # audit preset: budget + vector set (overrides --tactics for the budget)
+#   quick = 10,000 tactics, core vectors only; full = 50,000 tactics, default vectors;
+#   deep = 132,125 tactics, all vectors. The interactive menu asks for a preset
+#   at the end of the audit flow instead of a tactics number.
 wp-audit --allow-destructive <slug>    # allow destructive probes (delete/overwrite); lab-only
 wp-audit <slug> --out <dir>            # custom audit output directory
 wp-audit <slug> --lab-url <url>        # lab URL (must be localhost unless --allow-remote-lab)
@@ -60,7 +67,7 @@ wp-audit results --show interesting [--slug <slug>]   # query the SQLite results
 ```sh
 wp-audit ledger                        # parked findings
 wp-audit ledger show <n>
-wp-audit hunt [--category <low|medium|high|critical>] [--count <n>]   # COLD shortlist
+wp-audit hunt [--category <low|medium|high|critical>] [--count <n>] [--re-audit]   # COLD shortlist
 wp-audit stats                         # scoreboard (audits, findings per severity, parked, credits)
 wp-audit portfolio                     # all lab-confirmed findings + changelog credits in one file
 wp-audit disclose <slug> <audit-dir>   # vendor disclosure draft (email, fix suggestion, 90 days, credit)
@@ -71,9 +78,20 @@ wp-audit watchlist check
 wp-audit watchlist list
 wp-audit guard learn <slug> <id> "<reason>"  # mark a false positive so re-audits skip it
 wp-audit guard list <slug>
+wp-audit submissions add --slug <slug> --plugin-version <ver> --class <class> --cvss <score>  # record a Patchstack submission
+wp-audit submissions list [--status <status>] [--slug <slug>]
+wp-audit submissions update <id> --status <status> [--report-id <id>] [--cvss <score>] [--notes "<text>"]
+wp-audit submissions summary  # counts by status + rejection-rate hint for the Patchstack cooldown rule
 wp-audit autopilot --category high --count 5  # hunt → queue → 4-stage audit → retest → notify
 wp-audit digest                        # daily digest (hunt summary — schedulable via cron)
+wp-audit round-report [audits-dir] [--out <file>] [--ledger <path>] [--title <text>]   # one summary markdown for a whole round (per-target verdict, confirmed by severity, parked, clean)
 ```
+
+Ledger rule: the ledger is a parking lot, not a retest queue — retesting parked findings is the hunter's own job during a hunt. The ledger starts EMPTY before a hunt.
+
+Submission tracker: `wp-audit submissions` ships empty — no submission records are bundled with the tool. Records live only in the user's own local state file (`~/.config/wp-audit/submissions.json`, mode 0600); the user adds and edits them manually. The summary shows counts by status and the rejection rate over decided reports (accepted + rejected; duplicates excluded) — at 50% or more with at least 10 decided reports, Patchstack applies a one-month cooldown.
+
+Hunt dedupe: slugs already audited at the latest released version are skipped (reason listed in the shortlist file under "Skipped by hunt dedupe", and the freed slot is backfilled from the pool); a newer version since the last audit makes the slug a re-audit candidate. `--re-audit` includes already-audited slugs anyway. If the version fetch fails, the candidate is included with a note — never silently skipped.
 
 ## HackerOne & bounty helpers
 
@@ -81,14 +99,17 @@ wp-audit digest                        # daily digest (hunt summary — schedula
 wp-audit h1-ready <finding-dir>                    # HackerOne readiness check
 wp-audit h1-ready <slug> <finding> --program <name>
 wp-audit bounty <program> <severity>               # bounty ESTIMATE only, not a payout promise
-wp-audit bounty gitlab critical --cvss 9.8
+wp-audit bounty automattic critical --cvss 9.8
 ```
+
+HackerOne mode in wp-audit covers WordPress plugins that run in the local lab only (example: Automattic). Other programs (Airbnb, PayPal, Shopify, GitLab, and any non-WordPress target) are automatically rejected.
 
 ## Lab
 
 ```sh
 wp-audit lab up            # check → install → verify → start (idempotent)
 wp-audit lab setup         # same as lab up
+wp-audit lab up --profile woocommerce|multisite|lms   # pre-install profile dependencies after up
 wp-audit lab status        # check only, without starting anything
 wp-audit lab doctor        # lab diagnosis + fix-it list
 wp-audit lab snapshot      # snapshot lab DB + uploads before an audit
@@ -110,7 +131,8 @@ wp-audit completions bash|zsh        # shell completions
 wp-audit selftest                    # installation, dependencies, tools, lab, telegram
 wp-audit telegram test               # test Telegram notification (auto-deletes)
 wp-audit notify test                 # same, via the notify path
-wp-audit doctor                      # 8-check headless CLI self-test (no lab, no execution)
+wp-audit doctor                      # 9-check headless CLI self-test (no lab, no execution)
+wp-audit doctor --update-manifest    # regenerate data/integrity.json after a probe-library / CVE-corpus update
 wp-audit clean --dry-run
 wp-audit clean --older-than 30
 wp-audit backup                      # back up state
@@ -118,14 +140,10 @@ wp-audit --version
 wp-audit --help
 ```
 
-## v1.1 stubs (honest — design only, no fake results)
+## Still stub (honest — no fake results)
 
 ```sh
-wp-audit update-db                   # CVE-corpus refresh (real — rebuilds data/cve_corpus.sqlite3)
-wp-audit todo
 wp-audit sync export wp-audit-state.tar.gz
-wp-audit skillgap <slug>
-wp-audit pdf report <finding-dir>
 ```
 
-`wp-audit update-db` today reports data-file ages and refuses to pretend a refresh happened. See [CVE mining & update-db](CVE-mining-and-update-db.md).
+Multi-device sync genuinely needs a server, and none exists — the command answers with a clear message (exit 2). Everything else listed as a stub in earlier versions is real in v1.1: `wp-audit update-db` refreshes the corpus and re-derives all four artifacts (see [CVE mining & update-db](CVE-mining-and-update-db.md)), and `todo`, `skillgap`, and `pdf report` are real commands.

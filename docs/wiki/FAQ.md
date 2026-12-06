@@ -31,11 +31,11 @@ They are computed from the data files at startup and verified by `wp-audit docto
 | Knowledge | Count (v0.1.0) |
 |---|---|
 | External tools (Stage 3) | 36 |
-| Dynamic probes (one curl each) | 4,163 |
-| Exploit templates | 50,400 |
+| Dynamic probes (one curl each) | 4,393 |
+| Exploit templates | 134,400 |
 | Distinct payloads | 1,517 |
 | Unique tactics (mutation engine) | 132,125 |
-| Attack vectors | 74 |
+| Attack vectors | 77 |
 | CVEs mined into the repo | 23,287 |
 
 ## Why is a finding PARKed instead of submitted?
@@ -48,7 +48,7 @@ A **finding** is lab-confirmed by a Stage 2 probe with passing controls. A **lea
 
 ## Can I use it for HackerOne?
 
-Yes, with care. `wp-audit h1-ready` checks trial-report budget, scope, duplicates, and evidence before a draft is written. PARK findings (static-only) do NOT count as lab-confirmed. The trial-report tracker models 3 pooled trial reports, refill on Triaged/Resolved, and a 90-day pause — verify the initial state against the HackerOne banner.
+Yes, with care. `wp-audit h1-ready` checks trial-report budget, scope, duplicates, and evidence before a draft is written. PARK findings (static-only) do NOT count as lab-confirmed. The trial-report tracker models 3 pooled trial reports, refill on Triaged/Resolved, and a 90-day pause — verify the initial state against the HackerOne banner. HackerOne mode in wp-audit covers WordPress plugins that run in the local lab only (example: Automattic). Other programs (Airbnb, PayPal, Shopify, GitLab, and any non-WordPress target) are automatically rejected.
 
 ## Does it work on narrow terminals?
 

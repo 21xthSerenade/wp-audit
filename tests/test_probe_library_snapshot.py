@@ -50,8 +50,12 @@ class TestProbeLibrarySnapshot(unittest.TestCase):
             probes._LIBRARY_CACHE = None
             try:
                 library = probes.load_library()
+                # The tiny unpacked library, plus the built-in generic
+                # probes (open-redirect, secret-exposure) that
+                # load_library() always merges in.
                 self.assertEqual(sorted(library.keys()),
-                                 ["probe-a", "probe-b"])
+                                 ["open-redirect", "probe-a", "probe-b",
+                                  "secret-exposure"])
                 self.assertTrue(os.path.exists(path))
             finally:
                 probes._library_path = old_path_fn

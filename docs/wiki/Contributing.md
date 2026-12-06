@@ -71,6 +71,7 @@ Map a plugin type (form, SEO, e-commerce, …) to its priority vectors. The per-
 - **Never put a secret in the repo.** The dummy lab password only exists in `config.py` with a clear LAB-ONLY comment, and is never used against a non-local host.
 - **Never claim a stub is done.** Stubs return a v1.1 message, not fake results. If you implement one, remove the stub and update the README roadmap + this wiki.
 - **Counts are live, not hardcoded.** If your change adds probes, payloads, exploits, tactics, or vectors, the info block picks them up automatically — and `wp-audit doctor` verifies the counts match a live recount. Don't hardcode numbers in docs; point at the live table in the README.
+- **Regenerate the integrity manifest after any data update.** If your change touches the probe library or the CVE corpus snapshots (`data/probe_library.json.gz.b64`, `data/cve_corpus.sqlite3.gz.b64.part*`), run `wp-audit doctor --update-manifest` and commit the regenerated `data/integrity.json` — otherwise `wp-audit doctor` fails on the stale checksums/counts.
 - **English only.** All docs, code comments, and user-facing strings are 100% English.
 - **Verify headless before opening a PR:** `python3 -m py_compile` on touched files, `python3 -m unittest discover -s tests`, `./wp-audit doctor`, `./wp-audit --version`.
 

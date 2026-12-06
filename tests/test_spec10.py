@@ -94,18 +94,17 @@ class TestMutationEngine(unittest.TestCase):
             self.assertIn("score", tactic)
             self.assertEqual(tactic["bug_class"], "xss")
 
-    def test_count_range_10k_99k_by_formula(self):
+    def test_count_range_10k_132125_by_formula(self):
         # Range check by formula (hash counting), NOT by materialising
         # 132k tactics: count_tactics keeps hashes only.
         # The engine really generates 132,125 tactics (72 templates x
-        # 12 operators, single/pair/triple chains), which exceeds the
-        # original spec #11 estimate of 10k-99,999, so the upper bound
-        # here is 200,000. The 99,999 cap still applies to the
-        # --tactics max budget (TACTICS_BUDGET_MAX), not to the
-        # engine's total.
+        # 12 operators, single/pair/triple chains) — the true total
+        # of the tactic space, so --tactics max (TACTICS_BUDGET_MAX)
+        # now equals that total. The upper bound here is 200,000.
         total = mutations.count_tactics("all")
         self.assertGreaterEqual(total, 10000)
         self.assertLessEqual(total, 200000)
+        self.assertEqual(total, 132125)
         print("total tactics (formula): %d" % total)
 
     def test_unknown_class(self):

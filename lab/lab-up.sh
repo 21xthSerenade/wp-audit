@@ -15,6 +15,20 @@
 #                                 what is missing → verify → start stack.
 #                                 Idempotent: what already exists/is running is skipped.
 #   lab-up.sh setup --dry-run   — show the install plan without executing it.
+#   lab-up.sh up --profile NAME — start the lab, then pre-install the
+#                                 common dependencies for one class of
+#                                 audit targets (NAME is woocommerce,
+#                                 multisite, or lms). Plugin installs
+#                                 use wp-cli; the multisite profile runs
+#                                 `wp core multisite-convert`. The
+#                                 profile contents live in
+#                                 wpaudit/lab_profiles.py — this script
+#                                 mirrors that list for standalone use.
+#                                 Without wp-cli the profile step fails
+#                                 with a clear message; run
+#                                 `wp-audit lab up --profile NAME`
+#                                 instead, which also has the wp-admin
+#                                 upload fallback.
 #   lab-up.sh help              — show help.
 #
 # Idempotent: if a service is ALREADY running, do NOT restart it — just
@@ -695,6 +709,78 @@ verify_all() {
     return 0
 }
 
+# --- lab profile: pre-install common dependencies for one class of targets ---
+# Source of truth for the profile contents is wpaudit/lab_profiles.py;
+# the lists below mirror it for standalone use of this script (wp-cli
+# only). The Python path (`wp-audit lab up --profile NAME`) additionally
+# falls back to the wp-admin upload path when wp-cli is missing.
+#   woocommerce: WooCommerce + official Stripe + PayPal gateways
+#   multisite:   no plugins — converts the lab into a network via
+#                `wp core multisite-convert` (subdirectory mode)
+#   lms:         LearnPress + official Course Review add-on
+profile_plugins() { # $1 = profile name; print space-separated plugin slugs
+    case "$1" in
+        woocommerce) echo "woocommerce woocommerce-gateway-stripe woocommerce-paypal-payments" ;;
+        lms) echo "learnpress learnpress-course-review" ;;
+        multisite) echo "" ;;
+        *) return 1 ;;
+    esac
+}
+
+install_profile() { # $1 = profile name; assumes the stack is already up
+    local profile="$1" slug rc=0
+    echo "== PROFILE — $profile =="
+    if [ "$DRY_RUN" = "1" ]; then
+        echo "(--dry-run: only shows the plan, does NOT execute anything)"
+        for slug in $(profile_plugins "$profile"); do
+            echo "  [dry-run] wp plugin install $slug --activate --path=\"$WP_DIR\""
+        done
+        if [ "$profile" = "multisite" ]; then
+            echo "  [dry-run] wp core multisite-convert --title=\"Lab Network\" --base=/ --path=\"$WP_DIR\""
+        fi
+        return 0
+    fi
+    if ! find_cmd wp >/dev/null 2>&1; then
+        echo "Profile $profile needs wp-cli, which is not installed."
+        echo "Install it first (lab-up.sh setup installs wp-cli), or run:"
+        echo "  wp-audit lab up --profile $profile"
+        echo "(that path also has the wp-admin upload fallback)."
+        return 1
+    fi
+    if [ "$profile" = "multisite" ]; then
+        if [ "$(wp config get MULTISITE --path="$WP_DIR" 2>/dev/null)" = "1" ]; then
+            echo "Multisite ... already a network, skipping convert."
+            return 0
+        fi
+        echo "Converting the lab into a multisite network (subdirectory mode) ..."
+        if (cd "$WP_DIR" && wp core multisite-convert --title="Lab Network" --base=/ 2>&1 | tail -n 10); then
+            echo "Multisite ... OK (network created; log in again, then create a subsite at /site2/)"
+        else
+            echo "Multisite ... FAILED (see above; or convert by hand: Tools -> Network Setup in the lab admin)"
+            return 1
+        fi
+        return 0
+    fi
+    for slug in $(profile_plugins "$profile"); do
+        if wp plugin is-installed "$slug" --path="$WP_DIR" >/dev/null 2>&1; then
+            if wp plugin is-active "$slug" --path="$WP_DIR" >/dev/null 2>&1; then
+                echo "  $slug ... already installed and active, skipping."
+            elif wp plugin activate "$slug" --path="$WP_DIR" >/dev/null 2>&1; then
+                echo "  $slug ... activated OK"
+            else
+                echo "  $slug ... FAILED to activate"
+                rc=1
+            fi
+        elif wp plugin install "$slug" --activate --path="$WP_DIR" 2>&1 | tail -n 3; then
+            echo "  $slug ... OK"
+        else
+            echo "  $slug ... FAILED to install"
+            rc=1
+        fi
+    done
+    return "$rc"
+}
+
 # --- commands --------------------------------------------------------------
 
 cmd_check() {
@@ -740,6 +826,9 @@ cmd_up() {
         echo "WordPress ... DOWN (HTTP $(http_code) at $LAB_URL)"
         rc=1
     fi
+    if [ -n "$PROFILE" ] && [ "$rc" = "0" ]; then
+        install_profile "$PROFILE" || rc=1
+    fi
     return "$rc"
 }
 
@@ -771,6 +860,9 @@ cmd_setup() {
         install_wordpress || install_fail=1
     fi
     if [ "$DRY_RUN" = "1" ]; then
+        if [ -n "$PROFILE" ]; then
+            install_profile "$PROFILE"
+        fi
         echo "== PLAN COMPLETE (dry-run) =="
         echo "Nothing was installed/changed. Run without --dry-run to execute:"
         echo "  $0 setup"
@@ -789,10 +881,15 @@ cmd_setup() {
 
     # --- STEP 3: VERIFY ---
     verify_all
+    local rc=$?
+    if [ -n "$PROFILE" ] && [ "$rc" = "0" ]; then
+        install_profile "$PROFILE" || rc=1
+    fi
+    return "$rc"
 }
 
 usage() {
-    echo "Usage: lab-up.sh [check|status|setup|up|help] [--dry-run]"
+    echo "Usage: lab-up.sh [check|status|setup|up|help] [--dry-run] [--profile NAME]"
     echo "  check      STEP 1 only: check each component (PHP, MariaDB/MySQL,"
     echo "             WordPress, wp-cli), without install/start and without"
     echo "             creating files. Exits 0 when all are installed, 1 when any is"
@@ -801,6 +898,12 @@ usage() {
     echo "  setup, up  (default) full bootstrap: check → install what is missing"
     echo "             → start stack → verify. Idempotent."
     echo "  --dry-run  with setup/up: show the install plan without executing"
+    echo "  --profile NAME  with up/setup: after the lab is up, pre-install the"
+    echo "             common dependencies for one class of targets:"
+    echo "             woocommerce (store + Stripe + PayPal gateways),"
+    echo "             multisite (convert the lab into a network),"
+    echo "             lms (LearnPress + Course Review add-on)."
+    echo "             Needs wp-cli; without it, use wp-audit lab up --profile NAME."
     echo "  help       show this help"
     echo "Env: WP_DIR WP_HOST WP_PORT LAB_URL MYSQL_HOST MYSQL_PORT"
     echo "     WP_AUDIT_LOG_DIR MYSQLD_CMD PHP_CMD MYSQLD_PATTERN PHP_PATTERN"
@@ -810,9 +913,18 @@ usage() {
 
 # --- argument parser ---------------------------------------------------------
 MODE=""
+PROFILE=""
+PROFILE_NEXT=0
 for arg in "$@"; do
+    if [ "$PROFILE_NEXT" = "1" ]; then
+        PROFILE="$arg"
+        PROFILE_NEXT=0
+        continue
+    fi
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
+        --profile) PROFILE_NEXT=1 ;;
+        --profile=*) PROFILE="${arg#--profile=}" ;;
         check|status|setup|up|help|--help|-h)
             if [ -z "$MODE" ]; then MODE="$arg"; else
                 echo "Unknown command: $arg" >&2; usage >&2; exit 2
@@ -823,7 +935,17 @@ for arg in "$@"; do
             ;;
     esac
 done
+if [ "$PROFILE_NEXT" = "1" ]; then
+    echo "Missing profile name after --profile" >&2; usage >&2; exit 2
+fi
 MODE="${MODE:-up}"
+case "$PROFILE" in
+    ""|woocommerce|multisite|lms) ;;
+    *)
+        echo "Unknown lab profile: $PROFILE (available: woocommerce, multisite, lms)" >&2
+        usage >&2; exit 2
+        ;;
+esac
 
 case "$MODE" in
     check)  cmd_check ;;

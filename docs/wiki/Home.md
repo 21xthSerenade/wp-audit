@@ -11,11 +11,11 @@ All counts are computed from the data files at startup, never hardcoded. Verify 
 | Knowledge | Count |
 |---|---|
 | External tools (Stage 3) | 36 |
-| Dynamic probes (one curl each) | 4,163 |
-| Exploit templates | 50,400 |
+| Dynamic probes (one curl each) | 4,393 |
+| Exploit templates | 134,400 |
 | Distinct payloads | 1,517 |
 | Unique tactics (mutation engine) | 132,125 |
-| Attack vectors | 74 |
+| Attack vectors | 77 |
 | Skills codified as data | 35 (1,941 checklist items) |
 | CVEs mined into the repo | 23,287 — see [CVE mining & update-db](CVE-mining-and-update-db.md) |
 
@@ -44,4 +44,4 @@ All counts are computed from the data files at startup, never hardcoded. Verify 
 - Repository: https://github.com/21xthSerenade/wp-audit
 - README: https://github.com/21xthSerenade/wp-audit/blob/main/README.md
 - Contributing guide: https://github.com/21xthSerenade/wp-audit/blob/main/CONTRIBUTING.md
-- License: MIT
+- License: Apache 2.0

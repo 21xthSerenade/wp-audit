@@ -65,7 +65,7 @@ wp-audit --version
 wp-audit --help
 wp-audit --dry-run redirection   # audit plan only — executes nothing
 wp-audit --static-only redirection
-wp-audit doctor                  # 8-check headless self-test
+wp-audit doctor                  # 9-check headless self-test
 wp-audit settings show
 ```
 

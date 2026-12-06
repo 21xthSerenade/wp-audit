@@ -21,7 +21,7 @@ wp-audit --static-only <slug>     # without the dynamic phase (no lab)
 wp-audit --dry-run <slug>         # plan only — no fetch/download/lab
 wp-audit --offline <slug>         # cached data only, no network
 wp-audit --max-time 30m <slug>    # time cap; on expiry -> checkpoint + clean stop
-wp-audit --tactics 20000 <slug>   # mutation-engine tactic budget (1..99999 / max)
+wp-audit --tactics 20000 <slug>   # mutation-engine tactic budget (1..132125 / max)
 wp-audit --allow-destructive <slug>  # allow delete/overwrite probes (lab-only)
 wp-audit lab up|setup|status|check|doctor|snapshot|restore
 wp-audit list | history <slug> | resume <slug> | recheck <slug>
@@ -134,7 +134,7 @@ the gate) | `DISCLOSE-TO-VENDOR` (lab-CONFIRMED but outside Patchstack scope)
 | CLI / entry | `wp-audit` (entry), `wpaudit/cli.py`, `wpaudit/config.py`, `wpaudit/utils.py` |
 | Fetch / freshness | `wpaudit/fetch.py` (`query_popular`, `fetch_plugin`, `fetch_theme`, `fetch_patchstack`, `fetch_cve_history`, `freshness_gate`) |
 | Static / diff / variants | `wpaudit/static.py`, `wpaudit/diff.py`, `wpaudit/variants.py`, `data/patterns.json` |
-| Matrix / profiler / enum | `data/attack_matrix.json` (74 vectors, 17 categories), `data/plugin_profiles.json`, `wpaudit/profiler.py`, `wpaudit/matrix.py`, `wpaudit/enum.py`, `wpaudit/second_order.py`, `wpaudit/collaborator.py`, `data/canaries.json`, `data/probe_chains.json`, `data/probe-dsl.md` |
+| Matrix / profiler / enum | `data/attack_matrix.json` (77 vectors, 17 categories), `data/plugin_profiles.json`, `wpaudit/profiler.py`, `wpaudit/matrix.py`, `wpaudit/enum.py`, `wpaudit/second_order.py`, `wpaudit/collaborator.py`, `data/canaries.json`, `data/probe_chains.json`, `data/probe-dsl.md` |
 | Dynamic / lab | `lab/lab-up.sh`, `wpaudit/lab.py`, `wpaudit/probes.py`, `wpaudit/sessions.py`, `wpaudit/replay.py`, `wpaudit/chains.py`, `data/probe_library.json` (39 probes, all have `vector_id`) |
 | Stage 3 | `wpaudit/stage3.py`, `wpaudit/wordlists.py`, `wpaudit/deps.py`, `data/semgrep-wp.yml`, `data/tools.json` (36 tools) |
 | Verdict / report | `wpaudit/cvss.py`, `wpaudit/cvss_builder.py`, `wpaudit/verdict.py`, `wpaudit/report.py`, `wpaudit/html_report.py`, `data/strict_gate.json` |
@@ -144,8 +144,8 @@ the gate) | `DISCLOSE-TO-VENDOR` (lab-CONFIRMED but outside Patchstack scope)
 | Config / lab ops | `wpaudit/toolconfig.py`, `wpaudit/doctor.py`, `wpaudit/selftest.py`, `wpaudit/snapshot.py`, `wpaudit/wpcore.py`, `wpaudit/maintenance.py`, `wpaudit/init_wizard.py` |
 | Settings / i18n | `wpaudit/settings.py`, `wpaudit/i18n.py` |
 | Ledger / stats / portfolio | `wpaudit/ledger.py`, `wpaudit/stats.py`, `wpaudit/portfolio.py`, `wpaudit/disclosure.py`, `wpaudit/hackerone.py` |
-| Spec #9 | `wpaudit/bisect.py`, `wpaudit/cve_probe.py`, `wpaudit/autopilot.py`, `wpaudit/digest.py`, `wpaudit/events.py`, `wpaudit/guarddb.py`, `wpaudit/depgraph.py` (stub v1.1) |
-| Spec #11 | `wpaudit/hotspots.py`, `wpaudit/audit_diff.py`, `wpaudit/vault.py`, `wpaudit/timeline.py`, `wpaudit/h1ready.py`, `wpaudit/bounty.py`, `wpaudit/destructive.py`, `wpaudit/changelog_mine.py`, `wpaudit/dna.py`, `wpaudit/audit_sessions.py`, `wpaudit/todo.py`/`sync.py`/`skillgap.py`/`pdf_export.py` (stub v1.1) |
+| Spec #9 | `wpaudit/bisect.py`, `wpaudit/cve_probe.py`, `wpaudit/autopilot.py`, `wpaudit/digest.py`, `wpaudit/events.py`, `wpaudit/guarddb.py`, `wpaudit/depgraph.py` (real in v1.1) |
+| Spec #11 | `wpaudit/hotspots.py`, `wpaudit/audit_diff.py`, `wpaudit/vault.py`, `wpaudit/timeline.py`, `wpaudit/h1ready.py`, `wpaudit/bounty.py`, `wpaudit/destructive.py`, `wpaudit/changelog_mine.py`, `wpaudit/dna.py`, `wpaudit/audit_sessions.py`, `wpaudit/todo.py`/`skillgap.py`/`pdf_export.py` (real in v1.1), `wpaudit/sync.py` (honest stub — needs a server) |
 | Spec #12 (CLI) | `wpaudit/ui.py`, `wpaudit/menu.py`, `wpaudit/banner.py`, `wpaudit/doctor_cli.py` |
 | Skills | `wpaudit/skills.py`, `data/skills/` (35 skills as JSON) |
 | Data | `data/attack_matrix.json`, `data/probe_library.json`, `data/patterns.json`, `data/plugin_profiles.json`, `data/scope_rules.json`, `data/strict_gate.json`, `data/tools.json`, `data/canaries.json`, `data/probe_chains.json`, `data/semgrep-wp.yml` |
@@ -245,7 +245,7 @@ def evaluate(finding, meta, ps, cvss_score, cvss_vector=None,
              dynamic_evidence=None, duplicate_notes=None,
              duplicate_check_result=None) -> dict  # strict gate + confidence
 def confidence_for(finding, dynamic_evidence=None, static_signals=1) -> str
-def duplicate_check(slug, version) -> dict
+def duplicate_check(slug, finding, fetch_fn, corpus_records=None) -> dict  # same-day duplicate check (REQUIRED before finalizing a finding); cross_check_corpus(slug, entries, version, corpus_records=None) -> list matches Patchstack entries against local CVE corpus records
 
 # report.py
 def render_report(audit_dir, data: dict) -> str   # write report.md + audit.json, return path
@@ -264,7 +264,7 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None, audit_dir=None,
 
 # settings.py
 DEFAULT_FOCUS = {"low": True, "medium": True, "high": True, "critical": True, "zero-day": True}
-DEFAULT_TACTICS_BUDGET = 50000   # range 10000..99999 (TACTICS_BUDGET_MAX = 99999)
+DEFAULT_TACTICS_BUDGET = 50000   # range 10000..132125 (TACTICS_BUDGET_MAX = 132125)
 def load_focus(config=None) -> dict
 def load_tactics_budget(config=None) -> int
 def parse_tactics_flag(spec, default=None) -> int
