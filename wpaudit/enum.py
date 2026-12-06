@@ -36,7 +36,11 @@ MATRIX_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 _METHOD_CONSTANTS = {
     "READABLE": ["GET"],
     "CREATABLE": ["POST"],
-    "EDITABLE": ["PUT", "PATCH"],
+    # WP core: EDITABLE = 'POST, PUT, PATCH, DELETE'. An earlier
+    # mapping listed only PUT/PATCH, so POST routes registered with
+    # EDITABLE (e.g. Redirection's POST /redirect create endpoint)
+    # were never recognised as POST-capable.
+    "EDITABLE": ["POST", "PUT", "PATCH", "DELETE"],
     "DELETABLE": ["DELETE"],
     "ALLMETHODS": ["GET", "POST", "PUT", "PATCH", "DELETE"],
 }
@@ -62,9 +66,13 @@ _AJAX_RE = re.compile(
     re.DOTALL,
 )
 
-# register_rest_route( 'namespace', '/route', ... ) pattern.
+# register_rest_route( 'namespace', '/route', ... ) pattern. The
+# namespace may be a quoted literal ('demo/v1'), a bare constant
+# (REDIRECTION_API_NAMESPACE) or a variable ($api_namespace) -- the
+# group accepts all three; the value is resolved to a literal by
+# restns.resolve_rest_namespace in enumerate_rest_routes.
 _REST_ROUTE_RE = re.compile(
-    r"""register_rest_route\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]""")
+    r"""register_rest_route\s*\(\s*['"]?([A-Za-z0-9_$/:.\- ]+?)['"]?\s*,\s*['"]([^'"]+)['"]""")
 
 # Inside a route args block: 'methods' => 'POST' / array('GET','POST') /
 # WP_REST_Server::READABLE (can be combined with |).
@@ -178,19 +186,21 @@ def _parse_methods(block):
     """Get the HTTP method list from a route args block.
 
     Recognizes literal 'GET'/'POST'/..., method arrays, and
-    WP_REST_Server::* constants. When not found, return ["GET"] as a
+    WP_REST_Server::* constants. A route often registers several
+    endpoint arrays (e.g. READABLE for GET, EDITABLE for the create
+    handler), so EVERY 'methods' entry in the block is collected,
+    not just the first -- otherwise a POST create endpoint hides
+    behind its GET list sibling. When not found, return ["GET"] as a
     safe guess (the REST route default is GET) and the caller must
     verify manually.
     """
-    m = _METHODS_RE.search(block)
-    if not m:
-        return ["GET"]
     methods = []
-    for token in _METHOD_TOKEN_RE.finditer(m.group(1)):
-        if token.group(1):  # WP_REST_Server::* constant
-            methods.extend(_METHOD_CONSTANTS[token.group(1)])
-        elif token.group(2):
-            methods.append(token.group(2))
+    for m in _METHODS_RE.finditer(block):
+        for token in _METHOD_TOKEN_RE.finditer(m.group(1)):
+            if token.group(1):  # WP_REST_Server::* constant
+                methods.extend(_METHOD_CONSTANTS[token.group(1)])
+            elif token.group(2):
+                methods.append(token.group(2))
     # Drop duplicates but keep order.
     seen = []
     for method in methods:
@@ -260,6 +270,8 @@ def enumerate_rest_routes(root_dir):
     string) or with a complex multi-endpoint array are only partly read
     \u2014 the results are candidates to check manually in the /wp-json/ index.
     """
+    from .restns import build_namespace_table, resolve_rest_namespace
+    namespace_table = build_namespace_table(root_dir)
     hasil = []
     for path in _php_files(root_dir):
         with open(path, encoding="utf-8", errors="ignore") as f:
@@ -270,7 +282,8 @@ def enumerate_rest_routes(root_dir):
             # The args block is limited to 3000 characters so it does not swallow the next route.
             block = text[m.end():min(akhir, m.end() + 3000)]
             hasil.append({
-                "namespace": m.group(1),
+                "namespace": resolve_rest_namespace(m.group(1),
+                                                    namespace_table),
                 "route": m.group(2),
                 "methods": _parse_methods(block),
                 "callback": _parse_callback(block),

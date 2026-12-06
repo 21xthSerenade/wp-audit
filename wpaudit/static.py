@@ -375,6 +375,11 @@ def analyze(root_dir):
     """
     patterns = load_patterns()
     root_dir = os.path.abspath(root_dir)
+    from .enum import _parse_methods as _rest_methods
+    from .restns import (
+        build_namespace_table_from_texts as _build_ns_table,
+        resolve_rest_namespace as _resolve_ns,
+    )
 
     # --- Collect all PHP files + count lines -------------------------
     php_files = []
@@ -416,6 +421,13 @@ def analyze(root_dir):
     ]
 
     func_index = _find_functions(php_files)
+
+    # REST namespaces written as variables/constants (e.g.
+    # $api_namespace in Redirection) resolve through this
+    # tree-wide symbol table (define() / $var = ... / const).
+    namespace_table = _build_ns_table(
+        {path: "\n".join(lines)
+         for path, lines in files_lines.items()})
 
     # --- Petakan entry point + sapu sink, file per file ------------------
     entry_points = []
@@ -495,6 +507,15 @@ def analyze(root_dir):
             for match in rest_pat["_re"].finditer(content):
                 line_idx = content[:match.start()].count("\n")
                 name = _extract_name(match, rest_pat)
+                # Resolve a variable/constant namespace (e.g.
+                # $api_namespace -> redirection/v1) from the tree-wide
+                # table; literals pass through unchanged.
+                name_groups = rest_pat.get("name_groups") or [1, 2]
+                if len(name_groups) >= 2:
+                    ns_raw = match.group(name_groups[0])
+                    route_raw = match.group(name_groups[1])
+                    name = (_resolve_ns(ns_raw, namespace_table)
+                            + route_raw.strip().strip("'\""))
                 key = ("rest", name, rel, line_idx)
                 if key in seen_entries:
                     continue
@@ -509,6 +530,7 @@ def analyze(root_dir):
                     "snippet": lines[line_idx].strip(),
                     "capability": None,
                     "role": _lowest_role("rest"),
+                    "methods": _rest_methods(block),
                     "permission_callback": bool(
                         re.search(r"['\"]permission_callback['\"]\s*=>",
                                   block)),

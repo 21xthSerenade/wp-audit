@@ -9,9 +9,12 @@ are verified end-to-end on the lab by the user.
 Run:  python3 -m unittest tests.test_factory -v   (from repo root)
 """
 
+import http.server
+import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -471,6 +474,196 @@ class TestShortcodeFixtures(unittest.TestCase):
         with self.assertRaises(ValueError):
             factory.ensure_shortcode_fixture(
                 "https://example.com", "/tmp/jar", "demo_gallery")
+
+
+class TestNormalizeRestRoute(unittest.TestCase):
+    """Factory REST attempts used to 404 for two independent reasons:
+    the bare entry name went into the URL without the /wp-json/ prefix,
+    and WP regex groups ((?P<id>[\\d]+)) went in verbatim."""
+
+    def test_bare_name_gets_prefix(self):
+        self.assertEqual(
+            factory._normalize_rest_route("redirection/v1/redirect"),
+            "/wp-json/redirection/v1/redirect")
+
+    def test_regex_groups_cleaned(self):
+        self.assertEqual(
+            factory._normalize_rest_route(
+                "redirection/v1/redirect/(?P<id>[\\d]+)"),
+            "/wp-json/redirection/v1/redirect/1")
+        self.assertEqual(
+            factory._normalize_rest_route(
+                "/$api_namespace/import/file/(?P<group_id>\\d+)"),
+            "/wp-json/$api_namespace/import/file/1")
+
+    def test_full_path_unchanged(self):
+        self.assertEqual(
+            factory._normalize_rest_route("/wp-json/wp/v2/posts"),
+            "/wp-json/wp/v2/posts")
+
+
+class TestExtractCreatedIdList(unittest.TestCase):
+    """Some create handlers return the whole collection, not the new
+    object (Redirection's route_create returns the redirect list)."""
+
+    def test_list_returns_highest_id(self):
+        self.assertEqual(
+            factory._extract_created_id(
+                [{"id": 3, "url": "/old"},
+                 {"id": 7, "url": "/wp-audit-redirect-test"}]),
+            7)
+
+    def test_empty_list_is_none(self):
+        self.assertIsNone(factory._extract_created_id([]))
+
+    def test_dict_still_works(self):
+        self.assertEqual(factory._extract_created_id({"id": 5}), 5)
+        self.assertEqual(
+            factory._extract_created_id({"data": {"id": 6}}), 6)
+
+
+class TestCandidateScoreMethods(unittest.TestCase):
+    """A REST route that accepts POST is create-capable by method, not
+    just by name -- otherwise POST /redirection/v1/redirect scores 0
+    (no create keyword in its name) and is never tried."""
+
+    def test_post_route_scores_without_create_keyword(self):
+        obj = ("redirect", "rule")
+        self.assertEqual(
+            factory._candidate_score("redirection/v1/redirect", obj,
+                                     require_create=True,
+                                     methods=["GET"]),
+            0)
+        self.assertEqual(
+            factory._candidate_score("redirection/v1/redirect", obj,
+                                     require_create=True,
+                                     methods=["GET", "POST"]),
+            4)
+
+    def test_redirect_outranks_import(self):
+        obj_spec = factory.TYPE_SPECS["redirect"]["objects"][0]
+        entries = [
+            {"type": "rest", "name": "redirection/v1/import/plugin",
+             "methods": ["GET"]},
+            {"type": "rest", "name": "redirection/v1/redirect",
+             "methods": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+            {"type": "rest",
+             "name": "redirection/v1/import/file/1",
+             "methods": ["POST"]},
+        ]
+        ranked = factory._ranked_entries(entries, obj_spec, ("rest",))
+        self.assertEqual(ranked[0]["name"], "redirection/v1/redirect")
+
+
+class TestRedirectSpecCandidates(unittest.TestCase):
+    def test_redirection_candidate_present(self):
+        obj_spec = factory.TYPE_SPECS["redirect"]["objects"][0]
+        candidates = obj_spec.get("rest_candidates") or []
+        self.assertEqual(len(candidates), 1)
+        cand = candidates[0]
+        self.assertEqual(cand["route"],
+                         "/wp-json/redirection/v1/redirect")
+        payload = cand["payload"]
+        self.assertEqual(payload["url"], "/wp-audit-redirect-test")
+        self.assertEqual(payload["action_data"], {"url": "/"})
+        self.assertEqual(payload["action_code"], 301)
+        self.assertEqual(payload["group_id"], 1)
+        self.assertIn("WP-AUDIT-FACTORY-RULE", payload["title"])
+
+
+class _StubRedirectHandler(http.server.BaseHTTPRequestHandler):
+    """Mimics the two lab pages the redirect create touches.
+
+    GET  /wp-admin/index.php -> 200 + wpApiSettings nonce (the REST
+         nonce _rest reads before every call).
+    POST /wp-json/redirection/v1/redirect -> 200 + the redirect LIST
+         (what Redirection's route_create actually returns), with the
+         new rule (id 7) in it.
+    Anything else -> 404 + {}.
+    """
+    seen = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/wp-admin/index.php":
+            body = ('<html><script>var wpApiSettings = '
+                    '{"root": "http://127.0.0.1/wp-json/", '
+                    '"nonce": "0123456789"};</script></html>')
+            data = body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        _StubRedirectHandler.seen.append(
+            (self.path, json.loads(raw or b"{}")))
+        if self.path == "/wp-json/redirection/v1/redirect":
+            items = [
+                {"id": 3, "url": "/old-page", "title": "old"},
+                {"id": 7, "url": "/wp-audit-redirect-test",
+                 "title": "wp-audit test redirect WP-AUDIT-FACTORY-RULE"},
+            ]
+            data = json.dumps(items).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+class TestRedirectCreateEndToEnd(unittest.TestCase):
+    """The full chain on a stub lab: the curated Redirection candidate
+    POSTs the exact payload to the real route, the list response yields
+    the new id, and the record is created (no manual step)."""
+
+    def test_create_redirect_via_rest_candidate(self):
+        server = http.server.HTTPServer(
+            ("127.0.0.1", 0), _StubRedirectHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever,
+                                  daemon=True)
+        thread.start()
+        try:
+            _StubRedirectHandler.seen = []
+            lab_url = "http://127.0.0.1:%d" % port
+            with tempfile.TemporaryDirectory() as tmp:
+                jar = os.path.join(tmp, "cookies-admin.txt")
+                spec = factory.TYPE_SPECS["redirect"]
+                obj_spec = spec["objects"][0]
+                record, manual = factory._ensure_one_object(
+                    lab_url, jar, "redirection", "redirect", obj_spec,
+                    [], [], None, {})
+            self.assertIsNone(manual)
+            self.assertTrue(record["created"])
+            self.assertEqual(record["id"], 7)
+            self.assertEqual(record["route"],
+                             "/wp-json/redirection/v1/redirect")
+            self.assertEqual(record["method"], "rest-plugin")
+            self.assertEqual(len(_StubRedirectHandler.seen), 1)
+            path, payload = _StubRedirectHandler.seen[0]
+            self.assertEqual(path, "/wp-json/redirection/v1/redirect")
+            self.assertEqual(payload["url"], "/wp-audit-redirect-test")
+            self.assertEqual(payload["action_data"], {"url": "/"})
+            self.assertEqual(payload["action_code"], 301)
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":
