@@ -85,7 +85,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Command token first that recognized _split_command (other than slug plugin).
 COMMANDS = ("lab", "theme", "diff", "cvss", "retest", "cve-retest",
             "ledger", "hunt", "stats", "disclose", "watch", "updatedb",
-            "hackerone", "queue", "wpcore", "list", "resume", "notify",
+            "update-db", "hackerone", "queue", "wpcore", "list", "resume", "notify",
             "stage3", "settings", "init", "update", "completions",
             "clean", "backup", "watchlist", "bisect", "autopilot",
             "digest", "doctor", "guard", "credit", "cve-probes", "depgraph",
@@ -3711,6 +3711,8 @@ _COMMAND_HANDLERS = {
     "disclose": _cmd_disclose,
     "watch": _cmd_watch,
     "updatedb": _cmd_updatedb,
+    # "update-db" is the hyphenated alias the docs use; same handler.
+    "update-db": _cmd_updatedb,
     "hackerone": _cmd_hackerone,
     "queue": _cmd_queue,
     "wpcore": _cmd_wpcore,

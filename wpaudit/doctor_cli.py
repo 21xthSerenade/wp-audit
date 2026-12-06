@@ -784,6 +784,18 @@ def _decode_corpus_snapshot(data_dir):
                 ).fetchone()[0]
             tiers = dict(conn.execute(
                 "SELECT tier, COUNT(*) FROM cves GROUP BY tier").fetchall())
+            # ExploitDB-sourced rows (0 when the snapshot predates
+            # ExploitDB mining or the table has no sources column —
+            # the shipped snapshot always has one; the defensive
+            # check keeps synthetic corpora working).
+            cols = {row[1] for row in conn.execute(
+                "PRAGMA table_info(cves)").fetchall()}
+            if "sources" in cols:
+                exploitdb_records = conn.execute(
+                    "SELECT COUNT(*) FROM cves WHERE sources"
+                    " LIKE '%exploitdb%'").fetchone()[0]
+            else:
+                exploitdb_records = 0
         finally:
             conn.close()
     except Exception as exc:
@@ -796,7 +808,8 @@ def _decode_corpus_snapshot(data_dir):
                 os.remove(tmp_path)
             except OSError:
                 pass
-    return {"cve_records": total, "cve_ids": cve_ids, "tiers": tiers}, None
+    return {"cve_records": total, "cve_ids": cve_ids, "tiers": tiers,
+            "exploitdb_records": exploitdb_records}, None
 
 
 def build_manifest(data_dir=None):
@@ -837,6 +850,8 @@ def build_manifest(data_dir=None):
             "cve_records": corpus_counts["cve_records"],
             "cve_ids": corpus_counts["cve_ids"],
             "tiers": corpus_counts["tiers"],
+            "exploitdb_records": corpus_counts.get(
+                "exploitdb_records", 0),
         },
     }
 
@@ -947,16 +962,29 @@ def verify_corpus_integrity(data_dir=None):
             failures.append(
                 "CVE corpus tier breakdown %s does not match manifest %s"
                 % (corpus_counts.get("tiers"), tiers))
+        # ExploitDB-sourced rows: enforced only when the manifest
+        # records the count (manifests built before ExploitDB
+        # mining have no such key and stay valid).
+        if "exploitdb_records" in manifest["counts"]:
+            if (corpus_counts.get("exploitdb_records")
+                    != manifest["counts"].get("exploitdb_records")):
+                failures.append(
+                    "CVE corpus snapshot holds %d ExploitDB-sourced "
+                    "records, manifest expects %d (snapshot changed "
+                    "without a manifest update?)"
+                    % (corpus_counts.get("exploitdb_records"),
+                       manifest["counts"].get("exploitdb_records")))
     if failures:
         return failures, ""
     counts = manifest["counts"]
     tiers = counts.get("tiers") or {}
     detail = ("probe library %d probes + CVE corpus %d records "
-              "(%d CVE ids, tiers A/B/C %d/%d/%d) match %s "
-              "(sha256 + counts verified)"
+              "(%d CVE ids, tiers A/B/C %d/%d/%d, %d ExploitDB-sourced) "
+              "match %s (sha256 + counts verified)"
               % (counts.get("probes"), counts.get("cve_records"),
                  counts.get("cve_ids"), tiers.get("A", 0),
                  tiers.get("B", 0), tiers.get("C", 0),
+                 counts.get("exploitdb_records", 0),
                  MANIFEST_FILENAME))
     return [], detail
 

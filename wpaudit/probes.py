@@ -265,6 +265,18 @@ def _library_path():
     return os.path.join(here, "..", "data", "probe_library.json")
 
 
+def ensure_library():
+    """Unpack the shipped probe library snapshot if the plain file
+    is missing (no-op when it already exists).
+
+    Public wrapper around :func:`_ensure_library` for callers that
+    read ``data/probe_library.json`` directly (the info block, the
+    doctor) — a refresh deletes the plain file, so a direct read
+    after a refresh must unpack first or it sees zero probes.
+    """
+    _ensure_library()
+
+
 def _ensure_library():
     """Unpack the shipped probe library snapshot if the plain file is missing.
 

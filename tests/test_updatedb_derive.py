@@ -105,16 +105,20 @@ class TestCountDerivedRealData(unittest.TestCase):
         for key in ("probes", "payloads", "exploits", "vectors"):
             self.assertEqual(verification["counts"][key], counts[key])
         self.assertEqual(verification["counts"]["corpus_records"],
-                         23612)
+                         24171)
 
     def test_update_db_offline(self):
         report = updatedb_mod.update_db(offline=True)
         self.assertTrue(report["ok"], report.get("error"))
         self.assertEqual(report["mode"], "offline")
-        self.assertEqual(report["counts"]["total"], 23612)
+        self.assertEqual(report["counts"]["total"], 24171)
         # v1.2 (workstream C): +8 vector probes (abilities-mcp x4,
         # business-logic-workflow x2, multisite-tenant-isolation x2).
-        self.assertEqual(report["derived"]["probes"], 4401)
+        # v1.2 (coordinator): +1 code-injection template (CWE-94/95).
+        # v1.2 (live refresh): +4,396 mined probes — the fresh NVD
+        # rebuild re-tiered the corpus (A/B 2,775 -> 7,591 records)
+        # and ExploitDB mining added 461 EDB-only records.
+        self.assertEqual(report["derived"]["probes"], 8798)
         self.assertEqual(report["derived"]["vectors"], 77)
 
 
@@ -397,3 +401,138 @@ class TestSwapRollback(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUpdateDbAlias(unittest.TestCase):
+    """`wp-audit update-db` is the hyphenated alias the docs use for
+    `wp-audit updatedb` (coordinator fix, v1.2) — same handler."""
+
+    def test_update_db_alias_dispatches(self):
+        from wpaudit import cli as cli_mod
+
+        self.assertIn("update-db", cli_mod.COMMANDS)
+        self.assertIs(cli_mod._COMMAND_HANDLERS["update-db"],
+                      cli_mod._COMMAND_HANDLERS["updatedb"])
+        cmd, rest = cli_mod._split_command(["update-db", "--refresh"])
+        self.assertEqual(cmd, "update-db")
+        self.assertEqual(rest, ["--refresh"])
+
+
+class TestCrossDeviceSwap(unittest.TestCase):
+    """The atomic swap must work when the staging dir (/tmp) and
+    data/ live on different filesystems (coordinator fix, v1.2):
+    os.replace raises EXDEV across devices, so the swap falls back
+    to copy + remove. The live `update-db --refresh` failed exactly
+    this way before the fix."""
+
+    def test_replace_file_falls_back_on_exdev(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "a.txt")
+            dst = os.path.join(tmp, "b.txt")
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write("hello")
+            with mock.patch(
+                    "os.replace",
+                    side_effect=OSError(errno.EXDEV,
+                                        "Invalid cross-device link")):
+                updatedb_mod._replace_file(src, dst)
+            self.assertFalse(os.path.exists(src))
+            with open(dst, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "hello")
+
+    def test_replace_file_reraises_other_errors(self):
+        import errno
+
+        with mock.patch(
+                "os.replace",
+                side_effect=OSError(errno.EACCES, "Permission denied")):
+            with self.assertRaises(OSError):
+                updatedb_mod._replace_file("/nonexistent-a",
+                                           "/nonexistent-b")
+
+    def test_swap_derived_works_when_replace_always_exdev(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = os.path.join(tmp, "stage")
+            data = os.path.join(tmp, "data")
+            backup = os.path.join(tmp, "backup")
+            os.makedirs(stage)
+            os.makedirs(data)
+            snap = derive_mod.PROBE_SNAPSHOT_FILENAME
+            part0 = derive_mod.CORPUS_PARTS_PREFIX + ".part00"
+            new_db = os.path.join(tmp, "new.sqlite3")
+            for path, content in (
+                    (os.path.join(stage, snap), "NEW-SNAPSHOT"),
+                    (os.path.join(stage, part0), "NEW-PART"),
+                    (new_db, "NEW-DB"),
+                    (os.path.join(data, snap), "OLD-SNAPSHOT"),
+                    (os.path.join(data, part0), "OLD-PART")):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+            db_path = os.path.join(data, "cve_corpus.sqlite3")
+            with mock.patch(
+                    "os.replace",
+                    side_effect=OSError(errno.EXDEV,
+                                        "Invalid cross-device link")):
+                backed_up, created = updatedb_mod._swap_derived(
+                    stage, data, new_db, db_path, backup)
+            # New content landed in data/.
+            for path, content in (
+                    (os.path.join(data, snap), "NEW-SNAPSHOT"),
+                    (os.path.join(data, part0), "NEW-PART"),
+                    (db_path, "NEW-DB")):
+                with open(path, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), content)
+            # Old content is in the backup dir; the new DB (which did
+            # not exist before) is recorded as created.
+            self.assertIn(db_path, created)
+            self.assertIn(os.path.join(data, snap), backed_up)
+            with open(os.path.join(backup, snap + ".bak"),
+                      encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "OLD-SNAPSHOT")
+
+
+class TestInfoBlockAfterRefresh(unittest.TestCase):
+    """After an update-db refresh deletes the plain probe library,
+    the info-block counts must unpack the snapshot first — not
+    report zero probes or reuse a poisoned zero-probe cache
+    (coordinator fix, v1.2)."""
+
+    def test_counts_heal_after_plain_library_deleted(self):
+        from wpaudit import info_block as info_mod
+        from wpaudit import probes as probes_mod
+
+        data_dir = os.path.join(os.path.dirname(__file__), "..",
+                                "data")
+        plain = os.path.join(data_dir, "probe_library.json")
+        # Start from a known-good unpacked library.
+        probes_mod.ensure_library()
+        self.assertTrue(os.path.exists(plain))
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_file = os.path.join(tmp, "ui-cache.json")
+            with mock.patch.object(info_mod, "CACHE_FILE",
+                                   cache_file):
+                # Simulate a refresh: delete the plain file and drop
+                # a poisoned cache (probes 0, mtime None) in place.
+                os.remove(plain)
+                poisoned = {"mtimes": {p: None for p in
+                                       info_mod.COUNT_SOURCE_FILES},
+                            "counts": {"version": "1.1.0", "tools": 36,
+                                       "probes": 0, "exploits": 134400,
+                                       "payloads": 1517,
+                                       "tactics": 132125, "vectors": 77},
+                            "computed_at": 0}
+                with open(cache_file, "w",
+                          encoding="utf-8") as fh:
+                    json.dump(poisoned, fh)
+                counts, from_cache = info_mod.get_cached_counts()
+                self.assertFalse(from_cache)
+                self.assertGreater(counts["probes"], 8000)
+                self.assertTrue(os.path.exists(plain))
+                # A second call now uses the healed cache.
+                counts2, from_cache2 = info_mod.get_cached_counts()
+                self.assertTrue(from_cache2)
+                self.assertEqual(counts2["probes"], counts["probes"])

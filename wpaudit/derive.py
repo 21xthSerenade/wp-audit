@@ -63,10 +63,12 @@ try:
     from . import cve_corpus as corpus_mod
     from . import cve_probe as cve_probe_mod
     from . import exploits as exploits_mod
+    from . import exploitdb_mine as exploitdb_mod
 except ImportError:  # used as a loose module
     import cve_corpus as corpus_mod
     import cve_probe as cve_probe_mod
     import exploits as exploits_mod
+    import exploitdb_mine as exploitdb_mod
 
 __all__ = [
     "count_derived", "derive_all", "verify_shipped",
@@ -810,13 +812,13 @@ def _cve_payload_shape(bug_class, param, number):
     return "%s=%s" % (param, canary)
 
 
-def build_cve_payload_entry(db_path):
-    """Rebuild the CVE payload entry from the corpus.
+def _top_cve_pairs(db_path):
+    """The most common (bug class, parameter) pairs in Tier A/B.
 
-    The 40 most common (bug class, parameter) pairs among Tier A/B
-    records with a parameter, ordered by count desc, then class asc,
-    then parameter asc (deterministic). Returns the entry dict
-    (canary_prefix ``WP-AUDIT-CANARY-CVE``).
+    Ordered by count desc, then class asc, then parameter asc
+    (deterministic), capped at ``CVE_PAYLOAD_COUNT``. Shared by
+    ``build_cve_payload_entry`` and the ExploitDB attribution in
+    ``derive_all`` so both see the same top list.
     """
     con = sqlite3.connect(db_path)
     try:
@@ -827,9 +829,21 @@ def build_cve_payload_entry(db_path):
     finally:
         con.close()
     pairs.sort(key=lambda row: (-row[2], row[0], row[1]))
-    top = pairs[:CVE_PAYLOAD_COUNT]
+    return [(cls, param) for cls, param, _count
+            in pairs[:CVE_PAYLOAD_COUNT]]
+
+
+def build_cve_payload_entry(db_path):
+    """Rebuild the CVE payload entry from the corpus.
+
+    The 40 most common (bug class, parameter) pairs among Tier A/B
+    records with a parameter, ordered by count desc, then class asc,
+    then parameter asc (deterministic). Returns the entry dict
+    (canary_prefix ``WP-AUDIT-CANARY-CVE``).
+    """
+    top = _top_cve_pairs(db_path)
     payloads = [_cve_payload_shape(cls, param, index + 1)
-                for index, (cls, param, _count) in enumerate(top)]
+                for index, (cls, param) in enumerate(top)]
     return {
         "canary_prefix": "WP-AUDIT-CANARY-CVE",
         "class": None,
@@ -1164,6 +1178,7 @@ def derive_all(data_dir, db_path, stage_dir, old_db_path=None):
                                        PROBE_LIBRARY_FILENAME)) else {}
     library_notes = library_doc.get("_notes", "")
     library = [dict(probe) for probe in current.values()]
+    before_ids = {probe["id"] for probe in library}
     mined_ids = set()
     for probe in library:
         if not str(probe.get("id", "")).startswith("cve-"):
@@ -1246,6 +1261,12 @@ def derive_all(data_dir, db_path, stage_dir, old_db_path=None):
     # 8. Verify the staged derivation before any swap.
     after = _count_staged(stage_dir, db_path)
     _verify_derivation(before, after, stage_dir, library)
+
+    # 9. ExploitDB contribution: per-class new probes + payloads
+    # from ExploitDB-sourced records (new in this run only — see
+    # _exploitdb_contribution), plus the standing totals.
+    edb_report = _exploitdb_contribution(db_path, library, before_ids,
+                                         old_db_path)
     return {
         "before": before,
         "after": after,
@@ -1257,6 +1278,78 @@ def derive_all(data_dir, db_path, stage_dir, old_db_path=None):
         "param_values": additions,
         "new_vectors": new_vectors,
         "vectors_skipped": vector_skipped,
+        "exploitdb": edb_report,
+    }
+
+
+def _exploitdb_contribution(db_path, library, before_ids, old_db_path):
+    """Per-class ExploitDB contribution of one derivation run.
+
+    ``library`` is the final probe list, ``before_ids`` the probe
+    ids that existed before this run. New probes are the ones this
+    run added whose CVE id carries an ExploitDB source; new
+    payloads are (bug class, parameter) pairs in the rebuilt CVE
+    payload entry that are ExploitDB-attributable and were not in
+    the previous run's top list (no old DB: every attributable
+    pair counts as new). ``standing_probes_by_class`` counts every
+    ExploitDB-derived probe in the final library, old or new.
+    """
+    edb_ids = exploitdb_mod.exploitdb_record_ids(db_path)
+    # Group by the CORPUS record's bug class, not the probe template's
+    # class: a mined probe is a copy of a library template (class
+    # "rest", "auth-ajax", ...) while the finding it encodes belongs
+    # to the record's class (idor, auth-bypass, ...).
+    con = sqlite3.connect(db_path)
+    try:
+        record_class = dict(con.execute(
+            "SELECT cve_id, bug_class FROM cves").fetchall())
+    finally:
+        con.close()
+
+    def _record_class(probe):
+        for cve_id in [probe.get("cve_id") or ""] + list(
+                probe.get("cve_ids") or []):
+            if cve_id in edb_ids:
+                return record_class.get(cve_id) or "other"
+        return probe.get("class") or "other"
+
+    def _is_edb_probe(probe):
+        cve_id = probe.get("cve_id") or ""
+        if cve_id in edb_ids:
+            return True
+        return any(c in edb_ids for c in probe.get("cve_ids") or [])
+
+    probes_by_class = {}
+    for probe in library:
+        if probe["id"] in before_ids or not _is_edb_probe(probe):
+            continue
+        cls = _record_class(probe)
+        probes_by_class[cls] = probes_by_class.get(cls, 0) + 1
+    new_pairs = _top_cve_pairs(db_path)
+    old_pairs = []
+    if old_db_path and os.path.exists(old_db_path):
+        try:
+            old_pairs = _top_cve_pairs(old_db_path)
+        except Exception:  # noqa: BLE001 - old DB unreadable: all new
+            old_pairs = []
+    edb_pairs = exploitdb_mod.exploitdb_pairs(db_path)
+    payloads_by_class = {}
+    for cls, param in new_pairs:
+        if (cls, param) in edb_pairs and (cls, param) not in old_pairs:
+            payloads_by_class[cls] = payloads_by_class.get(cls, 0) + 1
+    standing = {}
+    for probe in library:
+        if not _is_edb_probe(probe):
+            continue
+        cls = _record_class(probe)
+        standing[cls] = standing.get(cls, 0) + 1
+    return {
+        "records": len(edb_ids),
+        "probes_by_class": probes_by_class,
+        "probes_total": sum(probes_by_class.values()),
+        "payloads_by_class": payloads_by_class,
+        "payloads_total": sum(payloads_by_class.values()),
+        "standing_probes_by_class": standing,
     }
 
 
@@ -1319,6 +1412,7 @@ def verify_shipped(data_dir=None):
         counts["controls"] = 0
         issues.append("probe_controls.json cannot be loaded: %s" % exc)
     # Corpus snapshot: reassemble the parts in a temp file and open it.
+    edb_ids = set()
     try:
         parts_dir = directory
         b64_base = os.path.join(parts_dir, CORPUS_PARTS_PREFIX)
@@ -1347,6 +1441,20 @@ def verify_shipped(data_dir=None):
                     counts["corpus_records"] = total
                     if total == 0:
                         issues.append("corpus snapshot holds 0 records")
+                    # ExploitDB-derived rows (informational: a
+                    # snapshot built before ExploitDB mining simply
+                    # reports 0 — never a failure on its own).
+                    cols = {row[1] for row in con.execute(
+                        "PRAGMA table_info(cves)").fetchall()}
+                    if "sources" in cols:
+                        edb_ids = {
+                            row[0] for row in con.execute(
+                                "SELECT cve_id FROM cves WHERE sources"
+                                " LIKE '%exploitdb%'").fetchall()}
+                    counts["exploitdb_records"] = len(edb_ids)
+                    counts["edb_only_records"] = sum(
+                        1 for cve_id in edb_ids
+                        if cve_id.startswith("EDB-"))
                 finally:
                     con.close()
             finally:
@@ -1356,6 +1464,13 @@ def verify_shipped(data_dir=None):
                     pass
     except Exception as exc:  # noqa: BLE001
         issues.append("corpus snapshot cannot be verified: %s" % exc)
+    # ExploitDB-derived probes in the shipped library (a probe
+    # counts when any of its CVE ids carries an ExploitDB source).
+    counts["exploitdb_probes"] = sum(
+        1 for probe in library.values()
+        if (probe.get("cve_id") in edb_ids
+            or any(c in edb_ids
+                   for c in probe.get("cve_ids") or [])))
     # Integrity manifest, when present (doctor's check).
     try:
         from . import doctor_cli as doctor_mod

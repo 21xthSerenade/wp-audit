@@ -162,6 +162,11 @@ def compute_counts():
     """
     from . import exploits as exploits_mod
     from . import mutations as mutations_mod
+    from . import probes as probes_mod
+    # The plain probe library is generated from the snapshot on
+    # first use and deleted by every refresh — unpack it first or
+    # the probe count below reads as zero.
+    probes_mod.ensure_library()
     return {
         "version": __version__,
         "tools": len(_read_json_list(
@@ -222,6 +227,12 @@ def get_cached_counts():
     rewrites the cache.  Cache I/O failures never raise — the worst
     case is a recompute.
     """
+    # A refresh deletes the plain probe library (it is regenerated
+    # from the snapshot on first use), so make sure it exists before
+    # its mtime is read — otherwise a missing file records mtime
+    # None and a stale zero-probe count can be cached and reused.
+    from . import probes as probes_mod
+    probes_mod.ensure_library()
     mtimes = _source_mtimes()
     cached = _load_cache()
     if cached is not None and cached.get("mtimes") == mtimes:

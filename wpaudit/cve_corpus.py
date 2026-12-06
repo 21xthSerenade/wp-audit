@@ -151,6 +151,11 @@ _PARAM_RE = re.compile(
     r"(?:via the|through the|the)\s+[\"'`\u2018\u2019]?"
     r"([A-Za-z0-9_\-\[\]]{2,40})[\"'`\u2018\u2019]?\s+parameters?",
     re.IGNORECASE)
+# A superglobal read in PoC / advisory text: "$_POST['orderby']",
+# "$_GET["id"]". ExploitDB PoCs name the vulnerable parameter this
+# way; the prose patterns above do not match code.
+_SUPERGLOBAL_RE = re.compile(
+    r"\$_(?:GET|POST|REQUEST|FILES)\[\s*['\"]([A-Za-z0-9_\-]+)['\"]\s*\]")
 # Enumerated style, very common in NVD text: "via the (1) redirect_to,
 # text, popupurl, or popuptitle parameters to wp-login.php".
 _ENUM_PARAM_RE = re.compile(
@@ -358,6 +363,11 @@ def _extract_endpoint_param(description):
             endpoint = match.group(2)
     if not param:
         match = _PARAM_RE.search(description)
+        if match:
+            param = match.group(1)
+    if not param:
+        # A superglobal read names the parameter directly.
+        match = _SUPERGLOBAL_RE.search(description)
         if match:
             param = match.group(1)
     if not endpoint:

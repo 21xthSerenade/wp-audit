@@ -15,6 +15,14 @@ What this does, in plain English:
         corpus when no fresh WPVuln fetch directory is given
         (``--fetch-dir``), because WPVuln has no unauthenticated bulk
         API — the shipped snapshot keeps those 1,541 records.
+      - ExploitDB WordPress-tagged entries are mined from
+        ``files_exploits.csv`` (+ PoC files on demand) into the
+        corpus via ``wpaudit/exploitdb_mine.py``: CVE dedupe against
+        the corpus (an already-covered CVE only gains PoC technique
+        detail + the EDB-ID as provenance), new ``EDB-<id>`` records
+        only for genuinely new techniques. Previous ExploitDB data
+        is carried over first, so a failed ExploitDB fetch keeps
+        the old ExploitDB-derived rows and reports the failure.
     After a successful corpus rebuild the derivation pipeline runs
     (``wpaudit/derive.py``): probes, payloads, exploits and vectors
     are re-derived from the new corpus, the shipped snapshots and
@@ -34,6 +42,7 @@ the repo. The tool works offline from the shipped snapshot when no
 key or no network is available.
 """
 
+import errno
 import glob
 import json
 import os
@@ -191,6 +200,42 @@ def _carry_over_wpvuln(old_db_path, new_db_path):
         conn.close()
 
 
+def _refresh_exploitdb(old_db_path, new_db_path, fetch_dir):
+    """Mine ExploitDB into the new corpus (fetch failure-safe).
+
+    A local ExploitDB checkout / fetch dir wins: when
+    ``fetch_dir/exploitdb/files_exploits.csv`` exists it is used
+    with no network. Otherwise the index (+ PoC files on demand)
+    is fetched into the outside-repo cache dir (see
+    ``wpaudit/exploitdb_mine.py``). Previous ExploitDB-derived
+    rows are carried over FIRST, so a failed fetch keeps the old
+    ExploitDB data and the report says so. Returns the mining
+    report dict.
+    """
+    try:
+        from . import exploitdb_mine as edb_mod
+    except ImportError:  # used as a loose module
+        import exploitdb_mine as edb_mod
+    carried = edb_mod.carry_over_exploitdb(old_db_path, new_db_path)
+    local_csv = None
+    cache_dir = None
+    if fetch_dir:
+        candidate = os.path.join(fetch_dir, "exploitdb")
+        csv_candidate = os.path.join(candidate, "files_exploits.csv")
+        if os.path.exists(csv_candidate):
+            local_csv = csv_candidate
+            cache_dir = candidate
+    if local_csv is not None:
+        report = edb_mod.mine_and_merge(new_db_path,
+                                        cache_dir=cache_dir,
+                                        csv_path=local_csv)
+    else:
+        report = edb_mod.mine_and_merge(new_db_path)
+    report["carried_inserted"] = carried["inserted"]
+    report["carried_merged"] = carried["merged"]
+    return report
+
+
 def _staged_files(stage_dir, data_dir, new_db_path, db_path):
     """(source, destination) pairs for the atomic swap.
 
@@ -246,14 +291,34 @@ def _staged_files(stage_dir, data_dir, new_db_path, db_path):
     return pairs, extras
 
 
+def _replace_file(src, dst):
+    """Move src onto dst, across filesystems when needed.
+
+    ``os.replace`` is atomic on one filesystem but raises EXDEV
+    (errno 18) across filesystems — the staging dir lives in /tmp
+    (``tempfile.mkdtemp``) while ``data/`` usually lives on another
+    device. Fall back to copy + remove in that case; the swap's
+    backup / rollback still covers a failure mid-copy, and the
+    backup itself is always a copy, so no state is lost.
+    """
+    try:
+        os.replace(src, dst)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        shutil.copy2(src, dst)
+        os.remove(src)
+
+
 def _swap_derived(stage_dir, data_dir, new_db_path, db_path,
                   backup_dir):
     """Swap staged artifacts + the new corpus DB into place.
 
-    Each file swap is one os.replace (atomic on the same
-    filesystem). Before swapping, every live file that will be
-    replaced or deleted is copied into ``backup_dir`` (and the
-    integrity manifest too, since it is regenerated after the swap).
+    Each file swap is one ``_replace_file`` (os.replace, atomic on
+    the same filesystem, copy + remove across filesystems).
+    Before swapping, every live file that will be replaced or
+    deleted is copied into ``backup_dir`` (and the integrity
+    manifest too, since it is regenerated after the swap).
     On any failure the backup is restored and the exception is
     re-raised — the caller reports it and keeps the old state.
     Returns (backed_up, created): the live paths that were backed
@@ -292,7 +357,7 @@ def _swap_derived(stage_dir, data_dir, new_db_path, db_path,
         _backup(plain_library)
         _backup(manifest)
         for src, dst in pairs:
-            os.replace(src, dst)
+            _replace_file(src, dst)
         for path in extras:
             os.remove(path)
         # The plain probe library is generated from the snapshot on
@@ -317,7 +382,7 @@ def _restore_backup(backup_dir, backed_up, created=()):
         backup = os.path.join(backup_dir,
                               os.path.basename(dst) + ".bak")
         if os.path.exists(backup):
-            os.replace(backup, dst)
+            _replace_file(backup, dst)
     for dst in created:
         try:
             os.remove(dst)
@@ -384,6 +449,10 @@ def update_db(data_dir=None, fetch_dir=None, offline=False):
         carried = 0
         if not wpvuln_dir:
             carried = _carry_over_wpvuln(db_path, tmp_db)
+        # ExploitDB mining: previous ExploitDB rows are carried over
+        # first (inside _refresh_exploitdb), then the fresh index is
+        # mined. A failed fetch keeps the carried-over data.
+        edb_report = _refresh_exploitdb(db_path, tmp_db, fetch_dir)
         # --- derivation: rebuild all four artifacts in staging ---
         stage_dir = os.path.join(tmp_dir, "stage")
         os.makedirs(stage_dir)
@@ -397,14 +466,20 @@ def update_db(data_dir=None, fetch_dir=None, offline=False):
                     "counts": counts,
                     "error": ("derivation failed: %s — kept the "
                               "previous corpus and derived data" % exc),
-                    "kept_old_corpus": counts.get("exists", False)}
+                    "kept_old_corpus": counts.get("exists", False),
+                    "exploitdb": edb_report}
         counts = corpus_mod.corpus_counts(tmp_db)
         counts["carried_wpvuln"] = carried
+        counts["exploitdb"] = edb_report
         sources_doc = {
             "built": date.today().isoformat(),
             "note": ("Refreshed by `wp-audit updatedb --refresh` from "
                      "NVD API 2.0 (keywordSearch=wordpress); WPVuln "
-                     "records carried over from the previous corpus."),
+                     "records carried over from the previous corpus; "
+                     "ExploitDB WordPress entries mined from "
+                     "files_exploits.csv (+ PoC files on demand), "
+                     "deduplicated by CVE ID — a failed ExploitDB "
+                     "fetch keeps the previous ExploitDB-derived data."),
             "sources": [
                 {"name": "NVD API 2.0",
                  "access": "keywordSearch=wordpress, paginated API",
@@ -415,6 +490,18 @@ def update_db(data_dir=None, fetch_dir=None, offline=False):
                  "access": "carried over from the previous corpus "
                            "(no unauthenticated bulk API)",
                  "records": counts.get("carried_wpvuln", 0)},
+                {"name": "ExploitDB",
+                 "access": ("files_exploits.csv + per-entry PoC files "
+                            "on demand (raw GitLab), WordPress-tagged "
+                            "entries only; CVE dedupe, EDB-ID records "
+                            "for new techniques"),
+                 "url": "https://gitlab.com/exploit-database/exploitdb.git",
+                 "fetched": date.today().isoformat(),
+                 "records": edb_report.get("mined", 0),
+                 "enriched": edb_report.get("enriched", 0),
+                 "new_records": edb_report.get("new_cve_records", 0)
+                 + edb_report.get("new_edb_records", 0),
+                 "fetch_error": edb_report.get("fetch_error")},
             ],
             "counts": counts,
             "derived": derivation["after"],
@@ -461,6 +548,7 @@ def update_db(data_dir=None, fetch_dir=None, offline=False):
                 "before": derivation["before"],
                 "after": derivation["after"],
                 "derivation": derivation,
+                "exploitdb": edb_report,
                 "verification": verification}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -504,6 +592,30 @@ def cmd_updatedb(args):
         if counts.get("carried_wpvuln"):
             print("  WPVuln rows carried over: %s"
                   % counts["carried_wpvuln"])
+        edb = report.get("exploitdb") or {}
+        if edb:
+            if edb.get("fetch_error"):
+                print("  ExploitDB fetch FAILED (%s) — kept the previous "
+                      "ExploitDB-derived data (%d rows carried over)."
+                      % (edb["fetch_error"],
+                         edb.get("carried_inserted", 0)
+                         + edb.get("carried_merged", 0)))
+            else:
+                print("  ExploitDB: %d entries mined (%d enriched, %d new "
+                      "CVE records, %d new EDB records; skipped: covered "
+                      "%d, no technique %d, Metasploit %d, no PoC %d)"
+                      % (edb.get("mined", 0), edb.get("enriched", 0),
+                         edb.get("new_cve_records", 0),
+                         edb.get("new_edb_records", 0),
+                         edb.get("skipped_covered", 0),
+                         edb.get("skipped_no_technique", 0),
+                         edb.get("skipped_metasploit", 0),
+                         edb.get("skipped_no_poc", 0)))
+            if edb.get("carried_inserted") or edb.get("carried_merged"):
+                print("  ExploitDB rows carried over: %d inserted, %d "
+                      "merged"
+                      % (edb.get("carried_inserted", 0),
+                         edb.get("carried_merged", 0)))
         derived = report.get("derived") or report.get("after")
         before = report.get("before")
         if derived:
@@ -535,6 +647,28 @@ def cmd_updatedb(args):
                       % ", ".join(derivation["new_vectors"]))
             print("  controls overlay: %d entries"
                   % (derivation.get("controls") or {}).get("either", 0))
+        edb_deriv = (report.get("derivation") or {}).get("exploitdb") or {}
+        if edb_deriv and (edb_deriv.get("probes_total")
+                          or edb_deriv.get("payloads_total")):
+            print("  ExploitDB-derived (new this refresh, per class):")
+            classes = sorted(
+                set(edb_deriv.get("probes_by_class") or {})
+                | set(edb_deriv.get("payloads_by_class") or {}))
+            for cls in classes:
+                print("    %-16s %d probes, %d payloads"
+                      % (cls + ":",
+                         (edb_deriv.get("probes_by_class") or {}).get(
+                             cls, 0),
+                         (edb_deriv.get("payloads_by_class") or {}).get(
+                             cls, 0)))
+        verification = report.get("verification") or {}
+        vcounts = verification.get("counts") or {}
+        if "exploitdb_records" in vcounts:
+            print("  ExploitDB-derived in shipped snapshot: %d corpus "
+                  "records (%d EDB-only), %d probes"
+                  % (vcounts.get("exploitdb_records", 0),
+                     vcounts.get("edb_only_records", 0),
+                     vcounts.get("exploitdb_probes", 0)))
         verification = report.get("verification") or {}
         if verification and not verification.get("ok"):
             print("  verification issues:")

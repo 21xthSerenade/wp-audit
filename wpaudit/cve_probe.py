@@ -19,10 +19,10 @@ How it works (simple English, so the user can learn from the code):
      action= params, parameter names — best effort, never crash).
   3. CWEs with no usable probe template are NOT silently dropped:
      CWE-601 (open redirect) is marked out-of-scope for Patchstack
-     (never-submit NS-18) and CWE-94/CWE-95 (code injection) is
-     skipped with a note when the library has no such probe — both
-     come back as visible "skipped" entries so the audit log shows
-     what was NOT tested and why.
+     (never-submit NS-18) and comes back as a visible "skipped" entry
+     so the audit log shows what was NOT tested and why. CWE-94 /
+     CWE-95 (code injection) map to the "code-injection" template in
+     the library since v1.2.
 
 Public API:
   - generate_cve_probes(cves, meta) -> list of probe dicts
@@ -55,9 +55,11 @@ __all__ = ["CWE_TO_PROBES", "OUT_OF_SCOPE_CWES", "extract_cwe",
 #  - CWE-601 (open redirect) has no probe on purpose: it is
 #    out-of-scope for Patchstack (never-submit NS-18). The generated
 #    entry is marked out-of-scope, never run as a finding probe.
-#  - CWE-94 / CWE-95 (code injection) have no template in the library
-#    either — generate_cve_probes() returns a "skipped" entry with a
-#    note instead of inventing a probe.
+#  - CWE-94 / CWE-95 (code injection) map to the "code-injection"
+#    template in the library (v1.2): the payload echoes an arithmetic
+#    canary (482917+118238 = 601155) that only appears in the response
+#    when the value is executed — a literal reflection cannot produce
+#    it, so the vulnerable marker cannot false-positive on reflection.
 CWE_TO_PROBES = {
     "CWE-79": ["stored-xss-display"],
     "CWE-89": ["sqli-error"],
@@ -70,8 +72,8 @@ CWE_TO_PROBES = {
     "CWE-200": ["info-disclosure-private-post"],
     "CWE-601": ["open-redirect"],  # no such template: out-of-scope (below)
     "CWE-20": ["rest-no-perm"],    # generic fallback, see note above
-    "CWE-94": ["code-injection"],  # no such template: skipped with note
-    "CWE-95": ["code-injection"],  # no such template: skipped with note
+    "CWE-94": ["code-injection"],  # template in the library (v1.2)
+    "CWE-95": ["code-injection"],  # template in the library (v1.2)
 }
 
 # CWEs whose class is out of scope for Patchstack submission.
@@ -83,7 +85,8 @@ OUT_OF_SCOPE_CWES = {
 
 # Template ids that do NOT exist in data/probe_library.json (kept here
 # so the "skipped with note" path is explicit, not an accident).
-_MISSING_TEMPLATES = {"open-redirect", "code-injection"}
+# "code-injection" used to be here; it has a real template since v1.2.
+_MISSING_TEMPLATES = {"open-redirect"}
 
 # Keyword fallback: description phrases -> CWE (used only when the
 # description contains no literal "CWE-NNN"). Ordered most-specific
