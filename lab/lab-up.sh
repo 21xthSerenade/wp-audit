@@ -810,27 +810,11 @@ cmd_status() {
     return 1
 }
 
-# start the stack only (old `up` behaviour): start what is not running yet.
-cmd_up() {
-    echo "Environment: $(detect_env)"
-    echo "WP_DIR: $WP_DIR"
-    mkdir -p "$LOG_DIR" 2>/dev/null || true
-    local rc=0
-    start_mariadb || rc=1
-    start_php || rc=1
-
-    # --- WordPress (final verification) ---
-    if [ "$(http_code)" = "200" ]; then
-        echo "WordPress ... OK!"
-    else
-        echo "WordPress ... DOWN (HTTP $(http_code) at $LAB_URL)"
-        rc=1
-    fi
-    if [ -n "$PROFILE" ] && [ "$rc" = "0" ]; then
-        install_profile "$PROFILE" || rc=1
-    fi
-    return "$rc"
-}
+# NOTE: there is deliberately NO start-only `up` path anymore. `up` used to
+# just start the stack without checking or installing anything, so on a
+# fresh machine it printed MariaDB FAILED / WP_DIR missing / WordPress DOWN
+# instead of installing. `up` and `setup` are now the same full bootstrap
+# (CHECK -> INSTALL missing -> START -> VERIFY); see cmd_setup.
 
 cmd_setup() {
     echo "Environment: $(detect_env)"
@@ -950,7 +934,6 @@ esac
 case "$MODE" in
     check)  cmd_check ;;
     status) cmd_status ;;
-    setup)  cmd_setup ;;
-    up)     cmd_up ;;
+    up|setup) cmd_setup ;;
     help|--help|-h) usage ;;
 esac
