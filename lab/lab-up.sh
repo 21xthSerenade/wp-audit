@@ -152,6 +152,12 @@ PHP_LOG="$LOG_DIR/php-server.log"
 # Temp downloads (NOT /tmp — /tmp may not be writable in some environments).
 TMP_DIR="$LOG_DIR/tmp"
 
+# wp-cli refuses to run as root unless told otherwise; the lab runs as
+# root inside a proot container, so allow it (lab-only, dummy data).
+if [ "$(id -u 2>/dev/null)" = "0" ]; then
+    export WP_CLI_ALLOW_ROOT=1
+fi
+
 # --dry-run flag (filled in by the argument parser below).
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -619,11 +625,36 @@ EOF
     return 1
 }
 
-install_wordpress() {
-    # ONLY when WP_DIR/wp-config.php does not exist yet.
-    if [ -f "$WP_DIR/wp-config.php" ]; then
-        echo "WordPress ... already exists (wp-config.php found), skipping."
+# run wp core install (needs the DB, not the PHP server). 0 = installed OK.
+run_core_install() {
+    echo "  WARNING: the following admin credentials are DUMMY, LAB-ONLY — do not use them anywhere else."
+    echo "  wp core install --url=http://127.0.0.1:8080 --title=\"WP Audit Lab\" --admin_user=$WP_ADMIN_USER --admin_email=admin@lab.local"
+    if ! find_cmd wp >/dev/null 2>&1; then
+        echo "  WordPress ... files + wp-config.php OK, but wp-cli is not available — core install"
+        echo "  must be run manually after wp-cli is installed:"
+        echo "    wp core install --url=http://127.0.0.1:8080 --title=\"WP Audit Lab\" --admin_user=$WP_ADMIN_USER --admin_password=labadmin123 --admin_email=admin@lab.local"
+        return 1
+    fi
+    if (cd "$WP_DIR" && wp core install --url="http://${WP_HOST}:${WP_PORT}" --title="WP Audit Lab" --admin_user="$WP_ADMIN_USER" --admin_password="$WP_ADMIN_PASS" --admin_email=admin@lab.local 2>&1 | tail -n 5); then
+        echo "  WordPress ... core install OK (admin: $WP_ADMIN_USER / password DUMMY lab-only)"
         return 0
+    fi
+    echo "  WordPress ... core install FAILED (check the output above; the DB may not be ready yet)"
+    return 1
+}
+
+install_wordpress() {
+    # wp-config.php exists but the DB may still be empty: a previous run
+    # can stop after writing it, so check whether core install completed
+    # instead of assuming "already installed" from the file alone.
+    if [ -f "$WP_DIR/wp-config.php" ]; then
+        if find_cmd wp >/dev/null 2>&1 && (cd "$WP_DIR" && wp core is-installed 2>/dev/null); then
+            echo "WordPress ... already exists (wp-config.php found, core installed), skipping."
+            return 0
+        fi
+        echo "WordPress ... files exist but core install is incomplete — running core install now."
+        run_core_install
+        return $?
     fi
     echo "WordPress ... installing to $WP_DIR"
     if [ "$DRY_RUN" = "1" ]; then
@@ -663,20 +694,8 @@ install_wordpress() {
     create_lab_db || echo "  (continuing without DB — wp core install will likely fail; fix manually)"
     write_wp_config || { echo "  WordPress ... FAILED (wp-config.php could not be created)"; return 1; }
     # Core install (needs the DB, does not need the PHP server running).
-    echo "  WARNING: the following admin credentials are DUMMY, LAB-ONLY — do not use them anywhere else."
-    echo "  wp core install --url=http://127.0.0.1:8080 --title=\"WP Audit Lab\" --admin_user=$WP_ADMIN_USER --admin_email=admin@lab.local"
-    if find_cmd wp >/dev/null 2>&1; then
-        if (cd "$WP_DIR" && wp core install --url="http://${WP_HOST}:${WP_PORT}" --title="WP Audit Lab" --admin_user="$WP_ADMIN_USER" --admin_password="$WP_ADMIN_PASS" --admin_email=admin@lab.local 2>&1 | tail -n 5); then
-            echo "  WordPress ... core install OK (admin: $WP_ADMIN_USER / password DUMMY lab-only)"
-            return 0
-        fi
-        echo "  WordPress ... core install FAILED (check the output above; the DB may not be ready yet)"
-        return 1
-    fi
-    echo "  WordPress ... files + wp-config.php OK, but wp-cli is not available — core install"
-    echo "  must be run manually after wp-cli is installed:"
-    echo "    wp core install --url=http://127.0.0.1:8080 --title=\"WP Audit Lab\" --admin_user=$WP_ADMIN_USER --admin_password=labadmin123 --admin_email=admin@lab.local"
-    return 1
+    run_core_install
+    return $?
 }
 
 # --- STEP 3: VERIFY — re-check ALL components after install/start ------
