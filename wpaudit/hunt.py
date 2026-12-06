@@ -579,6 +579,15 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
     else:
         classification = "cold"
 
+    # Lab profile need (v1.2 auto lab profiles): detected at
+    # hunt/shortlist time from the metadata already fetched
+    # (tags/categories when present, else slug/name/description).
+    # Stage 1 confirms it from the target's Requires Plugins header.
+    try:
+        from . import profiles as _profiles_mod
+        detected_profiles = _profiles_mod.detect_profiles(slug, meta)
+    except Exception:
+        detected_profiles = []
     if meta.get("error"):
         return {"slug": slug, "kind": kind, "category": category,
                 "name": name, "version": version, "installs": installs,
@@ -588,6 +597,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                 "last_disclosure": last_disclosure, "vdp": vdp,
                 "passed": False, "classification": "hot",
                 "pool": "fallback", "below_min_installs": below_min_installs,
+                "profile": detected_profiles,
                 "filter_reason": "metadata wordpress.org failed: %s"
                                  % meta["error"],
                 "reasons": ["metadata wordpress.org failed: %s"
@@ -602,6 +612,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
                 "last_disclosure": last_disclosure, "vdp": vdp,
                 "passed": False, "classification": classification,
                 "pool": "fallback", "below_min_installs": below_min_installs,
+                "profile": detected_profiles,
                 "filter_reason": "already audited / reported / "
                                  "in-rule-out (exclusion list)",
                 "reasons": ["already audited / reported / in-rule-out "
@@ -686,6 +697,7 @@ def _evaluate_seed(slug, data, category=None, kind="plugin"):
             "last_disclosure": last_disclosure, "vdp": vdp,
             "passed": passed, "classification": classification,
             "pool": pool, "below_min_installs": below_min_installs,
+            "profile": detected_profiles,
             "filter_reason": filter_reason, "reasons": reasons,
             "warnings": warnings}
 
@@ -753,6 +765,7 @@ def _record_from_evaluation(ev):
         "vdp": ev.get("vdp"),
         "classification": ev.get("classification"),
         "pool": ev.get("pool"),
+        "profile": list(ev.get("profile") or []),
         "filter_reason": ev.get("filter_reason"),
         "below_min_installs": bool(ev.get("below_min_installs",
                                           ev.get("below_100k"))),
@@ -787,6 +800,16 @@ def _record_is_fresh(record):
 
 def _evaluation_from_record(slug, record):
     """Build the evaluation dict from the state record (without re-fetching)."""
+    profile = record.get("profile")
+    if not isinstance(profile, list):
+        # State written before v1.2 has no profile — re-detect from
+        # the slug/name alone (no network, no re-fetch).
+        try:
+            from . import profiles as _profiles_mod
+            profile = _profiles_mod.detect_profiles(
+                slug, {"slug": slug, "name": record.get("name")})
+        except Exception:
+            profile = []
     return {
         "slug": slug, "kind": record.get("kind") or "plugin",
         "category": record.get("category"),
@@ -804,6 +827,7 @@ def _evaluation_from_record(slug, record):
         "pool": record.get("pool") or "fallback",
         "below_min_installs": bool(record.get("below_min_installs",
                                              record.get("below_100k"))),
+        "profile": list(profile),
         "filter_reason": record.get("filter_reason"),
         "reasons": ([record["filter_reason"]]
                     if record.get("filter_reason") else ["COLD"]),
@@ -1102,12 +1126,13 @@ def _render_category_shortlist(category, picks, flags, date_str,
     lines.append(_t("targets", "## Targets (%d)") % len(picks))
     lines.append("")
     lines.append("| # | Plugin | Installs | Version | Patched | CVE | Last "
-                 "disclosure | VDP | Class | Pool | Note |")
+                 "disclosure | VDP | Class | Profile | Pool | Note |")
     lines.append("|---|--------|----------|---------|---------|-----|---------"
-                 "----------|-----|-------|------|------|")
+                 "----------|-----|-------|---------|------|------|")
     for i, pick in enumerate(picks, 1):
         r = pick["record"]
         note_parts = []
+        profile_text = ",".join(r.get("profile") or []) or "-"
         if r.get("below_min_installs", r.get("below_100k")):
             note_parts.append(_t("below_min_installs_choose_deliberately", '⚠ Below your minimum installs — choose deliberately'))
         if pick["source"] == "fallback":
@@ -1122,7 +1147,7 @@ def _render_category_shortlist(category, picks, flags, date_str,
         if pick.get("dedupe_note"):
             note_parts.append(pick["dedupe_note"])
         lines.append("| %d | %s (`%s`) | %s | %s | %s | %s | %s | %s | "
-                     "%s | %s | %s |"
+                     "%s | %s | %s | %s |"
                      % (i, r.get("name") or pick["slug"], pick["slug"],
                         r.get("installs") if r.get("installs") is not None
                         else "?",
@@ -1134,6 +1159,7 @@ def _render_category_shortlist(category, picks, flags, date_str,
                         r.get("last_disclosure") or "-",
                         r.get("vdp") or "?",
                         (r.get("classification") or "?").upper(),
+                        profile_text,
                         pick["source"],
                         "; ".join(note_parts) if note_parts else "-"))
     lines.append("")
@@ -1189,18 +1215,19 @@ def _render_status_ledger(category, state):
         "Status: candidate (evaluated, not yet enters the shortlist) | "
         "shortlisted | queued | audited | clean | finding (+ severity).",
         "",
-        "| Slug | Status | Severity | Pool | Class | Installs | Version | "
-        "Patched | CVE | Last shortlist |",
-        "|------|--------|----------|------|-------|----------|---------|-----"
-        "----|-----|----------------|",
+        "| Slug | Status | Severity | Pool | Class | Profile | Installs | "
+        "Version | Patched | CVE | Last shortlist |",
+        "|------|--------|----------|------|-------|---------|----------|-----"
+        "----|-----|-----|----------------|",
     ]
     for slug, r in rows:
         lines.append("| `%s` | %s | %s | %s | %s | %s | %s | %s | %s | "
-                     "%s |"
+                     "%s | %s |"
                      % (slug, r.get("status") or "?",
                         r.get("severity") or "-",
                         r.get("pool") or "?",
                         (r.get("classification") or "?").upper(),
+                        ",".join(r.get("profile") or []) or "-",
                         r.get("installs") if r.get("installs") is not None
                         else "?",
                         r.get("version") or "?",
@@ -1325,6 +1352,20 @@ def build_category_shortlist(category, count, kind="plugin",
         if not skipped_new:
             break  # pool exhausted — nothing more to backfill from
     picks = kept
+    # Profile field for every pick (v1.2): records written before
+    # v1.2 have no profile — re-detect from slug/name alone (pure,
+    # no network) so the shortlist still shows the needed profile.
+    try:
+        from . import profiles as _profiles_mod
+        for _pick in picks:
+            _rec = _pick.get("record") or {}
+            if not _rec.get("profile"):
+                _rec["profile"] = _profiles_mod.detect_profiles(
+                    _pick.get("slug"),
+                    {"slug": _pick.get("slug"),
+                     "name": _rec.get("name")})
+    except Exception:
+        pass
     flags["dedupe_skipped"] = len(skipped_all)
     flags["dedupe_reaudit"] = sum(
         1 for p in kept

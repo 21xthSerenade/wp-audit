@@ -587,10 +587,38 @@ class TestWordlists(unittest.TestCase):
 
 
 class TestSyncStub(unittest.TestCase):
-    def test_sync_still_stub(self):
+    """v1.2: sync is implemented (file-based export/import, no server).
+
+    The old v1.1 stub assertion (export returns 2) is retired: export
+    now writes a real bundle and returns 0.
+    """
+
+    def test_sync_export_implemented(self):
+        import tarfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, "root")
+            os.makedirs(os.path.join(base, "hunt"))
+            with open(os.path.join(base, "hunt", "state.json"),
+                      "w", encoding="utf-8") as fh:
+                json.dump({"slugs": {}}, fh)
+            cfg = os.path.join(tmp, "config.yaml")
+            with open(cfg, "w", encoding="utf-8") as fh:
+                fh.write("language: en\n")
+            out = os.path.join(tmp, "bundle.tar.gz")
+            code = sync_mod.cmd_sync(
+                sync_mod.build_sync_parser().parse_args(
+                    ["--base-dir", base, "--config-path", cfg,
+                     "export", out]))
+            self.assertEqual(code, 0)
+            self.assertTrue(os.path.isfile(out))
+            with tarfile.open(out, "r:gz") as tf:
+                self.assertIn("manifest.json", tf.getnames())
+
+    def test_sync_bare_prints_status(self):
         code = sync_mod.cmd_sync(
-            sync_mod.build_sync_parser().parse_args(["export", "x.tar.gz"]))
-        self.assertEqual(code, 2)
+            sync_mod.build_sync_parser().parse_args([]))
+        self.assertEqual(code, 0)
 
 
 class TestCliDispatch(unittest.TestCase):

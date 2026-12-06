@@ -21,7 +21,60 @@ import subprocess
 import sys
 
 __all__ = ["plan_queue", "render_queue_summary", "run_queue",
-           "cmd_queue", "load_queue_state", "save_queue_state"]
+           "cmd_queue", "load_queue_state", "save_queue_state",
+           "group_queue_by_profile", "render_queue_groups"]
+
+
+def group_queue_by_profile(plan, profiles_by_slug=None, profile_fn=None):
+    """Group a queue plan by detected lab profile (v1.2 auto profiles).
+
+    ``plan`` is a ``plan_queue()`` list ({"position", "slug"}).
+    ``profiles_by_slug`` maps slug -> profile list (e.g. from the
+    hunt state, where each shortlist record carries ``profile``);
+    ``profile_fn(slug)`` may supply detection when a slug is not in
+    the map (defaults to ``profiles.detect_profiles(slug, {})``,
+    i.e. slug-only detection). Returns the
+    ``profiles.group_targets_by_profile`` groups, each with
+    "profile" (group key, e.g. "woocommerce" or "none"), "profiles"
+    and "targets" (the plan items, input order kept inside a group).
+    Grouping never reorders targets inside a group; it only orders
+    the groups, so the lab is set up once per group instead of once
+    per target.
+    """
+    from . import profiles as _profiles_mod
+    mapping = profiles_by_slug or {}
+    fn = profile_fn or (lambda slug: _profiles_mod.detect_profiles(slug, {}))
+    targets = []
+    for item in plan or []:
+        slug = item.get("slug") if isinstance(item, dict) else None
+        if not slug:
+            continue
+        profiles = mapping.get(slug)
+        if profiles is None:
+            try:
+                profiles = fn(slug)
+            except Exception:
+                profiles = []
+        entry = dict(item)
+        entry["profiles"] = ([profiles] if isinstance(profiles, str)
+                             else list(profiles or []))
+        targets.append(entry)
+    return _profiles_mod.group_targets_by_profile(targets)
+
+
+def render_queue_groups(groups):
+    """Render the profile grouping of a queue plan as text."""
+    lines = ["Queue grouped by lab profile "
+             "(lab set up once per group):", ""]
+    if not groups:
+        lines.append("(no targets)")
+        return "\n".join(lines)
+    for group in groups:
+        profiles = group.get("profiles") or []
+        label = "+".join(profiles) if profiles else "none (bare lab)"
+        slugs = [t.get("slug") for t in group.get("targets") or []]
+        lines.append("  [%s] %s" % (label, ", ".join(slugs)))
+    return "\n".join(lines)
 
 
 def plan_queue(slugs):
@@ -177,7 +230,8 @@ def _read_audit_result(slug, audits_dir):
 
 
 def run_queue(slugs, static_only=False, lab_url=None, audits_dir="audits",
-              force=False, quiet=False):
+              force=False, quiet=False, profiles_by_slug=None,
+              profile_fn=None):
     """Run the audit queue one by one (P1, real).
 
     Each target runs as a separate `wp-audit <slug>` subprocess
@@ -185,12 +239,31 @@ def run_queue(slugs, static_only=False, lab_url=None, audits_dir="audits",
     queue). State is written to audits/queue-state.json after each
     target — running the same queue again skips targets
     already "done" (resumable), except with force=True.
+    When ``profiles_by_slug`` / ``profile_fn`` is given (v1.2), the
+    plan is grouped by detected lab profile first
+    (``group_queue_by_profile``) and groups run in profile order, so
+    the lab is set up once per group instead of once per target;
+    within a group the queue order is unchanged. A group header
+    ("Applying <profile> profile…") is printed before each group.
     Return the per-target result list (render_queue_summary format).
     """
     plan = plan_queue(slugs)
     state = {} if force else load_queue_state(audits_dir)
     done = state.get("done", {}) if isinstance(state, dict) else {}
     results = []
+    if profiles_by_slug is not None or profile_fn is not None:
+        groups = group_queue_by_profile(plan, profiles_by_slug,
+                                        profile_fn)
+        ordered_plan = []
+        for group in groups:
+            profiles = group.get("profiles") or []
+            label = "+".join(profiles) if profiles else "none"
+            if not quiet:
+                print("queue: applying %s profile for group: %s"
+                      % (label, ", ".join(
+                          t.get("slug") for t in group["targets"])))
+            ordered_plan.extend(group["targets"])
+        plan = ordered_plan
     for item in plan:
         slug = item["slug"]
         if slug in done and not force:
@@ -262,6 +335,18 @@ def cmd_queue(args):
               % len(plan))
         for item in plan:
             print("  %d. %s" % (item["position"], item["slug"]))
+        # Profile grouping (v1.2): show how the lab would be set up
+        # once per group, from the hunt state when available.
+        try:
+            from . import hunt as _hunt_mod
+            _state = _hunt_mod.load_state("hunt")
+            _mapping = {s: (r.get("profile") or [])
+                        for s, r in (_state.get("slugs") or {}).items()}
+            print("")
+            print(render_queue_groups(
+                group_queue_by_profile(plan, _mapping)))
+        except Exception:
+            pass
         return 0
     if action == "run":
         try:
@@ -269,13 +354,26 @@ def cmd_queue(args):
         except ValueError as exc:
             print("queue: %s" % exc)
             return 2
+        # Profile grouping (v1.2): profiles from the hunt state when
+        # available — targets the hunt already classified run grouped
+        # so the lab is set up once per group.
+        profiles_by_slug = None
+        try:
+            from . import hunt as _hunt_mod
+            _state = _hunt_mod.load_state("hunt")
+            profiles_by_slug = {s: (r.get("profile") or [])
+                                for s, r in
+                                (_state.get("slugs") or {}).items()}
+        except Exception:
+            profiles_by_slug = None
         results = run_queue(
             slugs,
             static_only=bool(getattr(args, "static_only", False)),
             lab_url=getattr(args, "lab_url", None),
             audits_dir=getattr(args, "audits_dir", None) or "audits",
             force=bool(getattr(args, "force", False)),
-            quiet=bool(getattr(args, "quiet", False)))
+            quiet=bool(getattr(args, "quiet", False)),
+            profiles_by_slug=profiles_by_slug)
         print("")
         print(render_queue_summary(results))
         failed = sum(1 for r in results if r.get("status") == "failed")

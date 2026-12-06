@@ -40,6 +40,8 @@ caller decides whether the profile as a whole counts as ready.
 """
 
 import copy
+import json
+import os
 
 try:
     from . import i18n as _i18n
@@ -56,6 +58,328 @@ def _t(key, default):
         except Exception:
             pass
     return default
+
+
+# ---------------------------------------------------------------------------
+# Auto-apply state (v1.2): which profiles the lab already has
+# ---------------------------------------------------------------------------
+# The lab is stateful — once a profile is installed it stays for the
+# next target that needs it, so re-apply is skipped. State lives in
+# the user's config directory (NOT in the repo): applied profile
+# names, whether the multisite prompt was already shown for this lab
+# conversion, and which LMS the lab already runs (for the conflict
+# rule below). The file is JSON; a missing or broken file means
+# "nothing applied yet", never an error.
+
+def default_lab_profile_state_path():
+    """Default path of the lab-profile state file."""
+    return os.path.join(os.path.expanduser("~"), ".config", "wp-audit",
+                        "lab-profiles.json")
+
+
+def load_lab_profile_state(path=None):
+    """Read the lab-profile state file; a fresh state when absent/broken."""
+    path = path or default_lab_profile_state_path()
+    state = {"applied": [], "multisite_prompted": False,
+             "multisite_converted": False, "network": False,
+             "lms_source": None, "snapshot_dir": None}
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return state
+    if not isinstance(data, dict):
+        return state
+    applied = data.get("applied")
+    if isinstance(applied, list):
+        state["applied"] = [str(p) for p in applied
+                            if str(p) in PROFILES]
+    state["multisite_prompted"] = bool(data.get("multisite_prompted"))
+    state["multisite_converted"] = bool(data.get("multisite_converted"))
+    state["network"] = bool(data.get("network"))
+    lms_source = data.get("lms_source")
+    state["lms_source"] = str(lms_source) if lms_source else None
+    snapshot_dir = data.get("snapshot_dir")
+    state["snapshot_dir"] = str(snapshot_dir) if snapshot_dir else None
+    return state
+
+
+def save_lab_profile_state(state, path=None):
+    """Write the lab-profile state file atomically (.tmp + os.replace)."""
+    path = path or default_lab_profile_state_path()
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    data = {"applied": [str(p) for p in (state or {}).get("applied", [])
+                        if str(p) in PROFILES],
+            "multisite_prompted": bool((state or {}).get(
+                "multisite_prompted")),
+            "multisite_converted": bool((state or {}).get(
+                "multisite_converted")),
+            "network": bool((state or {}).get("network")),
+            "lms_source": (state or {}).get("lms_source"),
+            "snapshot_dir": (state or {}).get("snapshot_dir")}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Profile interaction rules (v1.2, enforced in code, not just docs)
+# ---------------------------------------------------------------------------
+# - WooCommerce + LMS coexist: no rule between them.
+# - Two LMS plugins conflict (overlapping course types and roles):
+#   the ``lms`` profile installs LearnPress. When the target itself
+#   IS a different LMS (tutor-lms, lifterlms, ...), installing
+#   LearnPress alongside it would register the overlapping types and
+#   roles — so the profile is refused/skipped with a clear message
+#   and the audit continues with the target's own LMS. When the lab
+#   already runs an LMS from a previous apply, the profile is reused
+#   (no second install), never installed twice.
+
+def lms_conflict(applied, requested, target_slug=None, metadata=None,
+                 requires_plugins=None, lms_source=None):
+    """Check the two-LMS conflict rule for one target.
+
+    Returns ``{"conflict": bool, "reason": str, "action": str}`` where
+    ``action`` is "skip" (refuse the lms profile), "reuse" (the lab
+    already has an LMS — use it, do not install again) or "apply"
+    (safe to install the lms profile). ``applied`` is the list of
+    profiles already in the lab; ``requested`` the detected profiles
+    for this target; ``lms_source`` is the LMS slug the lab already
+    runs (from state), if any.
+    """
+    if "lms" not in (requested or []):
+        return {"conflict": False, "reason": "",
+                "action": "apply"}
+    if "lms" in (applied or []):
+        return {"conflict": False,
+                "reason": ("LMS profile already applied in the lab"
+                           + (" (%s)" % lms_source if lms_source else "")
+                           + " — reusing it, not installing again."),
+                "action": "reuse"}
+    from . import profiles as _profiles_mod
+    source = _profiles_mod.detect_lms_source(
+        target_slug, metadata, requires_plugins)
+    if source and source != "learnpress":
+        return {"conflict": True,
+                "reason": (
+                    "target %s is itself an LMS (%s) — installing the "
+                    "LearnPress profile alongside it would register "
+                    "overlapping course types and roles, so the lms "
+                    "profile is skipped; audit with the target's own "
+                    "LMS." % (target_slug or source, source)),
+                "action": "skip"}
+    return {"conflict": False, "reason": "", "action": "apply"}
+
+
+def decide_multisite(allow_auto, interactive, already_network=False,
+                     prompted_before=False):
+    """Decide what to do about a needed ``multisite`` profile.
+
+    Returns one of "convert" (go ahead), "prompt" (ask the user
+    first) or "skip" (do not convert). Rules, in order:
+
+    - already a network -> "skip" (nothing to convert).
+    - ``allow_auto`` ON (setting ``lab.allow_multisite_auto`` / CLI
+      ``--allow-multisite-auto``) -> "convert" with no prompt.
+    - not interactive (piped stdin, scripts, ``--yes`` flows) ->
+      "skip": the default is NO, and a non-interactive run must
+      never silently convert the lab.
+    - already prompted once for this lab conversion -> "skip": the
+      prompt appears once per lab conversion, not once per audit.
+    - otherwise -> "prompt".
+    """
+    if already_network:
+        return "skip"
+    if allow_auto:
+        return "convert"
+    if not interactive:
+        return "skip"
+    if prompted_before:
+        return "skip"
+    return "prompt"
+
+
+def prompt_multisite_convert(input_fn=None, print_fn=None):
+    """Ask once whether to convert the lab into a multisite network.
+
+    Default answer is NO: an empty answer, anything other than
+    "y"/"yes", EOF, or a non-interactive stdin all decline. Returns
+    True only on an explicit yes. ``input_fn`` / ``print_fn`` are
+    injectable so tests can drive the prompt without a terminal.
+    """
+    _print = print_fn or print
+    _input = input_fn or input
+    _print(_t("multisite_convert_prompt",
+              "This target needs the multisite profile: converting the "
+              "lab into a network is semi-permanent (going back needs "
+              "a snapshot restore) and changes role/user handling and "
+              "activation scope. A snapshot is taken before converting."))
+    try:
+        answer = _input(_t("convert_lab_to_multisite_y_n",
+                           "Convert the lab to a multisite network? [y/N]: "))
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return str(answer or "").strip().lower() in ("y", "yes")
+
+
+def apply_auto_profiles(detected, lab_url, wp_dir=None,
+                        admin_cookies=None, state=None, state_path=None,
+                        allow_multisite_auto=False, interactive=True,
+                        confirm_fn=None, snapshot_fn=None,
+                        installer=None, runner=None, target_slug=None,
+                        metadata=None, requires_plugins=None):
+    """Apply only the detected profiles to the lab (v1.2 auto-apply).
+
+    ``detected`` is the confirmed profile list for this target
+    (from ``profiles.confirm_profiles``). Profiles already in the
+    lab state are skipped (the lab is stateful); the two-LMS
+    conflict rule refuses the ``lms`` profile when the target is
+    itself a different LMS; ``multisite`` goes through
+    ``decide_multisite`` (auto / prompt-once / never-silent) and a
+    snapshot is taken before converting (``snapshot_fn(lab_url,
+    wp_dir, out_dir)`` — when it raises, the conversion is aborted
+    and recorded as failed). ``confirm_fn`` answers the multisite
+    prompt (default: ``prompt_multisite_convert``); ``installer`` /
+    ``runner`` are injected into ``install_profile`` (tests pass
+    fakes — no real install ever runs from a unit test).
+
+    Returns a record dict (also written to the lab state file)::
+
+        {"detected": [...], "applied": [...], "skipped": [...],
+         "failed": [...], "network": bool,
+         "snapshot_dir": str|None, "multisite_prompted": bool}
+
+    ``network`` is True when the lab is (now) a multisite network —
+    results of such an audit are read as network results, not
+    single-site results. Never raises for a profile failure: a
+    failed profile is recorded and the audit continues with what is
+    available (the compat pre-check still catches undeclared
+    dependencies and records them in the coverage statement).
+    """
+    detected = [p for p in PROFILES if p in (detected or [])]
+    own_state = state is None
+    if own_state:
+        state = load_lab_profile_state(state_path)
+    applied_state = list(state.get("applied") or [])
+    record = {"detected": list(detected), "applied": [],
+              "skipped": [], "failed": [],
+              "network": bool(state.get("network")),
+              "snapshot_dir": state.get("snapshot_dir"),
+              "multisite_prompted": bool(state.get("multisite_prompted"))}
+    if not detected:
+        return record
+
+    for profile in detected:
+        if profile in applied_state:
+            record["skipped"].append(
+                {"profile": profile,
+                 "reason": "already applied in the lab — reusing it"})
+            continue
+        if profile == "lms":
+            check = lms_conflict(
+                applied_state, detected, target_slug=target_slug,
+                metadata=metadata, requires_plugins=requires_plugins,
+                lms_source=state.get("lms_source"))
+            if check["action"] == "reuse":
+                record["skipped"].append(
+                    {"profile": profile, "reason": check["reason"]})
+                continue
+            if check["conflict"]:
+                record["skipped"].append(
+                    {"profile": profile, "reason": check["reason"]})
+                continue
+        if profile == "multisite":
+            already_network = bool(state.get("network"))
+            decision = decide_multisite(
+                allow_multisite_auto, interactive,
+                already_network=already_network,
+                prompted_before=bool(state.get("multisite_prompted")))
+            if decision == "skip":
+                reason = ("lab is already a multisite network"
+                          if already_network else
+                          "multisite conversion not approved "
+                          "(auto-apply off and no confirmation)")
+                record["skipped"].append(
+                    {"profile": profile, "reason": reason})
+                if already_network:
+                    record["network"] = True
+                continue
+            if decision == "prompt":
+                ask = confirm_fn or prompt_multisite_convert
+                try:
+                    approved = bool(ask())
+                except Exception:
+                    approved = False
+                record["multisite_prompted"] = True
+                state["multisite_prompted"] = True
+                if not approved:
+                    record["skipped"].append(
+                        {"profile": profile,
+                         "reason": "multisite conversion declined — "
+                                   "audit continues on a single-site lab"})
+                    continue
+            # Convert: snapshot first, then the profile step.
+            snapshot_dir = None
+            if snapshot_fn is not None:
+                try:
+                    snap = snapshot_fn(lab_url, wp_dir)
+                    if isinstance(snap, dict):
+                        snapshot_dir = (snap.get("snapshot_dir")
+                                        or snap.get("out_dir"))
+                    elif snap:
+                        snapshot_dir = str(snap)
+                except Exception as exc:
+                    record["failed"].append(
+                        {"profile": profile,
+                         "detail": ("pre-conversion snapshot failed "
+                                    "(%s) — conversion aborted, audit "
+                                    "continues on a single-site lab"
+                                    % exc)})
+                    continue
+                record["snapshot_dir"] = snapshot_dir
+                state["snapshot_dir"] = snapshot_dir
+        try:
+            result = install_profile(
+                profile, lab_url, wp_dir=wp_dir,
+                admin_cookies=admin_cookies, runner=runner,
+                installer=installer)
+        except Exception as exc:
+            record["failed"].append(
+                {"profile": profile, "detail": "install failed: %s" % exc})
+            continue
+        if result.get("ok"):
+            record["applied"].append(profile)
+            applied_state.append(profile)
+            if profile == "multisite":
+                record["network"] = True
+                state["network"] = True
+                state["multisite_converted"] = True
+            if profile == "lms":
+                state["lms_source"] = "learnpress"
+        else:
+            failed_items = result.get("failed") or []
+            detail = "; ".join(
+                str(item.get("detail") or item.get("item") or "?")
+                for item in failed_items) or "install failed"
+            record["failed"].append(
+                {"profile": profile, "detail": detail})
+
+    state["applied"] = [p for p in PROFILES if p in applied_state]
+    state["multisite_prompted"] = bool(record["multisite_prompted"])
+    if record["network"]:
+        state["network"] = True
+    if record["snapshot_dir"]:
+        state["snapshot_dir"] = record["snapshot_dir"]
+    if own_state:
+        try:
+            save_lab_profile_state(state, state_path)
+        except OSError:
+            pass
+    return record
 
 
 # ---------------------------------------------------------------------------
