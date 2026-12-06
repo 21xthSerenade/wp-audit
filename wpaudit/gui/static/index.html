@@ -2,244 +2,507 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>wp-audit — Local Web GUI</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
 <div class="app-shell">
+  <!-- Mobile Header -->
   <header class="mobile-header">
     <div class="brand-block">
-      <div class="brand-logo">wp</div>
+      <div class="brand-logo">WA</div>
       <div>
-        <div class="brand-title">wp-audit</div>
-        <div class="brand-sub" id="brandSub">local web GUI</div>
+        <div class="brand-title">WordPress Auditor</div>
+        <div class="brand-sub" id="mobBrandSub">127.0.0.1:8765</div>
       </div>
     </div>
     <div class="header-controls">
-      <span class="pill-btn" id="labChip">lab: …</span>
-      <button class="pill-btn" id="themeBtn" type="button">dark</button>
+      <button class="pill-btn" id="mobLangBtn" type="button">EN</button>
+      <button class="pill-btn" id="mobThemeBtn" type="button">Dark</button>
     </div>
   </header>
 
   <div class="workspace-body">
-    <nav class="desktop-sidebar" id="desktopNav" aria-label="Sections"></nav>
+    <!-- Desktop Left Sidebar (>= 1024px) -->
+    <aside class="desktop-sidebar">
+      <div class="sidebar-top">
+        <div class="sidebar-brand">
+          <div class="brand-logo">WA</div>
+          <div>
+            <div class="brand-title">WordPress Auditor</div>
+            <div class="brand-sub" id="deskBrandSub">127.0.0.1:8765</div>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav" id="desktopNav"></nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="meta-sub" style="padding: 0 4px;">wp-audit · local engine · CLI source of truth</div>
+        <div class="sidebar-toggles">
+          <button class="pill-btn" id="deskLangBtn" type="button">Lang: EN</button>
+          <button class="pill-btn" id="deskThemeBtn" type="button">Theme: Dark</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Scrollable Area -->
     <main class="main-scroll" id="mainScroll">
       <div class="content-container">
 
-        <section class="view active" id="view-dashboard">
-          <h2>Dashboard</h2>
-          <p class="sub">Scoreboard, recent audits, lab health — live data from the same files the CLI uses.</p>
-          <div class="grid cols-4" id="scoreCards"></div>
-          <div class="grid cols-2" style="margin-top:12px">
+        <!-- 1. DASHBOARD -->
+        <section class="view-section active" id="view-dashboard">
+          <div class="page-head">
+            <h1 class="page-title" data-i18n="nav_dashboard">Dashboard</h1>
+            <span class="plain-state-text">STATE: AUDIT &amp; RESULTS</span>
+          </div>
+
+          <!-- Lab Health Strip -->
+          <div class="lab-strip">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="chip chip-green chip-clickable" id="dashLabChip"><span class="dot"></span><span id="dashLabStatusText">LAB READY (:8080)</span></span>
+              <span class="meta-sub" id="dashLabMeta">Lab status unknown</span>
+            </div>
+            <span class="chip chip-blue chip-clickable" id="dashDoctorChip">Doctor: —</span>
+          </div>
+
+          <!-- Scoreboard Grid -->
+          <div class="grid-4" id="scoreCards"></div>
+          <div class="meta-sub" id="scoreMeta"></div>
+
+          <!-- Quick Actions -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title" data-i18n="quick_actions">Quick Actions</span>
+            </div>
+            <div class="quick-actions">
+              <button class="btn btn-primary" type="button" data-nav="audit" data-i18n="act_new_audit">+ New Audit</button>
+              <button class="btn" type="button" data-nav="hunt" data-i18n="act_resume_queue">Resume Queue</button>
+              <button class="btn" type="button" data-nav="ledger" data-i18n="act_open_ledger">Open Ledger</button>
+            </div>
+          </div>
+
+          <!-- Recent Audits -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title" data-i18n="recent_audits">Recent Audits</span>
+              <button class="btn btn-sm" id="expandAuditsBtn" type="button">Show All</button>
+            </div>
+            <div class="audit-list" id="recentAuditsList"></div>
+          </div>
+        </section>
+
+        <!-- 2. AUDIT RUNNER -->
+        <section class="view-section" id="view-audit">
+          <div class="page-head">
+            <h1 class="page-title" data-i18n="nav_audit">Audit Runner</h1>
+            <span class="meta-sub">Target lab: http://127.0.0.1:8080</span>
+          </div>
+
+          <div class="split-desktop">
+            <!-- Config Card -->
             <div class="card">
-              <h3>Recent audits</h3>
-              <div id="recentAudits"></div>
-              <div class="row" style="margin-top:10px">
-                <button class="btn" type="button" data-nav="audit">New audit</button>
-                <button class="btn secondary" type="button" data-nav="hunt">Resume queue</button>
-                <button class="btn secondary" type="button" data-nav="ledger">Open ledger</button>
+              <div class="card-header">
+                <span class="card-title" data-i18n="audit_config">Target Configuration</span>
               </div>
+
+              <div class="field-group">
+                <label class="field-label" data-i18n="target_source">Source Mode</label>
+                <div class="segmented">
+                  <button class="seg-btn active" id="srcSlugBtn" type="button">WP.org Slug</button>
+                  <button class="seg-btn" id="srcZipBtn" type="button">Local ZIP</button>
+                  <button class="seg-btn" id="srcUrlBtn" type="button">Beta URL</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" id="targetInputLabel" data-i18n="slug_label">Plugin / Theme Slug</label>
+                <div class="input-row">
+                  <input type="text" id="auditSlugInput" placeholder="e.g. contact-form-7" autocomplete="off" />
+                  <button class="btn btn-sm" id="lookupBtn" type="button" data-i18n="lookup_btn">Lookup</button>
+                </div>
+                <div class="meta-sub" id="versionLookupInfo"></div>
+              </div>
+
+              <div class="field-group" id="fileSlugGroup" style="display:none;">
+                <label class="field-label">Plugin slug (for this file / URL)</label>
+                <input type="text" id="fileSlugInput" placeholder="e.g. contact-form-7" autocomplete="off" />
+                <div class="meta-sub">Derived from the file name when possible — edit it if the guess is wrong.</div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Type</label>
+                <div class="segmented cols-2">
+                  <button class="seg-btn active" id="kindPluginBtn" type="button">plugin</button>
+                  <button class="seg-btn" id="kindThemeBtn" type="button">theme</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" data-i18n="preset_label">Scan Preset</label>
+                <div class="segmented">
+                  <button class="seg-btn preset-btn" id="preQuick" type="button" data-preset="quick">Quick</button>
+                  <button class="seg-btn preset-btn active" id="preFull" type="button" data-preset="full">Full</button>
+                  <button class="seg-btn preset-btn" id="preDeep" type="button" data-preset="deep">Deep</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="labUrlInput">Lab URL (localhost only — the safety lock refuses anything else)</label>
+                <input type="text" id="labUrlInput" value="http://127.0.0.1:8080" autocomplete="off" />
+              </div>
+
+              <div class="toggle-row">
+                <div><div class="slug-mono">Dry-run</div><div class="meta-sub">Plan only, no probes</div></div>
+                <label class="switch"><input type="checkbox" id="dryRunChk" /><span class="slider"></span></label>
+              </div>
+              <div class="toggle-row">
+                <div><div class="slug-mono">Static-only</div><div class="meta-sub">No lab, code audit only</div></div>
+                <label class="switch"><input type="checkbox" id="staticOnlyChk" /><span class="slider"></span></label>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+                <button class="btn btn-primary" style="flex:1;" id="startAuditBtn" type="button" data-i18n="start_audit">Start Audit</button>
+                <button class="btn btn-danger" id="cancelAuditBtn" type="button" disabled data-i18n="cancel_btn">Cancel</button>
+              </div>
+              <p class="error-text" id="auditError"></p>
             </div>
+
+            <!-- Live Execution Card -->
             <div class="card">
-              <h3>Findings by severity</h3>
-              <div id="severityBreakdown"></div>
-              <p class="muted" id="scoreMeta" style="margin-top:8px"></p>
+              <div class="card-header">
+                <span class="card-title" data-i18n="live_execution">Live Execution</span>
+                <button class="btn btn-sm" id="expandTermBtn" type="button" data-i18n="expand_log">Expand Log</button>
+              </div>
+
+              <div class="stage-grid">
+                <div class="stage-box" id="stg-1">
+                  <span class="stage-num">01</span>
+                  <span class="stage-name">STATIC</span>
+                </div>
+                <div class="stage-box" id="stg-2">
+                  <span class="stage-num">02</span>
+                  <span class="stage-name">DYNAMIC</span>
+                </div>
+                <div class="stage-box" id="stg-3">
+                  <span class="stage-num">03</span>
+                  <span class="stage-name">EXTERNAL</span>
+                </div>
+                <div class="stage-box" id="stg-4">
+                  <span class="stage-num">04</span>
+                  <span class="stage-name">RETEST</span>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;" class="meta-sub">
+                <span id="probeCounterText">Probes: —</span>
+                <span id="etaCounterText">ETA: —</span>
+                <span id="jobStatus">idle</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="auditProgressFill"></div>
+              </div>
+
+              <div class="terminal-box" id="auditTerminal">[idle] Ready. Configure slug and press Start Audit to stream verbose output.</div>
+
+              <div id="auditVerdictCard" style="display:none;margin-top:12px;padding:12px;border-radius:8px;border:1px solid var(--red);background:var(--red-soft);"></div>
             </div>
           </div>
         </section>
 
-        <section class="view" id="view-audit">
-          <h2>Audit runner</h2>
-          <p class="sub">Run an audit from the browser. The CLI stays the brain — the job runs the same <span class="mono">wp-audit &lt;slug&gt;</span> command.</p>
-          <div class="card">
-            <label for="auditSlug">Plugin / theme slug</label>
-            <div class="row">
-              <input id="auditSlug" class="mono" placeholder="e.g. akismet" autocomplete="off" />
-              <button class="btn secondary" id="lookupBtn" type="button">Look up version</button>
-            </div>
-            <p class="muted" id="lookupInfo"></p>
-            <label for="auditKind">Type</label>
-            <select id="auditKind"><option value="plugin">plugin</option><option value="theme">theme</option></select>
-            <label>Preset</label>
-            <div class="row" id="presetRow">
-              <button class="pill-btn preset-btn" data-preset="quick" type="button">quick</button>
-              <button class="pill-btn preset-btn" data-preset="full" type="button">full</button>
-              <button class="pill-btn preset-btn" data-preset="deep" type="button">deep</button>
-            </div>
-            <label for="labUrlInput">Lab URL (localhost only — the safety lock refuses anything else)</label>
-            <input id="labUrlInput" class="mono" value="http://127.0.0.1:8080" />
-            <div class="row" style="margin-top:10px">
-              <label style="margin:0"><input type="checkbox" id="dryRunChk" style="width:auto" /> dry-run (plan only, no probes)</label>
-              <label style="margin:0"><input type="checkbox" id="staticOnlyChk" style="width:auto" /> static-only (no lab)</label>
-            </div>
-            <div class="row" style="margin-top:12px">
-              <button class="btn" id="startAuditBtn" type="button">Start audit</button>
-              <button class="btn danger" id="cancelAuditBtn" type="button" disabled>Cancel</button>
-            </div>
-            <p class="error-text" id="auditError"></p>
+        <!-- 3. RESULTS BROWSER -->
+        <section class="view-section" id="view-results">
+          <div class="page-head">
+            <h1 class="page-title" data-i18n="nav_results">Results Browser</h1>
+            <span class="meta-sub">Directory layout: results / &lt;slug&gt;</span>
           </div>
-          <div class="card" style="margin-top:12px">
-            <h3>Live run</h3>
-            <div class="stages">
-              <div class="stage" id="stg-1">1 · static</div>
-              <div class="stage" id="stg-2">2 · dynamic</div>
-              <div class="stage" id="stg-3">3 · ext. tools</div>
-              <div class="stage" id="stg-4">4 · retest</div>
+
+          <div class="split-desktop-wide">
+            <!-- Target History List -->
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title" data-i18n="audited_targets">Audited Targets</span>
+                <span class="meta-sub" id="resultsCount"></span>
+              </div>
+              <input type="text" id="resultsFilterInput" class="filter-input" placeholder="Filter by slug, severity or status…" oninput="applyResultsFilter(this.value)" />
+              <div class="audit-list" id="resultsTargetList"></div>
+              <div class="meta-sub" id="resultsEmptyState" style="display:none;padding:10px 2px 2px;"></div>
             </div>
-            <div class="row"><span class="mono" id="probeCounter">probes: —</span><span class="mono" id="etaCounter">ETA: —</span><span class="mono" id="jobStatus">idle</span></div>
-            <div class="progress" style="margin:8px 0"><div id="auditProgressFill"></div></div>
-            <div class="terminal" id="auditTerminal">(no run yet — start an audit to watch the live verbose log here)</div>
-            <div id="auditVerdictCard" style="margin-top:10px"></div>
+
+            <!-- Finding / Coverage Detail Pane -->
+            <div class="card" id="resultsDetailPane">
+              <p class="muted">Select a target to see its findings.</p>
+            </div>
           </div>
         </section>
 
-        <section class="view" id="view-results">
-          <h2>Results browser</h2>
-          <p class="sub">Per-target history, findings grouped by severity — mirroring the <span class="mono">results-&lt;slug&gt;/</span> folders.</p>
+        <!-- 4. LEDGER -->
+        <section class="view-section" id="view-ledger">
+          <div class="page-head">
+            <h1 class="page-title" data-i18n="nav_ledger">Ledger</h1>
+            <span class="chip chip-amber" id="ledgerCountChip">0 Parked Findings</span>
+          </div>
+
           <div class="card">
-            <label for="resultsFilter">Filter targets</label>
-            <input id="resultsFilter" class="mono" placeholder="filter by slug…" />
-            <div id="resultsTargetList"></div>
-          </div>
-          <div class="card" style="margin-top:12px" id="resultsDetailCard" hidden>
-            <h3 id="resultsDetailTitle">Target</h3>
-            <div id="resultsDetail"></div>
-          </div>
-          <div class="card" style="margin-top:12px" id="findingDetailCard" hidden>
-            <h3 id="findingDetailTitle">Finding</h3>
-            <div id="findingMeta"></div>
-            <div class="tabs" id="findingTabs"></div>
-            <div class="doc" id="findingDoc">(select a document tab)</div>
+            <div class="card-header">
+              <span class="card-title" data-i18n="parked_title">Parked Findings</span>
+            </div>
+            <p class="meta-sub" style="margin-bottom:12px;" data-i18n="ledger_rule_note">
+              Design rule: Parked findings are re-tested manually by the operator during hunts. Automatic ledger retest is disabled.
+            </p>
+            <p class="meta-sub" id="ledgerPath" style="margin-bottom:12px;"></p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Title</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="ledgerTableBody"></tbody>
+              </table>
+            </div>
+            <div class="md-viewer" id="ledgerEntry" hidden style="margin-top:10px"></div>
           </div>
         </section>
 
-        <section class="view" id="view-ledger">
-          <h2>Ledger</h2>
-          <p class="sub">Parked findings. The ledger is a parking lot, not a retest queue — there is no automatic ledger retest.</p>
-          <div class="card">
-            <p class="muted" id="ledgerPath"></p>
-            <div id="ledgerTable"></div>
-            <div class="doc" id="ledgerEntry" hidden style="margin-top:10px"></div>
+        <!-- 5. HUNT QUEUE -->
+        <section class="view-section" id="view-hunt">
+          <div class="page-head">
+            <h1 class="page-title">Hunt Queue</h1>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-sm" id="roundReportBtn" type="button" data-i18n="round_report_btn">Round Report (.md)</button>
+            </div>
           </div>
-        </section>
 
-        <section class="view" id="view-hunt">
-          <h2>Hunt queue</h2>
-          <p class="sub">Build a shortlist with the same hunt engine as the CLI, then run the queue one by one.</p>
+          <!-- Shortlist builder -->
           <div class="card">
-            <h3>Shortlist builder</h3>
-            <label>Install category (total active installs — not severity)</label>
-            <div class="row" id="categoryRow"></div>
-            <div class="grid cols-2">
-              <div>
-                <label for="shortlistCount">Count</label>
+            <div class="card-header">
+              <span class="card-title">Shortlist builder</span>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Install category (total active installs — not severity)</label>
+              <div class="segmented cols-4" id="categoryRow"></div>
+            </div>
+            <div class="input-row">
+              <div class="field-group" style="flex:1;">
+                <label class="field-label" for="shortlistCount">Count</label>
                 <select id="shortlistCount"><option>5</option><option selected>10</option><option>15</option><option>20</option></select>
               </div>
-              <div>
-                <label for="shortlistKind">Type</label>
+              <div class="field-group" style="flex:1;">
+                <label class="field-label" for="shortlistKind">Type</label>
                 <select id="shortlistKind"><option value="plugin">plugin</option><option value="theme">theme</option></select>
               </div>
             </div>
-            <div class="row" style="margin-top:10px">
-              <label style="margin:0"><input type="checkbox" id="coldOnlyChk" style="width:auto" /> cold only</label>
+            <div class="toggle-row">
+              <div><div class="slug-mono">Cold only</div><div class="meta-sub">Thin Patchstack history, no recent security-fix cluster</div></div>
+              <label class="switch"><input type="checkbox" id="coldOnlyChk" /><span class="slider"></span></label>
             </div>
-            <label>Severity focus (targets whose CVE history is only below the enabled severity rank lower)</label>
-            <div class="row" id="focusRow"></div>
-            <div class="row" style="margin-top:12px">
-              <button class="btn" id="buildShortlistBtn" type="button">Generate shortlist</button>
+            <div class="field-group">
+              <label class="field-label">Severity focus (targets whose CVE history is only below the enabled severity rank lower)</label>
+              <div id="focusRow"></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+              <button class="btn btn-primary" id="buildShortlistBtn" type="button">Generate shortlist</button>
+              <button class="btn" id="addToQueueBtn" type="button" disabled>Add selected to queue (grouped by profile)</button>
             </div>
             <p class="error-text" id="shortlistError"></p>
-            <div id="shortlistTable" style="margin-top:10px"></div>
-            <div class="row" style="margin-top:10px">
-              <button class="btn secondary" id="addToQueueBtn" type="button" disabled>Add selected to queue (grouped by profile)</button>
-            </div>
+            <div class="table-wrap" id="shortlistTable" style="margin-top:10px"></div>
             <p class="muted" id="shortlistMeta"></p>
           </div>
-          <div class="card" style="margin-top:12px">
-            <h3>Queue</h3>
-            <div id="queueList"></div>
-            <div class="row" style="margin-top:10px">
-              <input id="queueAddInput" class="mono" placeholder="add slugs, comma separated" />
-              <button class="btn secondary" id="queueAddBtn" type="button">Add</button>
-              <button class="btn secondary" id="roundReportBtn" type="button">Round report</button>
+
+          <div class="split-desktop">
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title" data-i18n="add_slug_title">Add Target to Queue</span>
+              </div>
+              <div class="field-group">
+                <label class="field-label" data-i18n="queue_input_label">Plugin Slug (with version dedupe check)</label>
+                <div class="input-row">
+                  <input type="text" id="newQueueSlug" placeholder="e.g. ultimate-member" autocomplete="off" />
+                  <button class="btn btn-primary btn-sm" id="queueAddBtn" type="button" data-i18n="add_btn">Add</button>
+                </div>
+              </div>
+              <div class="meta-sub" id="queueStatusBanner">Queue paused · Dedupe active</div>
             </div>
-            <div class="doc" id="roundReportOut" hidden style="margin-top:10px"></div>
+
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title" data-i18n="queue_order_title">Execution Order</span>
+              </div>
+              <div class="audit-list" id="huntQueueList"></div>
+            </div>
           </div>
         </section>
 
-        <section class="view" id="view-lab">
-          <h2>Lab environment</h2>
-          <p class="sub">Lab status, profiles, compat pre-check, doctor output.</p>
-          <div class="grid cols-2">
-            <div class="card"><h3>Status</h3><div id="labStatus"></div></div>
-            <div class="card"><h3>Detected profile (auto)</h3><div id="labProfile"></div></div>
+        <!-- 6. LAB ENVIRONMENT -->
+        <section class="view-section" id="view-lab">
+          <div class="page-head">
+            <h2 class="card-title" style="font-size:15px;" data-i18n="nav_lab_full">Lab Environment</h2>
+            <span class="chip chip-green" id="labMainBadge"><span class="dot"></span>RUNNING (:8080)</span>
           </div>
-          <div class="card" style="margin-top:12px"><h3>Profiles</h3><div id="labProfiles"></div></div>
-          <div class="card" style="margin-top:12px"><h3>Lab info (compat)</h3><div id="labInfo"></div></div>
-          <div class="card" style="margin-top:12px">
-            <h3>Doctor</h3>
-            <button class="btn secondary" id="doctorBtn" type="button">Run doctor</button>
-            <div id="doctorOut" style="margin-top:10px"></div>
-          </div>
-        </section>
 
-        <section class="view" id="view-corpus">
-          <h2>Corpus &amp; update-db</h2>
-          <p class="sub">CVE corpus stats and derived artifacts; refresh from NVD + WPVuln on demand.</p>
-          <div class="grid cols-2">
-            <div class="card"><h3>Corpus</h3><div id="corpusStats"></div></div>
-            <div class="card"><h3>Freshness</h3><div id="corpusFresh"></div></div>
-          </div>
-          <div class="card" style="margin-top:12px">
-            <h3>Update-db</h3>
-            <button class="btn" id="updateDbBtn" type="button">Run update-db</button>
-            <p class="muted" id="updateDbOut" style="margin-top:8px"></p>
-          </div>
-        </section>
+          <div class="grid-4" id="labStatGrid"></div>
 
-        <section class="view" id="view-settings">
-          <h2>Settings</h2>
-          <p class="sub">Same config file the CLI uses (<span class="mono">~/.config/wp-audit/config.yaml</span>). Secrets are never shown here.</p>
           <div class="card">
-            <label>Severity focus</label>
-            <div class="row" id="settingsFocusRow"></div>
-            <div class="grid cols-2">
-              <div>
-                <label for="settingsLang">Language</label>
-                <select id="settingsLang"><option value="en">English</option><option value="id">Indonesian (id)</option></select>
+            <div class="card-header">
+              <span class="card-title">Status</span>
+            </div>
+            <div id="labStatus"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title" data-i18n="lab_controls">Lab Controls &amp; Profiles</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+              <button class="btn btn-sm" id="doctorBtn" type="button">Run Doctor</button>
+            </div>
+            <div class="field-group" style="margin-bottom:0;">
+              <label class="field-label">Detected profile (auto)</label>
+              <div class="segmented" id="labProfileSeg"></div>
+              <div class="meta-sub" id="labProfileNote" style="margin-top:8px;"></div>
+            </div>
+            <div id="labProfiles" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Compat Pre-Check &amp; Doctor Output</span>
+            </div>
+            <div class="md-viewer" id="doctorOutputBox" style="margin-top:0;">Doctor has not run yet in this session.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Lab info (compat)</span>
+            </div>
+            <div id="labInfo"></div>
+          </div>
+        </section>
+
+        <!-- 7. CORPUS & UPDATE-DB -->
+        <section class="view-section" id="view-corpus">
+          <div class="page-head">
+            <h2 class="card-title" style="font-size:15px;" data-i18n="nav_corpus_full">Corpus &amp; Update-DB</h2>
+            <button class="btn btn-primary btn-sm" id="updateDbBtn" type="button">Run update-db</button>
+          </div>
+
+          <div class="grid-4" id="corpusStatGrid"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Derived Artifacts Diff (NVD + WPVuln)</span>
+            </div>
+            <p class="meta-sub" id="updateDbOut" style="margin-bottom:12px;"></p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Derived Artifact</th>
+                    <th>Before</th>
+                    <th>After</th>
+                    <th>Delta</th>
+                  </tr>
+                </thead>
+                <tbody id="corpusDiffBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. SETTINGS -->
+        <section class="view-section" id="view-settings">
+          <div class="page-head">
+            <h1 class="page-title" data-i18n="nav_settings">Settings</h1>
+            <span class="meta-sub">Config source: ~/.config/wp-audit/config.yaml</span>
+          </div>
+
+          <!-- 3-Tab Sub-Menu Bar inside Settings (Lab / Corpus open their own top-level views) -->
+          <div class="submenu-bar" role="tablist">
+            <button class="submenu-btn active" id="subTabGeneral" type="button" data-i18n="sub_general">General</button>
+            <button class="submenu-btn" id="subTabLab" type="button" data-i18n="sub_lab">Lab</button>
+            <button class="submenu-btn" id="subTabCorpus" type="button" data-i18n="sub_corpus">Corpus</button>
+          </div>
+
+          <!-- SUB-MENU 1: GENERAL -->
+          <div class="subview-section active" id="subview-general">
+            <div class="split-desktop">
+              <!-- Severity Toggles -->
+              <div class="card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="sev_toggles_title">Severity Toggles (All ON by default)</span>
+                </div>
+                <div id="settingsFocusRow"></div>
               </div>
-              <div>
-                <label for="settingsTactics">Tactics budget (1–132125)</label>
-                <input id="settingsTactics" type="number" min="1" max="132125" />
-              </div>
-              <div>
-                <label for="settingsGuiPort">GUI port</label>
-                <input id="settingsGuiPort" type="number" min="1" max="65535" />
-              </div>
-              <div>
-                <label for="settingsGuiTheme">GUI theme</label>
-                <select id="settingsGuiTheme"><option value="dark">dark</option><option value="light">light</option></select>
-              </div>
-              <div>
-                <label for="settingsAutodelete">Telegram autodelete (seconds, 0 = keep)</label>
-                <input id="settingsAutodelete" type="number" min="0" />
-              </div>
-              <div>
-                <label for="settingsLabUrl">Lab URL</label>
-                <input id="settingsLabUrl" class="mono" />
+
+              <!-- Runtime, Interface & Scope Gate -->
+              <div style="display:flex;flex-direction:column;gap:14px;">
+                <div class="card">
+                  <div class="card-header">
+                    <span class="card-title" data-i18n="runtime_settings_title">Runtime &amp; Interface</span>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Language / Bahasa</label>
+                    <select id="settingsLang">
+                      <option value="en">English (Default)</option>
+                      <option value="id">Bahasa Indonesia (Formal)</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Theme / Tema</label>
+                    <select id="settingsGuiTheme">
+                      <option value="dark">Dark Theme</option>
+                      <option value="light">Light Theme</option>
+                    </select>
+                  </div>
+                  <div class="input-row">
+                    <div class="field-group" style="flex:1;">
+                      <label class="field-label">GUI Port (127.0.0.1)</label>
+                      <input type="number" id="settingsGuiPort" min="1" max="65535" />
+                    </div>
+                    <div class="field-group" style="flex:1;">
+                      <label class="field-label">Tactics Budget</label>
+                      <input type="number" id="settingsTactics" min="1" max="132125" />
+                    </div>
+                  </div>
+                  <div class="toggle-row">
+                    <div><div class="slug-mono">Rate limit</div><div class="meta-sub">Throttling ON (local lab safe)</div></div>
+                    <label class="switch"><input type="checkbox" id="settingsRateLimit" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <div><div class="slug-mono">Allow multisite auto</div><div class="meta-sub">Convert the lab automatically when a target needs multisite</div></div>
+                    <label class="switch"><input type="checkbox" id="settingsMultisiteAuto" /><span class="slider"></span></label>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Telegram autodelete (seconds, 0 = keep)</label>
+                    <input type="number" id="settingsAutodelete" min="0" />
+                    <div class="meta-sub" id="settingsTelegram" style="margin-top:6px;"></div>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label">Lab URL</label>
+                    <input type="text" id="settingsLabUrl" autocomplete="off" />
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button class="btn btn-primary" id="saveSettingsBtn" type="button">Save settings</button>
+                  </div>
+                  <p class="error-text" id="settingsError"></p>
+                </div>
+
+                <!-- HackerOne Scope Gate Reminder -->
+                <div class="card" style="border-color:var(--amber);">
+                  <div class="card-header">
+                    <span class="card-title" style="color:var(--amber);">HackerOne Scope Gate Reminder</span>
+                  </div>
+                  <p style="font-size:12px;color:var(--text);">
+                    In WordPress Auditor, HackerOne targets are restricted strictly to <strong>WordPress plugins runnable in the local lab only</strong> (e.g. Automattic plugins). Any non-WordPress or remote-only scope is automatically rejected by the scope gate.
+                  </p>
+                </div>
               </div>
             </div>
-            <div class="row" style="margin-top:10px">
-              <label style="margin:0"><input type="checkbox" id="settingsRateLimit" style="width:auto" /> rate limit ON (throttling)</label>
-              <label style="margin:0"><input type="checkbox" id="settingsMultisiteAuto" style="width:auto" /> allow multisite auto</label>
-            </div>
-            <p class="muted" id="settingsTelegram" style="margin-top:8px"></p>
-            <div class="row" style="margin-top:12px">
-              <button class="btn" id="saveSettingsBtn" type="button">Save settings</button>
-            </div>
-            <p class="error-text" id="settingsError"></p>
-            <p class="muted">HackerOne scope gate: in this tool, HackerOne is WordPress plugins runnable in the local lab only (e.g. Automattic); anything else is rejected.</p>
           </div>
         </section>
 
@@ -247,8 +510,26 @@
     </main>
   </div>
 
-  <nav class="mobile-bottom-nav" id="mobileNav" aria-label="Sections"></nav>
+  <!-- Fixed Mobile Bottom Navigation: 8 items in 1 SINGLE HORIZONTAL ROW -->
+  <nav class="mobile-bottom-nav" id="mobileNav"></nav>
 </div>
+
+<!-- Round Report Modal -->
+<div class="modal-backdrop" id="roundReportModal">
+  <div class="modal-card">
+    <div class="card-header">
+      <span class="card-title">Round Summary Report (Markdown)</span>
+      <button class="btn btn-sm" id="closeRoundReportBtn" type="button">Close</button>
+    </div>
+    <div class="md-viewer" id="roundReportContent"></div>
+    <div class="copy-row-separated">
+      <button class="btn btn-primary btn-sm" id="copyRoundReportBtn" type="button">Copy Markdown</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toastBox">Copied</div>
+
 <script src="/app.js"></script>
 </body>
 </html>
