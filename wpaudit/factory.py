@@ -426,7 +426,12 @@ def _cpt_candidates(obj_spec, discovered_cpts):
     keywords = obj_spec.get("keywords") or ()
     ordered = []
     for slug in discovered_cpts or []:
-        if _candidate_score(slug, keywords, require_create=False) > 0:
+        # No keywords (the "other" spec): every CPT the plugin itself
+        # registers IS its object -- match all of them, not none.
+        # Without this, a mistyped plugin's CPT scores 0 and the
+        # discovery fallback in _ensure_one_object never gets to try it.
+        if not keywords or _candidate_score(
+                slug, keywords, require_create=False) > 0:
             ordered.append(slug)
     for slug in obj_spec.get("cpt_candidates") or []:
         if slug not in ordered:
@@ -439,26 +444,56 @@ def _cpt_candidates(obj_spec, discovered_cpts):
 # ---------------------------------------------------------------------------
 
 
-def render_manual_instruction(slug, plugin_type, obj_spec, attempts=None):
+def render_manual_instruction(slug, plugin_type, obj_spec, attempts=None,
+                              lab_url=None):
     """Build a guided-manual instruction dict for one uncreated object.
 
     Pure function. ``attempts`` is a list of short "method: outcome"
     strings describing what automation already tried, so the user can
     see nothing was skipped silently.
+
+    The steps are a COMPLETE tutorial, not shorthand: each step says
+    exactly where to click and what to type, including where the new
+    object's ID shows up afterwards -- the part a short "note its ID"
+    leaves the reader guessing. ``lab_url`` (when given) turns the
+    first step into a clickable address instead of "the lab admin".
     """
     key = obj_spec.get("key") or "object"
     canary = canary_for(key)
+    label = obj_spec.get("label", key)
+    admin_url = ((lab_url or "").rstrip("/") + "/wp-admin/"
+                 if lab_url else "the lab admin (wp-admin)")
     steps = [
-        "Open the lab admin at the plugin screen: %s."
-        % obj_spec.get("admin_screen", "the plugin's admin menu"),
-        "Create this object: %s." % obj_spec.get("label", key),
+        "Why this is needed: the audit needs one %s in the lab, so the "
+        "dynamic probes have a real object to test against. Without "
+        "it, the probes that need this object are skipped -- the audit "
+        "still runs." % label,
+        "1. Open the lab admin: %s -- log in as the lab admin if it "
+        "asks." % admin_url,
+        "2. Go to: %s." % obj_spec.get("admin_screen",
+                                       "the plugin's admin menu"),
+        "3. Click Add New.",
+        "4. Fill in these fields (dummy values are fine -- this is "
+        "lab-only test data):",
     ]
     for field in obj_spec.get("manual_fields") or []:
         steps.append("  - %s" % field)
-    steps.append("Use the canary marker %s in the title/name so the "
-                 "factory can find and reuse this object on the next run."
-                 % canary)
-    steps.append("Then resume the audit with: wp-audit retest %s" % slug)
+    steps.append("  The title/name MUST carry the canary marker %s "
+                 "exactly as written above -- that marker is how the "
+                 "factory finds this object again on the next run. Do "
+                 "not change it." % canary)
+    steps.append("5. Click Publish (or Save / Update) -- the object is "
+                 "created.")
+    steps.append("6. Find its ID: after saving, look at the browser "
+                 "address bar -- it shows something like "
+                 "post.php?post=123 -- the number after post= is the "
+                 "ID. (If the edit screen shows no number, open the "
+                 "object's list page and hover its title: the link "
+                 "preview ends in post=123.)")
+    steps.append("7. Resume the audit with: wp-audit retest %s" % slug)
+    steps.append("If you skip this step: nothing breaks -- the audit "
+                 "continues without the object, and the probes that "
+                 "need it are skipped instead of run.")
     return {
         "object_key": key,
         "object_label": obj_spec.get("label", key),
@@ -507,6 +542,11 @@ def format_factory_report(result):
                          % (key, record.get("label"),
                             record.get("id"), record.get("method"),
                             ", reused" if record.get("reused") else ""))
+        elif record.get("not_applicable"):
+            # No object exists for this type (e.g. AMP) -- not a
+            # failure, and not a manual step. The reason is printed
+            # once more in the "Not applicable" section below.
+            lines.append("  %s: no lab object needed for this type" % key)
         else:
             first_error = ""
             for instruction in result.get("manual") or []:
@@ -2097,8 +2137,14 @@ def ensure_theme_fixtures(lab_url, admin_cookies, theme_type, slug,
                       "detail": "factory error: %s" % exc,
                       "attempts": ["factory error: %s" % exc]}
             manual = render_manual_instruction(
-                slug, theme_type, obj_spec, record["attempts"])
+                slug, theme_type, obj_spec, record["attempts"],
+                lab_url=lab_url)
         result["objects"][record["key"]] = record
+        if record.get("not_applicable"):
+            result["not_applicable"].append(
+                {"type": theme_type,
+                 "reason": record.get("detail") or
+                 "no lab object for this type"})
         if manual is not None:
             result["manual"].append(manual)
 
@@ -2431,11 +2477,46 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                                  % canary})
         return record, None
 
-    # --- manual-only objects skip automation entirely -----------------
+    # --- manual-only objects: try static discovery first -----------
+    # The type label may be wrong -- a plugin can manage objects while
+    # typed "other" (or another manual-only type). Before asking the
+    # user, the generic chain below runs on what static analysis
+    # found: the CPTs the plugin registers, its POST REST routes, its
+    # AJAX create actions. _cpt_candidates matches ALL discovered CPTs
+    # for a keyword-less spec, and a POST route scores as
+    # create-capable by method. If the chain attempts nothing at all,
+    # the plugin genuinely has no lab object (e.g. AMP, which
+    # transforms pages instead of managing objects) -- see the end of
+    # this function: that becomes not_applicable, not a manual step.
+    # When discovery does find something, the manual step (if it comes
+    # to that) names the discovered object instead of the generic
+    # "whatever it manages".
     if obj_spec.get("automation") == "none":
-        _fail("manual-only", "no automated creation method for this object type")
-        return record, render_manual_instruction(
-            slug, plugin_type, obj_spec, attempts)
+        cpts = _cpt_candidates(obj_spec, discovered_cpts)
+        if cpts:
+            obj_spec = dict(
+                obj_spec,
+                label="object of custom post type '%s'" % cpts[0],
+                admin_screen="the %s menu in the lab admin > Add New"
+                             % cpts[0])
+            record["label"] = obj_spec["label"]
+        else:
+            rest = _ranked_entries(entry_points, obj_spec, ("rest",))
+            if rest:
+                obj_spec = dict(
+                    obj_spec,
+                    label="object via POST %s"
+                          % (rest[0].get("name") or "REST route"))
+                record["label"] = obj_spec["label"]
+            else:
+                ajax = _ranked_entries(entry_points, obj_spec,
+                                       ("ajax-auth",))
+                if ajax:
+                    obj_spec = dict(
+                        obj_spec,
+                        label="object via AJAX action '%s'"
+                              % (ajax[0].get("name") or "?"))
+                    record["label"] = obj_spec["label"]
 
     # --- media upload (gallery image) ---------------------------------
     if obj_spec.get("media"):
@@ -2615,9 +2696,25 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                            "method": "ajax", "detail": note})
             return record, None
 
-    # --- nothing worked: guided-manual instruction, audit continues ---
+    # --- nothing worked -------------------------------------------------
+    # If the chain attempted NOTHING (no CPT, no POST REST route, no
+    # AJAX create action was even found in the plugin source), the
+    # plugin genuinely has no lab object -- e.g. AMP, which transforms
+    # pages instead of managing objects. That is not_applicable, not a
+    # manual step: there is nothing for the user to create, and the
+    # audit continues with the probes that do not need an object.
+    if not attempts:
+        record["not_applicable"] = True
+        record["detail"] = (
+            "no lab object for this type: no custom post type, POST "
+            "REST route or AJAX create action found in the plugin "
+            "source")
+        return record, None
+    # Something was found but could not be created automatically: the
+    # manual step names the discovered object (see the discovery block
+    # above), and its tutorial spells out every step.
     return record, render_manual_instruction(
-        slug, plugin_type, obj_spec, attempts)
+        slug, plugin_type, obj_spec, attempts, lab_url=lab_url)
 
 
 def ensure_shortcode_fixture(lab_url, jar_path, shortcode_name,
@@ -2829,8 +2926,14 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
                       "detail": "factory error: %s" % exc,
                       "attempts": ["factory error: %s" % exc]}
             manual = render_manual_instruction(
-                slug, plugin_type, obj_spec, record["attempts"])
+                slug, plugin_type, obj_spec, record["attempts"],
+                lab_url=lab_url)
         result["objects"][record["key"]] = record
+        if record.get("not_applicable"):
+            result["not_applicable"].append(
+                {"type": plugin_type,
+                 "reason": record.get("detail") or
+                 "no lab object for this type"})
         if manual is not None:
             result["manual"].append(manual)
 
