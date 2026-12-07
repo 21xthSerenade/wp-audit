@@ -1108,6 +1108,9 @@ def estimate_binder_counts(static_data, plugin_type="general",
         "screen_probes": screen_probes,
         "unbound_sinks": len(built["unbound_sinks"]),
         "heuristic_sinks": len(built.get("heuristic_sinks") or []),
+        # Counts-only dict for the dry-run plan printout (cli.py
+        # formats these with %d): skipped_entries stays a COUNT
+        # here.  The run summary below keeps the entry list.
         "skipped_entries": len(built["skipped_entries"]),
         "uncovered_sinks": len(built["uncovered"]),
     }
@@ -1271,7 +1274,12 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
         "deferred_bindings": len(built["deferred"]),
         "unbound_sinks": len(built["unbound_sinks"]),
         "heuristic_sinks": len(built.get("heuristic_sinks") or []),
-        "skipped_entries": len(built["skipped_entries"]),
+        # The skipped entry POINTS stay a list (the report renders
+        # each one with its reason); the count lives under its own
+        # key.  Storing only the count here crashed render_report
+        # (it iterated the count as a list).
+        "skipped_entries": built["skipped_entries"],
+        "skipped_entries_count": len(built["skipped_entries"]),
         "uncovered_sinks": len(built["uncovered"]),
         "screen": {"total": 0, "completed": 0, "interesting": 0},
         "confirmed": [],

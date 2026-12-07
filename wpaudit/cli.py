@@ -2068,7 +2068,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                              "canary_suffix",
                              "targets", "bindings", "executable_bindings",
                              "deferred_bindings", "unbound_sinks",
-                             "skipped_entries", "uncovered_sinks",
+                             "skipped_entries", "skipped_entries_count",
+                             "uncovered_sinks",
                              "screen", "confirmed", "expanded")
                         }
                         _write_json(os.path.join(out_dir, "dynamic.json"),
@@ -3830,46 +3831,28 @@ def _action_to_argv(action):
     return [command] + args
 
 
-def main(argv=None):
-    """Point enter CLI."""
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if "--version" in argv or "-V" in argv:
-        print("wp-audit %s" % __version__)
-        return 0
-    # Config + language (spec #9): load the config BEFORE the menu and
-    # the dispatch, so `settings set language id` switches the wired
-    # strings to Indonesian for every subcommand (and the menu), not
-    # just for the audit flow. The audit flow may still override this
-    # with its own --lang flag.
-    cfg = {}
+def _pause_before_menu():
+    """Pause after a long action so its output stays readable before
+    the menu redraws (which clears the screen).  Plain input(); EOF
+    or Ctrl+C just returns — the menu loop handles the rest (a
+    closed stdin makes run_main_menu fail the tty check, exit 2).
+    """
     try:
-        from . import toolconfig as toolconfig_mod
-        cfg = toolconfig_mod.load_tool_config()
-    except Exception:
-        cfg = {}
-    try:
-        from . import i18n as _i18n
-        from . import settings as _settings_mod
-        _i18n.set_lang(_settings_mod.load_language(cfg))
-    except Exception:
+        print(_t("press_enter_to_return_to_menu",
+                 "Press Enter to return to the menu..."))
+        input()
+    except (EOFError, KeyboardInterrupt):
         pass
-    if cfg.get("wpscan_token") and not os.environ.get("WPSCAN_TOKEN"):
-        os.environ["WPSCAN_TOKEN"] = str(cfg["wpscan_token"])
-    # Interactive menu (spec #12/#13): without arguments -> menu style
-    # Cantarella (tty). Not a tty (piped/scripted) -> instructions, exit 2
-    # (menu need terminal interactive; subcommand still scriptable).
-    if not argv:
-        try:
-            from . import menu as menu_mod
-            action = menu_mod.run_main_menu()
-        except RuntimeError as exc:
-            print(exc)
-            print(_t("run_help_hint", 'Run `wp-audit --help` for the list of commands.'))
-            return 2
-        if action.get("command") == "quit":
-            return 0
-        argv = _action_to_argv(action)
-        # Continue to the normal dispatch below (wizard + handler).
+
+
+def _dispatch(argv, cfg):
+    """Dispatch ONE command argv (wizard + handler + event log).
+
+    Returns the exit code.  Used by main() for both the
+    non-interactive path (one dispatch, then exit) and the
+    interactive menu session (one dispatch per menu pick, then the
+    loop shows the main menu again).
+    """
     cmd, rest = _split_command(argv)
     # First-run wizard (spec #8): offer setup when first time
     # run audit/queue/hunt without config. Never block
@@ -3904,6 +3887,59 @@ def main(argv=None):
     except Exception:
         pass
     return code
+
+
+def main(argv=None):
+    """Point enter CLI."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--version" in argv or "-V" in argv:
+        print("wp-audit %s" % __version__)
+        return 0
+    # Config + language (spec #9): load the config BEFORE the menu and
+    # the dispatch, so `settings set language id` switches the wired
+    # strings to Indonesian for every subcommand (and the menu), not
+    # just for the audit flow. The audit flow may still override this
+    # with its own --lang flag.
+    cfg = {}
+    try:
+        from . import toolconfig as toolconfig_mod
+        cfg = toolconfig_mod.load_tool_config()
+    except Exception:
+        cfg = {}
+    try:
+        from . import i18n as _i18n
+        from . import settings as _settings_mod
+        _i18n.set_lang(_settings_mod.load_language(cfg))
+    except Exception:
+        pass
+    if cfg.get("wpscan_token") and not os.environ.get("WPSCAN_TOKEN"):
+        os.environ["WPSCAN_TOKEN"] = str(cfg["wpscan_token"])
+    # Interactive menu (spec #12/#13): without arguments -> menu style
+    # Cantarella (tty). Not a tty (piped/scripted) -> instructions, exit 2
+    # (menu need terminal interactive; subcommand still scriptable).
+    # A menu session LOOPS: every dispatched action returns to the
+    # main menu.  run_menu redraws with a full clear, so the screen is
+    # clean when the menu comes back — and the stray blank line the
+    # menu writes when it leaves raw mode is wiped with it.  An audit
+    # pauses first so its output stays readable before the screen
+    # clears.  Quit exits with 0; a non-interactive invocation (argv
+    # given) still dispatches exactly once and exits.
+    if not argv:
+        from . import menu as menu_mod
+        while True:
+            try:
+                action = menu_mod.run_main_menu()
+            except RuntimeError as exc:
+                print(exc)
+                print(_t("run_help_hint", 'Run `wp-audit --help` for the list of commands.'))
+                return 2
+            if action.get("command") == "quit":
+                return 0
+            command = action.get("command")
+            _dispatch(_action_to_argv(action), cfg)
+            if command in ("audit", "theme"):
+                _pause_before_menu()
+    return _dispatch(argv, cfg)
 
 
 if __name__ == "__main__":

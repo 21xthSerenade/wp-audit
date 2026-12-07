@@ -1858,6 +1858,10 @@ STRINGS = {
         "id": "  profile: %s ... dilewati (%s)",
         "en": "  profile: %s ... skipped (%s)",
     },
+    "press_enter_to_return_to_menu": {
+        "id": "Tekan Enter untuk kembali ke menu...",
+        "en": "Press Enter to return to the menu...",
+    },
     "ranked_list": {
         "id": "## Daftar ranking",
         "en": "## Ranked list",

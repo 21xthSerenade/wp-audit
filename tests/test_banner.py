@@ -1,11 +1,14 @@
 """Unit tests for the Cantarella-style banner restyle (v1.2 fix round).
 
 Covers: variant selection at the boundary widths (50/51,
-58/59), uniform centering (every art line shares the same left
+60/61), uniform centering (every art line shares the same left
 padding, computed from the longest line), the plain fallback below
 51 cols, and the no-overflow guarantee at 40/50/60/80/120 cols
 rendered through the real code path (banner_text + _main_title +
-render_menu).
+render_menu).  Also covers the LARGE art geometry: the AUDIT block
+must start at ONE constant column on every row (a ragged WP- block
+joined raw shears the letters — the banner looked garbled at every
+terminal width).
 
 SAFE tests only: pure rendering functions with fake lab data.
 Nothing here touches a lab, sends a request, or opens a terminal
@@ -56,13 +59,15 @@ class TestBannerBoundaries(unittest.TestCase):
         self.assertEqual(banner_mod.select_banner_variant(58), "compact")
 
     def test_large_band_edges(self):
-        # Large art is 51 wide; 51 + 4 + 4 margins = 59.
+        # Large art is 53 wide; 53 + 4 + 4 margins = 61.
         self.assertEqual(banner_mod.select_banner_variant(58), "compact")
-        self.assertEqual(banner_mod.select_banner_variant(59), "large")
-        self.assertEqual(banner_mod.select_banner_variant(60), "large")
+        self.assertEqual(banner_mod.select_banner_variant(59), "compact")
+        self.assertEqual(banner_mod.select_banner_variant(60), "compact")
+        self.assertEqual(banner_mod.select_banner_variant(61), "large")
+        self.assertEqual(banner_mod.select_banner_variant(62), "large")
 
     def test_bands_come_from_measured_widths(self):
-        self.assertEqual(banner_mod.LARGE_BANNER_WIDTH, 51)
+        self.assertEqual(banner_mod.LARGE_BANNER_WIDTH, 53)
         self.assertEqual(banner_mod.COMPACT_BANNER_WIDTH, 43)
         self.assertEqual(banner_mod.LARGE_BANNER_MIN_COLUMNS,
                          banner_mod.LARGE_BANNER_WIDTH
@@ -94,7 +99,7 @@ class TestBannerCentering(unittest.TestCase):
         # spaces (FIGlet rows start with blanks on some rows).
         cases = [(51, banner_mod.COMPACT_LINES),
                  (58, banner_mod.COMPACT_LINES),
-                 (59, banner_mod.LARGE_LINES),
+                 (61, banner_mod.LARGE_LINES),
                  (80, banner_mod.LARGE_LINES),
                  (120, banner_mod.LARGE_LINES)]
         for width, raw_lines in cases:
@@ -113,7 +118,7 @@ class TestBannerCentering(unittest.TestCase):
                                     % width)
 
     def test_colored_form_centers_the_same(self):
-        for width in (51, 59, 120):
+        for width in (51, 61, 120):
             plain = _art_lines(banner_mod.banner_text(width))
             colored = _art_lines(banner_mod.banner_text(width, color=True))
             self.assertEqual(plain, colored)
@@ -172,23 +177,57 @@ class TestBannerArt(unittest.TestCase):
     def test_large_is_figlet_standard_blocks(self):
         # LARGE is the FIGlet Standard "WP-" block and "AUDIT" block
         # (pyfiglet 1.0.4, embedded) joined with one space — row
-        # widths 45/47/50/51/42, 5 rows.
+        # widths 52/53/51/51/51, 5 rows.  The WP- rows are padded to
+        # the block width (23) before joining, so the AUDIT block
+        # starts at one constant column (24) on every row — exactly
+        # the combined render pyfiglet produces.
         self.assertEqual(len(banner_mod.LARGE_LINES), 5)
         self.assertEqual([len(line) for line in banner_mod.LARGE_LINES],
-                         [45, 47, 50, 51, 42])
+                         [52, 53, 51, 51, 51])
         for row, line in enumerate(banner_mod.LARGE_LINES):
             wp_part = banner_mod.LARGE_WP_PARTS[row]
             self.assertEqual(line[:wp_part - 1],
-                             banner_mod._WP_LINES[row])
+                             banner_mod._WP_LINES[row].ljust(
+                                 banner_mod.WP_BLOCK_WIDTH))
             self.assertEqual(line[wp_part:],
                              banner_mod._AUDIT_LINES[row])
+
+    def test_large_audit_block_starts_at_one_constant_column(self):
+        # Regression: the WP- rows are ragged (16/17/22/23/14), so
+        # joining them raw started the AUDIT block at a different
+        # column on every row and sheared the letters — the banner
+        # looked garbled at every terminal width.  The AUDIT block
+        # must start at WP_BLOCK_WIDTH + 1 on every row, and the
+        # WP- part must rstrip back to the stored block row.
+        split = banner_mod.WP_BLOCK_WIDTH + 1
+        self.assertEqual(banner_mod.LARGE_WP_PARTS, [split] * 5)
+        for row, line in enumerate(banner_mod.LARGE_LINES):
+            self.assertEqual(line[split:],
+                             banner_mod._AUDIT_LINES[row])
+            self.assertEqual(line[:banner_mod.WP_BLOCK_WIDTH].rstrip(),
+                             banner_mod._WP_LINES[row])
+        # The same constant column survives the real render path
+        # (plain and coloured) at every width that selects LARGE.
+        for width in (61, 80, 120):
+            for color in (False, True):
+                art = _art_lines(banner_mod.banner_text(width,
+                                                        color=color))
+                self.assertEqual(len(art), 5)
+                starts = set()
+                for rendered, raw in zip(art, banner_mod.LARGE_LINES):
+                    pad = _leading_spaces(rendered) \
+                        - _leading_spaces(raw)
+                    starts.add(pad + split)
+                self.assertEqual(len(starts), 1,
+                                 "AUDIT start columns %s at %d color=%s"
+                                 % (sorted(starts), width, color))
 
     def test_color_split_never_cuts_a_letter(self):
         # The teal/white boundary sits at the gap column between the
         # two blocks on every row: the teal part is exactly the WP-
         # block plus one space, the white part exactly the AUDIT
         # block.
-        self.assertEqual(banner_mod.LARGE_WP_PARTS, [17, 18, 23, 24, 15])
+        self.assertEqual(banner_mod.LARGE_WP_PARTS, [24, 24, 24, 24, 24])
         self.assertEqual(banner_mod.COMPACT_WP_PART, 17)
         for row, line in enumerate(banner_mod.COMPACT_LINES):
             wp_part = banner_mod.COMPACT_WP_PART

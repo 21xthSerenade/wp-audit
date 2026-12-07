@@ -491,6 +491,43 @@ class TestRunBinderGuards(unittest.TestCase):
         self.assertEqual(summary["status"], "no-bindings")
         self.assertEqual(summary["bindings"], 0)
 
+    def test_summary_keeps_skipped_entries_as_list(self):
+        # Regression: run_binder stored skipped_entries as a COUNT,
+        # but the report iterates it as a list (TypeError crash on
+        # render).  The summary keeps the entry list; the count lives
+        # under its own key.
+        static = {"entry_points": [
+            {"type": "shortcode", "name": "demo_gallery",
+             "callback": "demo_gallery_cb", "file": "inc/shortcode.php",
+             "line": 3, "role": "subscriber", "gates": {}},
+            {"type": "cron", "name": "demo_cleanup",
+             "callback": "demo_cleanup_cb", "file": "inc/cron.php",
+             "line": 7, "role": "subscriber", "gates": {}},
+        ], "sinks": []}
+        summary = binder.run_binder(static, "http://127.0.0.1:8080")
+        self.assertEqual(summary["status"], "no-bindings")
+        self.assertIsInstance(summary["skipped_entries"], list)
+        self.assertEqual(len(summary["skipped_entries"]), 2)
+        self.assertEqual(summary["skipped_entries_count"], 2)
+        names = sorted(e.get("name")
+                       for e in summary["skipped_entries"])
+        self.assertEqual(names, ["demo_cleanup", "demo_gallery"])
+        for entry in summary["skipped_entries"]:
+            self.assertTrue(entry.get("reason"))
+
+    def test_estimate_counts_still_returns_int(self):
+        # estimate_binder_counts is the dry-run COUNTS dict (the plan
+        # printout formats it with %d) — it must stay an int even
+        # though the run summary keeps the list.
+        static = {"entry_points": [
+            {"type": "shortcode", "name": "demo_gallery",
+             "callback": "demo_gallery_cb", "file": "inc/shortcode.php",
+             "line": 3, "role": "subscriber", "gates": {}},
+        ], "sinks": []}
+        counts = binder.estimate_binder_counts(static, "form")
+        self.assertEqual(counts["skipped_entries"], 1)
+        self.assertIsInstance(counts["skipped_entries"], int)
+
     def test_zero_budget_skipped_without_any_request(self):
         summary = binder.run_binder(DEMO_STATIC, "http://127.0.0.1:8080",
                                     budget=0)

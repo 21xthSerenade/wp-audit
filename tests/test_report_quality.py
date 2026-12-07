@@ -345,6 +345,49 @@ class TestCoverageSection(unittest.TestCase):
                          "Probe P1", "guard: S1"):
             self.assertIn(fragment, text, fragment)
 
+    def test_coverage_renders_int_skipped_entries(self):
+        # Regression: the binder summary used to store
+        # skipped_entries as a COUNT, and the report iterated it as
+        # a list (TypeError crash, no report written).  Legacy and
+        # resumed dynamic.json files still carry the int — render a
+        # count summary instead of crashing.
+        data = _audit_data()
+        data["dynamic"] = {
+            "lab_url": "http://127.0.0.1:8080/",
+            "binder": {"skipped_entries": 3,
+                       "deferred_bindings": 1,
+                       "unbound_sinks": 0,
+                       "uncovered_sinks": 0},
+            "probes": [],
+        }
+        text = report_mod.render_report(None, data)
+        self.assertIn("3 skipped entry point(s)", text)
+
+    def test_coverage_renders_list_skipped_entries(self):
+        # Current shape: skipped_entries is the entry list (type /
+        # name / file / line / reason, as build_target_map records
+        # them) — each one renders with its name and reason.
+        data = _audit_data()
+        data["dynamic"] = {
+            "lab_url": "http://127.0.0.1:8080/",
+            "binder": {"skipped_entries": [
+                {"type": "shortcode", "name": "demo_gallery",
+                 "file": "inc/shortcode.php", "line": 3,
+                 "reason": "shortcode needs a seeded post"},
+                {"type": "cron", "name": "demo_cleanup",
+                 "file": "inc/cron.php", "line": 7,
+                 "reason": "cron entries are not callable over HTTP"}],
+                       "deferred_bindings": 0,
+                       "unbound_sinks": 0,
+                       "uncovered_sinks": 0},
+            "probes": [],
+        }
+        text = report_mod.render_report(None, data)
+        self.assertIn("Binder entry: demo_gallery", text)
+        self.assertIn("shortcode needs a seeded post", text)
+        self.assertIn("Binder entry: demo_cleanup", text)
+        self.assertIn("cron entries are not callable over HTTP", text)
+
     def test_no_finding_never_claims_100_percent_safe(self):
         text = report_mod.render_report(None, _audit_data())
         self.assertIn("NO FINDING", text)
