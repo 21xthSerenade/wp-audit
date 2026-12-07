@@ -27,6 +27,19 @@ DEFAULT_STORE = os.path.join("audits", "canaries.json")
 # A canary id looks like CANARY-<slug>-<8 uppercase hex>.
 _CANARY_RE = re.compile(r"^CANARY-[A-Z0-9][A-Z0-9\-]*-[0-9A-F]{8}$")
 
+# A class marker inside a payload, e.g. WP-AUDIT-CANARY-RCE.
+# The audit suffix (slug + hex) is appended after the class:
+# WP-AUDIT-CANARY-RCE-AMP-A1B2C3D4.
+_AUDIT_CANARY_RE = re.compile(r"WP-AUDIT-CANARY-[A-Z0-9][A-Z0-9\-]*")
+
+
+def _clean_slug(slug):
+    """Sanitise a plugin slug for a canary id: uppercase, only
+    A-Z, 0-9 and "-", truncated to 24 chars."""
+    clean = re.sub(r"[^A-Z0-9]+", "-",
+                   str(slug or "plugin").upper()).strip("-")
+    return clean[:24] or "PLUGIN"
+
 
 def new_canary(slug, kind="stored"):
     """Make a unique canary id like CANARY-<slug>-<8 hex>.
@@ -35,11 +48,42 @@ def new_canary(slug, kind="stored"):
     ``kind`` is NOT part of the id — it is recorded by
     register_canary() alongside the payload and sink.
     """
-    clean = re.sub(r"[^A-Z0-9]+", "-",
-                   str(slug or "plugin").upper()).strip("-")
-    clean = clean[:24] or "PLUGIN"
+    clean = _clean_slug(slug)
     suffix = uuid.uuid4().hex[:8].upper()
     return "CANARY-%s-%s" % (clean, suffix)
+
+
+def new_audit_suffix(slug):
+    """One suffix for an audit run, like AMP-A1B2C3D4.
+
+    The slug names the plugin being audited; the random 8-hex tail
+    makes the suffix unique per run. Class markers become
+    WP-AUDIT-CANARY-<CLASS>-<SLUG>-<8 hex>, so a leftover marker
+    from an earlier audit (e.g. a stored payload still in the lab
+    database) cannot be misread as a new finding, and two findings
+    in one audit never share one marker.
+    """
+    return "%s-%s" % (_clean_slug(slug), uuid.uuid4().hex[:8].upper())
+
+
+def with_audit_suffix(marker, suffix):
+    """Return "MARKER-SUFFIX"; no-op when the suffix is falsy."""
+    if not suffix:
+        return marker
+    return "%s-%s" % (marker, suffix)
+
+
+def suffix_canaries_in_text(text, suffix):
+    """Append "-SUFFIX" to every WP-AUDIT-CANARY-* marker in text.
+
+    No-op when the suffix is falsy. Only the class markers are
+    suffixed; other text (including plain CANARY-* ids) is left
+    alone.
+    """
+    if not suffix:
+        return text
+    return _AUDIT_CANARY_RE.sub(
+        lambda match: "%s-%s" % (match.group(0), suffix), str(text))
 
 
 def is_canary_id(text):
@@ -129,3 +173,4 @@ if __name__ == "__main__":
     print("new canary:", canary)
     print("is_canary_id:", is_canary_id(canary))
     print("fired:", check_fired("page shows %s here" % canary, canary))
+    print("audit suffix:", new_audit_suffix("my-plugin"))

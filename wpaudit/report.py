@@ -492,6 +492,7 @@ def build_audit_json(data):
         "tool": "wp-audit",
         "version": _TOOL_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "canary_suffix": data.get("canary_suffix"),
         "plugin": {
             "name": fetch.get("name"),
             "slug": fetch.get("slug"),

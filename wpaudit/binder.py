@@ -61,6 +61,7 @@ import re
 import time
 import urllib.parse
 
+from .canaries import suffix_canaries_in_text, with_audit_suffix
 from .massprobe import require_localhost, run_mass_probes, triage
 from .mutations import (
     DEFAULT_TACTICS_BUDGET,
@@ -226,12 +227,18 @@ TEMPLATE_ONLY_BASE_VALUE = {
 UPLOAD_CANARY = "WP-AUDIT-CANARY-UPLOAD"
 
 
-def template_only_tactics(bug_class, limit=None):
+def template_only_tactics(bug_class, limit=None, canary_suffix=None):
     """Yield tactic dicts for a template-only class, in list order.
 
     Pure generator (no lab, no network). Tactic shape matches the
     mutation engine's: {id, bug_class, base_template, payload,
-    mutations, score}. Raises ValueError for an unknown class.
+    mutations, score}. ``canary_suffix`` (e.g. AMP-A1B2C3D4) is
+    appended to the class canary in the base value, so template-only
+    tactics carry the same per-audit marker as engine tactics —
+    except unserialize, whose templates embed a serialized length
+    prefix (s:19) for the value: suffixing it would break the length
+    and make unserialize() fail, so its marker stays fixed.
+    Raises ValueError for an unknown class.
     """
     templates = TEMPLATE_ONLY_CLASSES.get(bug_class)
     if templates is None:
@@ -239,6 +246,8 @@ def template_only_tactics(bug_class, limit=None):
                          % (bug_class,
                             ", ".join(sorted(TEMPLATE_ONLY_CLASSES))))
     value = TEMPLATE_ONLY_BASE_VALUE.get(bug_class, "test")
+    if bug_class != "unserialize":
+        value = suffix_canaries_in_text(value, canary_suffix)
     yielded = 0
     for index, template in enumerate(templates):
         yield {
@@ -274,7 +283,7 @@ def upload_mime_for(filename):
     return "application/octet-stream"
 
 
-def upload_file_content(filename, tactic=None):
+def upload_file_content(filename, tactic=None, canary_suffix=None):
     """Dummy file content for an upload probe. Pure function.
 
     SVG payloads travel verbatim (the tactic payload IS svg markup,
@@ -282,20 +291,23 @@ def upload_file_content(filename, tactic=None):
     get a harmless echo of the canary — no real code runs in the lab
     from this content; the file only proves the upload path accepts
     the extension. Anything else gets plain canary text.
+    ``canary_suffix`` suffixes the canary in the content, matching
+    the suffixed vulnerable_marker build_probe sets for the probe.
     """
     name = str(filename or "").lower()
     payload = str((tactic or {}).get("payload", "") or "")
+    marker = with_audit_suffix(UPLOAD_CANARY, canary_suffix)
     if name.endswith(".svg"):
         if "<svg" in payload.lower():
             return payload
         return ('<svg xmlns="http://www.w3.org/2000/svg" '
-                'onload="alert(\'%s\')"></svg>' % UPLOAD_CANARY)
+                'onload="alert(\'%s\')"></svg>' % marker)
     if name.endswith((".php", ".phtml", ".php5")):
-        return "<?php echo '%s'; ?>" % UPLOAD_CANARY
-    return "%s\n" % UPLOAD_CANARY
+        return "<?php echo '%s'; ?>" % marker
+    return "%s\n" % marker
 
 
-def build_upload_multipart(binding, tactic):
+def build_upload_multipart(binding, tactic, canary_suffix=None):
     """Multipart spec for a file-upload binding + tactic. Pure.
 
     Returns {"fields": {...}, "files": {param: (filename, content,
@@ -303,6 +315,7 @@ def build_upload_multipart(binding, tactic):
     AJAX action); the file part is the binding param, named with the
     tactic payload as filename. No boundary here — the transport
     generates one (reproducible runs can pass one through).
+    ``canary_suffix`` suffixes the canary in the file content.
     """
     binding = binding or {}
     tactic = tactic or {}
@@ -311,7 +324,8 @@ def build_upload_multipart(binding, tactic):
     return {
         "fields": dict(binding.get("fixed_params") or {}),
         "files": {param: (filename,
-                          upload_file_content(filename, tactic),
+                          upload_file_content(filename, tactic,
+                                              canary_suffix),
                           upload_mime_for(filename))},
     }
 
@@ -890,7 +904,7 @@ def _tactic_param_names(tactic):
     return names
 
 
-def build_probe(binding, tactic):
+def build_probe(binding, tactic, canary_suffix=None):
     """Build ONE task-format probe from a binding + tactic.
 
     Task format is what massprobe._adapt_probe accepts: {id, title,
@@ -901,7 +915,11 @@ def build_probe(binding, tactic):
     routed into the binding's param (the param the sink actually
     reads); other assignments (e.g. action=delete) are kept as
     extra params. Templates without {param} go whole into the
-    binding param's value.
+    binding param's value. ``canary_suffix`` suffixes the
+    file-upload marker (and the dummy file content) so the probe's
+    marker check keys on the same per-audit marker as every other
+    class; other classes already carry the suffix in the tactic
+    payload via generate_tactics.
     """
     binding = binding or {}
     tactic = tactic or {}
@@ -945,8 +963,9 @@ def build_probe(binding, tactic):
     marker = marker_for_tactic(tactic)
     multipart = None
     if bug_class == "file-upload":
-        multipart = build_upload_multipart(binding, tactic)
-        marker = UPLOAD_CANARY
+        multipart = build_upload_multipart(binding, tactic,
+                                           canary_suffix)
+        marker = with_audit_suffix(UPLOAD_CANARY, canary_suffix)
     probe = {
         "id": "binder-%s-%s" % (binding.get("id", "?"),
                                 tactic.get("id", "?")),
@@ -971,7 +990,7 @@ def build_probe(binding, tactic):
     return probe
 
 
-def build_control_pair(binding, tactic):
+def build_control_pair(binding, tactic, canary_suffix=None):
     """Control pair for a binder probe (probes.py run_probe shape).
 
     Positive control: the same request as the admin role — the
@@ -986,7 +1005,8 @@ def build_control_pair(binding, tactic):
       response (rules out a marker that is ambient in the page).
     The pair is attached to the probe as positive_control /
     negative_control; run_probe keeps a CONFIRMED verdict only
-    when BOTH pass.
+    when BOTH pass. ``canary_suffix`` suffixes the file-upload
+    marker in the negative control, matching build_probe.
     """
     positive = {"role": "admin", "expected_status": 200}
     if binding.get("guarded"):
@@ -1008,7 +1028,7 @@ def build_control_pair(binding, tactic):
         }
         marker = marker_for_tactic(tactic)
         if binding.get("bug_class") == "file-upload":
-            marker = UPLOAD_CANARY
+            marker = with_audit_suffix(UPLOAD_CANARY, canary_suffix)
         if marker:
             negative["expected_marker_absent"] = marker
     return positive, negative
@@ -1024,7 +1044,7 @@ def family_key(tactic):
 
 
 def family_stream(bug_class, base_template, plugin_type="general",
-                  history=None, limit=None):
+                  history=None, limit=None, canary_suffix=None):
     """Yield sibling tactics of ONE family, lazily.
 
     Filters the class generator without materialising it; stops
@@ -1035,16 +1055,20 @@ def family_stream(bug_class, base_template, plugin_type="general",
     static templates instead — a family there is just its template
     list, so expansion re-screens nothing new (the screen run
     already covered them; the done-ids check skips the repeats).
+    ``canary_suffix`` is passed through so siblings carry the same
+    per-audit marker as the screen tactics.
     """
     if bug_class in TEMPLATE_ONLY_CLASSES:
-        for tactic in template_only_tactics(bug_class, limit=limit):
+        for tactic in template_only_tactics(
+                bug_class, limit=limit, canary_suffix=canary_suffix):
             if tactic.get("base_template") != base_template:
                 continue
             yield tactic
         return
     yielded = 0
     for tactic in generate_tactics(bug_class, plugin_type=plugin_type,
-                                   history=history):
+                                   history=history,
+                                   canary_suffix=canary_suffix):
         if tactic.get("base_template") != base_template:
             continue
         yield tactic
@@ -1135,7 +1159,7 @@ def _remaining_seconds(started, max_time):
 
 
 def _confirm_hit(lab_url, binding, tactic, cookies, context, output_dir,
-                 timeout):
+                 timeout, canary_suffix=None):
     """Re-run ONE interesting hit WITH its control pair.
 
     Returns (result, confirmed, basis). Confirmed only when BOTH
@@ -1144,10 +1168,13 @@ def _confirm_hit(lab_url, binding, tactic, cookies, context, output_dir,
     signal (canary / error marker / status anomaly) fires again
     on the re-run. A control failure, or a signal that does not
     reproduce, means not confirmed (flaky or ambient evidence).
+    ``canary_suffix`` is passed to build_probe / build_control_pair
+    so the re-run uses the same per-audit marker as the screen hit.
     """
     from .massprobe import _execute_one
-    probe = build_probe(binding, tactic)
-    positive, negative = build_control_pair(binding, tactic)
+    probe = build_probe(binding, tactic, canary_suffix)
+    positive, negative = build_control_pair(binding, tactic,
+                                            canary_suffix)
     probe["positive_control"] = positive
     probe["negative_control"] = negative
     probe["binder_phase"] = "confirm"
@@ -1190,7 +1217,8 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
                expand_per_hit=EXPAND_PER_HIT,
                progress=None, session_store=None, credentials=None,
                checkpoint_every=100, timeout=10, workers=10,
-               shortcode_fixtures=None, oob=None, enable_oob=True):
+               shortcode_fixtures=None, oob=None, enable_oob=True,
+               canary_suffix=None):
     """Run the binder: screen -> confirm -> expand.
 
     ``budget`` is the tactics budget remaining after the library
@@ -1204,7 +1232,12 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
     ``enable_oob`` is True, a lab-local OOBListener is started
     only when at least one SSRF binding exists, and stopped before
     this function returns. Pass enable_oob=False to skip the
-    listener entirely. Returns a summary dict (also written to
+    listener entirely. ``canary_suffix`` (e.g. AMP-A1B2C3D4, one
+    per audit run) is appended to every WP-AUDIT-CANARY-* marker
+    in the screen/confirm/expand tactics, and recorded in the
+    returned summary (also written to binder.json) so the audit
+    record shows the exact marker used. None keeps the fixed class
+    markers (backward compatible). Returns a summary dict (also written to
     binder.json in audit_dir):
     {status, bindings, targets, screen, confirmed, expanded,
     budget_used, budget, oob, results}. ``results`` holds the FULL probe
@@ -1229,6 +1262,7 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
         "status": "done",
         "slug": slug,
         "plugin_type": plugin_type,
+        "canary_suffix": canary_suffix,
         "budget": budget,
         "budget_used": 0,
         "targets": len(built["targets"]),
@@ -1328,12 +1362,14 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
                 # Static templates, not the mutation engine (the
                 # engine has no class for these sinks).
                 stream = template_only_tactics(
-                    bug_class, limit=sample_per_binding)
+                    bug_class, limit=sample_per_binding,
+                    canary_suffix=canary_suffix)
             else:
                 try:
                     stream = generate_stream(
                         [bug_class], budget=sample_per_binding,
-                        plugin_type=plugin_type, history=history)
+                        plugin_type=plugin_type, history=history,
+                        canary_suffix=canary_suffix)
                 except ValueError:
                     continue
             for tactic in stream:
@@ -1347,7 +1383,8 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
                     tactic = dict(tactic)
                     tactic["payload"] = rewrite_ssrf_payload_for_oob(
                         tactic.get("payload", ""), callback_url)
-                probe = build_probe(binding, tactic)
+                probe = build_probe(binding, tactic,
+                                    canary_suffix=canary_suffix)
                 if probe["id"] in done_ids:
                     continue
                 registry[probe["id"]] = (binding, tactic)
@@ -1429,7 +1466,7 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
         try:
             result, ok, _basis = _confirm_hit(
                 lab_url, binding, tactic, cookies, context,
-                audit_dir, timeout)
+                audit_dir, timeout, canary_suffix)
         except Exception as exc:  # lab hiccup — record, move on
             result = {"id": "binder-confirm-%s" % binding["id"],
                       "title": "confirm %s" % binding["id"],
@@ -1488,10 +1525,12 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
                     continue
                 for sibling in family_stream(
                         bug_class, template, plugin_type=plugin_type,
-                        history=history, limit=expand_per_hit):
+                        history=history, limit=expand_per_hit,
+                        canary_suffix=canary_suffix):
                     if yielded >= room:
                         break
-                    probe = build_probe(binding, sibling)
+                    probe = build_probe(binding, sibling,
+                                        canary_suffix=canary_suffix)
                     if probe["id"] in done_ids:
                         continue
                     expand_registry[probe["id"]] = (binding, sibling)
@@ -1557,7 +1596,7 @@ def run_binder(static_data, lab_url, cookies=None, context=None,
             try:
                 result, ok, _basis = _confirm_hit(
                     lab_url, binding, tactic, cookies, context,
-                    audit_dir, timeout)
+                    audit_dir, timeout, canary_suffix)
             except Exception as exc:
                 result = {"id": "binder-confirm-%s" % binding["id"],
                           "title": "confirm %s" % binding["id"],
