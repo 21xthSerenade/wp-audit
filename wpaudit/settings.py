@@ -87,11 +87,11 @@ DEFAULT_FOCUS = {
 DEFAULT_NO_RATE_LIMIT = True
 
 # Tactic budget (spec #11): maximum tactics per audit from the
-# mutation engine — default tens of thousands (range 10,000–132,125,
+# mutation engine — default tens of thousands (range 10,000–181,731,
 # the true total of the tactic space). Per-run override:
 # --tactics N / --tactics max.
 DEFAULT_TACTICS_BUDGET = 50000
-TACTICS_BUDGET_MAX = 132125
+TACTICS_BUDGET_MAX = 181731
 
 # Non-finding Telegram notifications auto-delete after N seconds (spec #9).
 DEFAULT_AUTODELETE_SECONDS = 60
@@ -289,7 +289,7 @@ def load_gui_theme(config=None):
 
 
 def load_tactics_budget(config=None):
-    """Tactics budget per audit (spec #11): int 0..132125.
+    """Tactics budget per audit (spec #11): int 0..181731.
 
     Config key: `tactics_budget` (default 50000). 0 = practically
     unlimited (uses TACTICS_BUDGET_MAX). Invalid value -> default.
@@ -456,7 +456,7 @@ def load_allow_multisite_auto(config=None):
 
 
 def parse_tactics_flag(spec, default=None):
-    """Parse the --tactics flag: "max" -> 132125, number -> int, None -> default.
+    """Parse the --tactics flag: "max" -> 181731, number -> int, None -> default.
 
     Raise ValueError when the format is unknown / out of range.
     """
@@ -468,7 +468,7 @@ def parse_tactics_flag(spec, default=None):
     try:
         value = int(text)
     except (TypeError, ValueError):
-        raise ValueError(_t("tactics_number_1_132125_or_max", "--tactics: %r (number 1..132125 or 'max')") % spec)
+        raise ValueError(_t("tactics_number_range_or_max", "--tactics: %r (number 1..181731 or 'max')") % spec)
     if value <= 0 or value > TACTICS_BUDGET_MAX:
         raise ValueError(_t("tactics_out_of_range_1", "--tactics: %d out of range 1..%d")
                          % (value, TACTICS_BUDGET_MAX))
@@ -610,7 +610,7 @@ def _show():
     pairs.append(("Telegram auto-delete (non-finding)",
                   "%d seconds (0 = never delete; findings are PERMANENT)"
                   % load_autodelete_seconds(config)))
-    pairs.append(("Tactics budget", "%d (range 10,000–132,125; streaming, "
+    pairs.append(("Tactics budget", "%d (range 10,000–181,731; streaming, "
                   "deduplicated)" % load_tactics_budget(config)))
     pairs.append(("Min installs (hunt)", "%d (0 = no minimum — the "
                   "install band is chosen by category; the Patchstack "

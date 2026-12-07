@@ -523,7 +523,7 @@ class TestInfoBlockAfterRefresh(unittest.TestCase):
                             "counts": {"version": "1.1.0", "tools": 36,
                                        "probes": 0, "exploits": 134400,
                                        "payloads": 1517,
-                                       "tactics": 132125, "vectors": 77},
+                                       "tactics": 181731, "vectors": 77},
                             "computed_at": 0}
                 with open(cache_file, "w",
                           encoding="utf-8") as fh:

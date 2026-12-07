@@ -21,7 +21,7 @@ wp-audit --static-only <slug>     # without the dynamic phase (no lab)
 wp-audit --dry-run <slug>         # plan only — no fetch/download/lab
 wp-audit --offline <slug>         # cached data only, no network
 wp-audit --max-time 30m <slug>    # time cap; on expiry -> checkpoint + clean stop
-wp-audit --tactics 20000 <slug>   # mutation-engine tactic budget (1..132125 / max)
+wp-audit --tactics 20000 <slug>   # mutation-engine tactic budget (1..181731 / max)
 wp-audit --allow-destructive <slug>  # allow delete/overwrite probes (lab-only)
 wp-audit lab up|setup|status|check|doctor|snapshot|restore
 wp-audit list | history <slug> | resume <slug> | recheck <slug>
@@ -256,7 +256,7 @@ def render_ledger_entry(finding, meta) -> str     # format ledger.md
 # mutations.py / massprobe.py / exploits.py (spec #10 + #11)
 def generate_tactics(bug_class, base_value=None, limit=None,
                      plugin_type="general", history=None)  # GENERATOR (streaming)
-def count_tactics(bug_class) -> int   # exact; "all" = 132125 (chains up to depth 3)
+def count_tactics(bug_class) -> int   # exact; "all" = 181731 (chains up to depth 3)
 def generate_stream(bug_classes, budget=None, plugin_type="general", history=None)  # GENERATOR
 def estimate_counts(plugin_type, static_findings=None, cves=None, budget=None) -> dict
 def run_mass_probes(plan, lab_url, cookies=None, context=None, audit_dir=None,
@@ -264,7 +264,7 @@ def run_mass_probes(plan, lab_url, cookies=None, context=None, audit_dir=None,
 
 # settings.py
 DEFAULT_FOCUS = {"low": True, "medium": True, "high": True, "critical": True, "zero-day": True}
-DEFAULT_TACTICS_BUDGET = 50000   # range 10000..132125 (TACTICS_BUDGET_MAX = 132125)
+DEFAULT_TACTICS_BUDGET = 50000   # range 10000..181731 (TACTICS_BUDGET_MAX = 181731)
 def load_focus(config=None) -> dict
 def load_tactics_budget(config=None) -> int
 def parse_tactics_flag(spec, default=None) -> int

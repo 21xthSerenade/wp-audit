@@ -1212,7 +1212,7 @@ STRINGS = {
     },
     "audit_preset_quick_10_000_tactics_core_v": {
         "id": "preset audit: quick (10.000 taktik, vektor core), full (50.000 taktik, vektor default), deep (132.125 taktik, semua vektor); meng-override --tactics untuk budget",
-        "en": "audit preset: quick (10,000 tactics, core vectors), full (50,000 tactics, default vectors), deep (132,125 tactics, all vectors); overrides --tactics for the budget",
+        "en": "audit preset: quick (10,000 tactics, core vectors), full (50,000 tactics, default vectors), deep (181,731 tactics, all vectors); overrides --tactics for the budget",
     },
     "audit_preset_tactics_budget_vector_set": {
         "id": "Preset audit (budget taktik + set vektor):",
@@ -1271,8 +1271,8 @@ STRINGS = {
         "en": "bounty: module bounty not available yet.",
     },
     "budget_tactics_mutation_engine_per_audit": {
-        "id": "budget taktik mutation engine per audit (1..132125 atau 'max'; default dari settings, 50000)",
-        "en": "budget tactics mutation engine per audit (1..132125 or 'max'; default from settings, 50000)",
+        "id": "budget taktik mutation engine per audit (1..181731 atau 'max'; default dari settings, 50000)",
+        "en": "budget tactics mutation engine per audit (1..181731 or 'max'; default from settings, 50000)",
     },
     "built_research_only_no_downloads_no_audi": {
         "id": "Dibangun: %s. Hanya riset — tanpa unduhan, tanpa audit, tanpa submission, tanpa kontak vendor.",
@@ -2218,9 +2218,9 @@ STRINGS = {
         "id": "  Taktik (mutation engine): %d (budget: %d)",
         "en": "  Tactics (mutation engine): %d (budget: %d)",
     },
-    "tactics_number_1_132125_or_max": {
-        "id": "--tactics: %r (angka 1..132125 atau 'max')",
-        "en": "--tactics: %r (number 1..132125 or 'max')",
+    "tactics_number_range_or_max": {
+        "id": "--tactics: %r (angka 1..181731 atau 'max')",
+        "en": "--tactics: %r (number 1..181731 or 'max')",
     },
     "tactics_out_of_range_1": {
         "id": "--tactics: %d di luar range 1..%d",

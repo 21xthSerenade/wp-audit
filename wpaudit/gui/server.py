@@ -910,8 +910,8 @@ class GuiApp(object):
             cfg["language"] = lang
         if "tactics_budget" in payload:
             value = int(payload["tactics_budget"])
-            if value < 1 or value > 132125:
-                raise ValueError("tactics_budget must be 1..132125")
+            if value < 1 or value > 181731:
+                raise ValueError("tactics_budget must be 1..181731")
             cfg["tactics_budget"] = value
         if "rate_limit" in payload:
             cfg["no_rate_limit"] = not bool(payload["rate_limit"])
