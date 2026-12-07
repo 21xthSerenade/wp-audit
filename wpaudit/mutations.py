@@ -19,6 +19,8 @@ import math
 import re
 import urllib.parse
 
+from .canaries import suffix_canaries_in_text
+
 # Default run budget for tactics (spec #11): the CLI exposes this as
 # --tactics N / --tactics max and a `tactics_budget` settings key.
 # 50,000 sits in the middle of the 10,000–181,731 range.
@@ -449,7 +451,8 @@ def _variants_for_template(template, param, base_value):
 
 
 def generate_tactics(bug_class, base_value=None, limit=None,
-                     plugin_type="general", history=None):
+                     plugin_type="general", history=None,
+                     canary_suffix=None):
     """Yield tactic dicts for a bug class (or "all" classes).
 
     Each tactic: {id, bug_class, base_template, payload, mutations,
@@ -459,7 +462,12 @@ def generate_tactics(bug_class, base_value=None, limit=None,
     ``limit`` caps the total number yielded (None = no cap — there is
     NO hard cap at 10k; the supported range is 10,000–181,731).
     ``plugin_type`` / ``history`` feed score_tactic() so scores match
-    the audit being run. Raises ValueError for an unknown bug class.
+    the audit being run. ``canary_suffix`` (e.g. AMP-A1B2C3D4) is
+    appended to every WP-AUDIT-CANARY-* marker in the template and
+    the base value BEFORE mutation, so all mutants carry the
+    suffixed marker; None keeps the fixed class markers (backward
+    compatible — same tactics, same counts). Raises ValueError for
+    an unknown bug class.
     """
     if bug_class == "all":
         classes = sorted(BASE_TACTICS)
@@ -472,11 +480,13 @@ def generate_tactics(bug_class, base_value=None, limit=None,
     for cls in classes:
         value = (base_value if base_value is not None
                  else DEFAULT_BASE_VALUE.get(cls, "test"))
+        value = suffix_canaries_in_text(value, canary_suffix)
         seen = set()
         index = 0
         for template_index, template in enumerate(BASE_TACTICS[cls]):
+            effective = suffix_canaries_in_text(template, canary_suffix)
             for payload, chain in _variants_for_template(
-                    template, DEFAULT_PARAM, value):
+                    effective, DEFAULT_PARAM, value):
                 digest = _payload_hash(payload)
                 if digest in seen:
                     continue
@@ -756,7 +766,7 @@ EXACT_DEDUP_MAX = 10000
 
 
 def generate_stream(bug_classes, budget=None, plugin_type="general",
-                    history=None):
+                    history=None, canary_suffix=None):
     """Stream tactics one at a time, ordered by score — NEVER
     materialising all tactics in memory (spec #11).
 
@@ -764,7 +774,9 @@ def generate_stream(bug_classes, budget=None, plugin_type="general",
     ``budget``: max tactics to yield (None = DEFAULT_TACTICS_BUDGET
     = 50000; the supported range is 10,000–181,731 — no hard cap at
     10k, and a budget above the available total simply exhausts the
-    library). Ordering by score works without materialising because a
+    library). ``canary_suffix`` is passed to generate_tactics (see
+    there): it suffixes every WP-AUDIT-CANARY-* marker in the
+    streamed tactics. Ordering by score works without materialising because a
     tactic's score depends only on its bug class: classes are visited
     highest-score first, and tactics stream in generation order
     inside each class. Dedup across classes uses an exact hash set
@@ -813,7 +825,7 @@ def generate_stream(bug_classes, budget=None, plugin_type="general",
         remaining = budget - yielded
         for tactic in generate_tactics(
                 cls, limit=remaining, plugin_type=plugin_type,
-                history=history):
+                history=history, canary_suffix=canary_suffix):
             if _is_dup(tactic["payload"]):
                 continue
             yield tactic

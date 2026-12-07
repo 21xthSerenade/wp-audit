@@ -1805,6 +1805,19 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                     "summary": {"total": 0, "closed": 0, "confirmed": 0,
                                 "inconclusive": 0, "skipped": 0},
                     "probes": [], "status": "skipped", "reason": ""}
+    # One unique canary suffix per audit run (e.g. AMP-A1B2C3D4):
+    # class markers become WP-AUDIT-CANARY-<CLASS>-<SLUG>-<HEX> so
+    # a leftover marker from an earlier audit (e.g. a stored
+    # payload still in the lab database) cannot be misread as a
+    # new finding. A resumed audit reuses the recorded suffix —
+    # the resume branch below replaces dynamic_data with the
+    # stored record, which already carries it.
+    try:
+        from . import canaries as _canaries_mod
+        dynamic_data["canary_suffix"] = \
+            _canaries_mod.new_audit_suffix(slug)
+    except Exception:
+        dynamic_data["canary_suffix"] = None
     cookies = {}
     context = {}
     factory_result = None
@@ -2024,7 +2037,9 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                             budget=_remaining_budget,
                             max_time=_remaining_time,
                             progress=_binder_progress,
-                            session_store=_store, credentials=_creds)
+                            session_store=_store, credentials=_creds,
+                            canary_suffix=dynamic_data.get(
+                                "canary_suffix"))
                         # Merge binder results into dynamic.json:
                         # full results only for interesting +
                         # confirmed probes (the short list); totals
@@ -2050,6 +2065,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         dynamic_data["binder"] = {
                             k: _binder.get(k) for k in
                             ("status", "reason", "budget", "budget_used",
+                             "canary_suffix",
                              "targets", "bindings", "executable_bindings",
                              "deferred_bindings", "unbound_sinks",
                              "skipped_entries", "uncovered_sinks",
@@ -2379,7 +2395,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
             "dynamic": dynamic_data, "verdict": verdict_view,
             "compat": compat_data,
             "stages": stages, "tool_versions": tool_versions,
-            "audit_date": _today(), "slug": slug, "kind": kind}
+            "audit_date": _today(), "slug": slug, "kind": kind,
+            "canary_suffix": dynamic_data.get("canary_suffix")}
     report_path = report_mod.render_report(out_dir, data)
     versioned = os.path.join(out_dir, "audit-report-%s.md" % version)
     try:
