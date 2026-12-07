@@ -48,11 +48,11 @@ Default **`en`**. `en` = everything in English. `id` = **ONLY** three things bec
 
 ## Tactic budget
 
-`tactics_budget` — default **50,000** (range 1–132,125). Per-run override: `--tactics N` / `--tactics max` (= 132,125). The total unique tactic space is 132,125, so `--tactics max` now covers the whole tactic space — smart ordering still runs the highest-probability tactics first.
+`tactics_budget` — default **50,000** (range 1–181,731). Per-run override: `--tactics N` / `--tactics max` (= 181,731). The total unique tactic space is 181,731, so `--tactics max` now covers the whole tactic space — smart ordering still runs the highest-probability tactics first.
 
 ## Audit presets
 
-`quick` / `full` / `deep` — one choice that bundles a tactics budget with a vector set. `quick` is light: **10,000** tactics and only the **core vectors** (the attack-vector matrix's top-priority tier, priority 5). `full` is the default: **50,000** tactics and the **default vectors** (the per-type priority vectors from the matrix). `deep` is maximum: **132,125** tactics (the whole tactic space) and **all vectors** in the matrix. The interactive menu asks for a preset at the end of the audit flow instead of a tactics number; on the command line use `--preset quick|full|deep` (it overrides `--tactics` for the budget, while `--tactics N|max` itself is unchanged). The preset used is recorded in the audit's `matrix.json`.
+`quick` / `full` / `deep` — one choice that bundles a tactics budget with a vector set. `quick` is light: **10,000** tactics and only the **core vectors** (the attack-vector matrix's top-priority tier, priority 5). `full` is the default: **50,000** tactics and the **default vectors** (the per-type priority vectors from the matrix). `deep` is maximum: **181,731** tactics (the whole tactic space) and **all vectors** in the matrix. The interactive menu asks for a preset at the end of the audit flow instead of a tactics number; on the command line use `--preset quick|full|deep` (it overrides `--tactics` for the budget, while `--tactics N|max` itself is unchanged). The preset used is recorded in the audit's `matrix.json`.
 
 ## Config file
 

@@ -14,7 +14,7 @@ All counts are computed from the data files at startup, never hardcoded. Verify 
 | Dynamic probes (one curl each) | 8,798 |
 | Exploit templates | 134,400 |
 | Distinct payloads | 1,517 |
-| Unique tactics (mutation engine) | 132,125 |
+| Unique tactics (mutation engine) | 181,731 |
 | Attack vectors | 77 |
 | Skills codified as data | 35 (1,941 checklist items) |
 | CVEs mined into the repo | 23,385 — see [CVE mining & update-db](CVE-mining-and-update-db.md) |
