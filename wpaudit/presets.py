@@ -12,7 +12,7 @@ drift apart):
   matrix's top-priority tier, priority 5). A fast first pass.
 * full  — default: 50,000 tactics, the default per-type priority
   vectors from the attack-vector matrix. The normal audit.
-* deep  — maximum: 132,125 tactics (the whole tactic space), ALL
+* deep  — maximum: 181,731 tactics (the whole tactic space), ALL
   vectors in the matrix. The exhaustive audit.
 
 Vector modes:
@@ -88,7 +88,7 @@ PRESETS = {
         "tactics": TACTICS_BUDGET_MAX,
         "vectors": "all",
         "label": "Deep",
-        "summary": "maximum — 132,125 tactics, all vectors",
+        "summary": "maximum — 181,731 tactics, all vectors",
         "description": "The exhaustive audit: the whole tactic space "
                        "and every vector in the attack-vector matrix.",
     },

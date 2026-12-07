@@ -416,7 +416,7 @@ def render_info_block(width=80, color=False, lab_status=None,
     Audits → Focus (settings snapshot) → Telegram → Session (only
     when an active session exists).  Values never contain ``":"`` —
     a second colon would break the alignment.  Counts use thousands
-    separators (``132,125``).
+    separators (``181,731``).
 
     ``compact=True`` keeps only the four lines that matter for the
     next action (Version, Lab, Audits, Focus) — used by the main

@@ -1,7 +1,7 @@
 """binder.py — mass-tactic binder (v1.1 Task 3a).
 
 The problem this closes (BUILD-REPORT §8): the mutation engine
-(mutations.py, 132,125 tactics) produces tactic dicts that carry
+(mutations.py, 181,731 tactics) produces tactic dicts that carry
 only a payload value — no endpoint, no parameter, no role — while
 the probe library (probes.py, 4,393 probes) runs against real
 endpoints but never uses the mass tactics. This module binds the
@@ -41,7 +41,7 @@ finding):
 Budgets: the binder never exceeds the tactics budget it is given
 (the CLI passes the remainder after the library probes). The
 tactics budget itself (DEFAULT_TACTICS_BUDGET / TACTICS_BUDGET_MAX
-= 132125) is owned by mutations.py / settings.py and is NOT changed
+= 181731) is owned by mutations.py / settings.py and is NOT changed
 here. --max-time is honoured between phases and inside the screen
 run (via run_mass_probes' max_time).
 
@@ -178,7 +178,7 @@ NON_EXECUTABLE_CLASSES = {}
 # Template-only classes (gap 2): bug classes with NO mutation-engine
 # class in mutations.py BASE_TACTICS. Their probes come from a small
 # static template list here instead of generate_stream — deliberately
-# kept out of the mutation engine so the tactic counts (132,125
+# kept out of the mutation engine so the tactic counts (181,731
 # total, asserted by tests/test_spec10.py) do not change. Each
 # template carries a {value} slot filled with the class base value.
 # ---------------------------------------------------------------------------

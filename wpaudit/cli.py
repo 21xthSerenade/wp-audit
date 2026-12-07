@@ -1223,7 +1223,7 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         except Exception:
             pass
     # Tactic budget (spec #11): --tactics takes precedence over settings
-    # (default 50000, range 1..132125, streaming — not cap 10 thousand).
+    # (default 50000, range 1..181731, streaming — not cap 10 thousand).
     try:
         from . import settings as _settings_mod
         _tactics_raw = getattr(opts, "tactics", None)
@@ -2635,12 +2635,12 @@ def build_parser(cfg=None):
                         help=_t("max_time_help", 'bound time audit, e.g. 30m, 2h, 90s — if it expires, checkpoint + clean stop (resumable)'))
     parser.add_argument("--tactics", default=None, metavar="N|max",
                         help=_t("budget_tactics_mutation_engine_per_audit", "budget tactics mutation engine per audit "
-                             "(1..132125 or 'max'; default from settings, "
+                             "(1..181731 or 'max'; default from settings, "
                              "50000)"))
     parser.add_argument("--preset", default=None, metavar="NAME",
                         help=_t("audit_preset_quick_10_000_tactics_core_v", "audit preset: quick (10,000 tactics, core "
                              "vectors), full (50,000 tactics, default "
-                             "vectors), deep (132,125 tactics, all "
+                             "vectors), deep (181,731 tactics, all "
                              "vectors); overrides --tactics for the budget"))
     parser.add_argument("--allow-destructive", action="store_true",
                         help=_t("allow_probe_destructive_delete_overwrite", "allow probe destructive (delete/overwrite) — "
@@ -3066,7 +3066,7 @@ def _cmd_queue(rest, cfg):
     parser.add_argument("--file", default=None)
     parser.add_argument("--preset", default=None, metavar="NAME",
                         help=_t("audit_preset_quick_10_000_tactics_core_v", "audit preset: quick (10,000 tactics, core "
-                               "vectors), full (50,000 tactics, default vectors), deep (132,125 tactics, all "
+                               "vectors), full (50,000 tactics, default vectors), deep (181,731 tactics, all "
                                "vectors); overrides --tactics for the budget"))
     parser.add_argument("--static-only", action="store_true")
     parser.add_argument("--lab-url",

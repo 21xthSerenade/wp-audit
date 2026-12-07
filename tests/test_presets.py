@@ -40,7 +40,7 @@ class TestPresetDefinitions(unittest.TestCase):
     def test_preset_budgets(self):
         self.assertEqual(presets_mod.preset_tactics("quick"), 10000)
         self.assertEqual(presets_mod.preset_tactics("full"), 50000)
-        self.assertEqual(presets_mod.preset_tactics("deep"), 132125)
+        self.assertEqual(presets_mod.preset_tactics("deep"), 181731)
         # Budgets come from the same constants the --tactics flag uses.
         self.assertEqual(presets_mod.preset_tactics("full"),
                          settings_mod.DEFAULT_TACTICS_BUDGET)
@@ -105,7 +105,7 @@ class TestPresetVectors(unittest.TestCase):
         bundle = presets_mod.apply_preset("deep", "form",
                                           vectors=DUMMY_VECTORS)
         self.assertEqual(bundle["name"], "deep")
-        self.assertEqual(bundle["tactics"], 132125)
+        self.assertEqual(bundle["tactics"], 181731)
         self.assertEqual(bundle["vectors"],
                          ["vec-a", "vec-c", "vec-b", "vec-e", "vec-d"])
         bundle = presets_mod.apply_preset("quick", "form",
@@ -175,7 +175,7 @@ class TestMenuPresetPrompt(unittest.TestCase):
         self.assertEqual(result["command"], "audit")
         self.assertEqual(result["args"], ["akismet"])
         self.assertEqual(result["kwargs"]["preset"], "deep")
-        self.assertEqual(result["kwargs"]["tactics"], "132125")
+        self.assertEqual(result["kwargs"]["tactics"], "181731")
         self.assertEqual(result["kwargs"]["kind"], "plugin")
         self.assertFalse(result["kwargs"]["static_only"])
         self.assertFalse(result["kwargs"]["dry_run"])
@@ -213,7 +213,7 @@ class TestMenuPresetPrompt(unittest.TestCase):
 class TestCliPresetWiring(unittest.TestCase):
     def test_tactics_flag_unchanged(self):
         # The CLI --tactics flag parsing is untouched by the presets.
-        self.assertEqual(settings_mod.parse_tactics_flag("max"), 132125)
+        self.assertEqual(settings_mod.parse_tactics_flag("max"), 181731)
         self.assertEqual(settings_mod.parse_tactics_flag("20000"), 20000)
         self.assertEqual(settings_mod.parse_tactics_flag(None), 50000)
         with self.assertRaises(ValueError):
@@ -235,11 +235,11 @@ class TestCliPresetWiring(unittest.TestCase):
         argv = cli_mod._action_to_argv(
             {"command": "audit", "args": ["akismet"],
              "kwargs": {"kind": "plugin", "preset": "deep",
-                        "tactics": "132125"}})
+                        "tactics": "181731"}})
         self.assertIn("--preset", argv)
         self.assertIn("deep", argv)
         self.assertIn("--tactics", argv)
-        self.assertIn("132125", argv)
+        self.assertIn("181731", argv)
         argv = cli_mod._action_to_argv(
             {"command": "audit", "args": ["akismet"],
              "kwargs": {"preset": "full", "tactics": "50000"}})
@@ -258,7 +258,7 @@ class TestCliPresetWiring(unittest.TestCase):
                 code = cli_mod._dry_run_plan(
                     "akismet", "plugin", opts, tmp, focus=None,
                     lang="en", max_time_seconds=None, quiet=False,
-                    tactics_budget=132125)
+                    tactics_budget=181731)
             finally:
                 sys.stdout = real_stdout
         self.assertEqual(code, 0)
@@ -272,7 +272,7 @@ class TestCliPresetWiring(unittest.TestCase):
                 cli_mod._dry_run_plan("akismet", "plugin", opts, tmp,
                                       focus=None, lang="en",
                                       max_time_seconds=None, quiet=False,
-                                      tactics_budget=132125)
+                                      tactics_budget=181731)
 
 
 if __name__ == "__main__":
