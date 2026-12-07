@@ -34,7 +34,7 @@ They are computed from the data files at startup and verified by `wp-audit docto
 | Dynamic probes (one curl each) | 8,798 |
 | Exploit templates | 134,400 |
 | Distinct payloads | 1,517 |
-| Unique tactics (mutation engine) | 132,125 |
+| Unique tactics (mutation engine) | 181,731 |
 | Attack vectors | 77 |
 | CVEs mined into the repo | 23,385 |
 

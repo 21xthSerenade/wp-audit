@@ -15,11 +15,11 @@ wp-audit --dry-run <slug>              # audit plan without executing anything
 wp-audit --quiet <slug>                # log to file only, not to screen
 wp-audit --offline <slug>              # cached data only, no network
 wp-audit --max-time 30m <slug>         # time-box the audit (30m | 2h | 90s); checkpoints + stops cleanly
-wp-audit --tactics 20000 <slug>        # tactic budget (1–132,125; default 50,000)
-wp-audit --tactics max <slug>          # tactic budget = 132,125
+wp-audit --tactics 20000 <slug>        # tactic budget (1–181,731; default 50,000)
+wp-audit --tactics max <slug>          # tactic budget = 181,731
 wp-audit --preset quick|full|deep <slug>  # audit preset: budget + vector set (overrides --tactics for the budget)
 #   quick = 10,000 tactics, core vectors only; full = 50,000 tactics, default vectors;
-#   deep = 132,125 tactics, all vectors. The interactive menu asks for a preset
+#   deep = 181,731 tactics, all vectors. The interactive menu asks for a preset
 #   at the end of the audit flow instead of a tactics number.
 wp-audit --allow-destructive <slug>    # allow destructive probes (delete/overwrite); lab-only
 wp-audit <slug> --out <dir>            # custom audit output directory

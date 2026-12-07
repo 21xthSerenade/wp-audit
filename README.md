@@ -46,7 +46,7 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 |---|---|---|
 | **Brain** | 35 bug-bounty skills codified as data (1,941 checklist items) + 77 hypothesis-first attack vectors | Signature list |
 | **Proof** | One curl per probe, control pairs, lab-confirmed findings only | Scanner output |
-| **Scale** | 132,125 unique tactics from a mutation engine, 134,400 exploits, 1,517 payloads, 8,798 probes, 23,385 CVEs mined | Fixed probe set |
+| **Scale** | 181,731 unique tactics from a mutation engine, 134,400 exploits, 1,517 payloads, 8,798 probes, 23,385 CVEs mined | Fixed probe set |
 | **Verdict** | Strict gate (CVSS ≥ 2.0, role check, same-day duplicate check) before anything is a candidate | Raw severity |
 | **Honesty** | Scanner leads are **leads, not findings** — every lead must be probe-confirmed | — |
 | **Footprint** | Python 3.8+ stdlib only. No dependencies to install, no API key required | — |
@@ -59,7 +59,7 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 | Dynamic probes (one curl each) | 8,798 |
 | Exploit templates | 134,400 |
 | Distinct payloads | 1,517 |
-| Unique tactics (mutation engine) | 132,125 |
+| Unique tactics (mutation engine) | 181,731 |
 | Attack vectors | 77 |
 | Skills codified as data | 35 (1,941 checklist items) |
 | CVEs mined into the repo | 23,385 |
@@ -71,7 +71,7 @@ Prefer manual setup? See [Installation](#installation). No lab yet? `--static-on
 - **4-stage audit** — static analysis, lab probes, external-tool leads, retest. Each stage records its own time and counts; the report carries a per-stage summary.
 - **Hypothesis-first attack vectors** — every vector is *hypothesis → guard → missing condition → variant*, ordered per plugin type by the attack-vector matrix (`data/attack_matrix.json`).
 - **JS bundle mining** (`wpaudit/jsmine.py`, part of Stage 1 static) — mines ALL JavaScript in the target: every `.js` asset including minified bundles, inline `<script>` blocks in PHP templates, and `.map` source maps (embedded original sources are mined too). Extracts AJAX actions, REST routes, fetch/XHR URLs, nonces, DOM XSS sinks, postMessage listeners + origin checks, prototype pollution sinks, client-side redirects, hardcoded secrets (high/low confidence split — a random-looking string is never reported as a leaked key), client-side logic flaws, third-party scripts/CDNs + missing SRI, `wp_localize_script` / PII data, browser-storage secrets, and vulnerable JS library versions. Discovered endpoints join `static.json` entry points in the same format the probe plan and fuzz plan already read; DOM findings (`sink-dom`) are picked up by the probe plan with no other change. See [JS bundle mining](#js-bundle-mining).
-- **Mutation engine** (`wpaudit/mutations.py`) — base tactic templates per CWE × mutation operators (case flip, single/double URL-encoding, Unicode, null byte, whitespace/separator variants, numeric ID shifts, param-name variants, order permutations, quote variants), chained to depth 3. Total unique tactic space: **132,125**; per-run budget `--tactics N` / `--tactics max` (1–132,125, default 50,000). Streaming generation — never all in RAM.
+- **Mutation engine** (`wpaudit/mutations.py`) — base tactic templates per CWE × mutation operators (case flip, single/double URL-encoding, Unicode, null byte, whitespace/separator variants, numeric ID shifts, param-name variants, order permutations, quote variants), chained to depth 3. Total unique tactic space: **181,731**; per-run budget `--tactics N` / `--tactics max` (1–181,731, default 50,000). Streaming generation — never all in RAM.
 - **Mass probing** (`wpaudit/massprobe.py`) — thousands of probes per audit with progress + ETA, checkpoints, per-probe timeouts, parallel execution on localhost, and triage that condenses thousands of responses into an "interesting" list via canaries + anomaly detection.
 - **Mass-tactic binder** (`wpaudit/binder.py`, wired into Stage 2) — binds generated tactics to the target's real endpoints instead of firing them blindly: tactic families are matched to discovered routes/params, screen probes confirm reachability, and only bound tactics run in full.
 - **Per-type object factory** (`wpaudit/factory.py`, wired into Stage 2) — builds the plugin-specific objects a probe needs (forms, products, courses, …) from the plugin-type profile, so dynamic probes don't fail for lack of a fixture.
@@ -322,7 +322,7 @@ Run `wp-audit` with no arguments in an interactive terminal to open the menu (AS
 ```
 
 - Navigation: `↑`/`↓` to move, `Enter` to select, `←`/`Backspace`/`Esc` to go back, `q` to quit, number keys 1–9 as shortcuts (10 by typing `1` then `0`).
-- **Audit presets:** choosing Audit Plugin/Theme asks a few questions (kind, slug, static-only, dry-run, severity) and ends with an **audit preset** — `quick` (light: 10,000 tactics, core vectors only), `full` (default: 50,000 tactics, default vectors), or `deep` (maximum: 132,125 tactics, all vectors). The menu never asks for a tactics number; the preset carries the budget and the vector set. The same presets work on the command line as `--preset quick|full|deep` (overrides `--tactics` for the budget).
+- **Audit presets:** choosing Audit Plugin/Theme asks a few questions (kind, slug, static-only, dry-run, severity) and ends with an **audit preset** — `quick` (light: 10,000 tactics, core vectors only), `full` (default: 50,000 tactics, default vectors), or `deep` (maximum: 181,731 tactics, all vectors). The menu never asks for a tactics number; the preset carries the budget and the vector set. The same presets work on the command line as `--preset quick|full|deep` (overrides `--tactics` for the budget).
 - The terminal is fully cleared (screen + scrollback) on every menu change. The banner adapts to terminal width — FIGlet Standard art at ≥59 columns, a hand-drawn solid-stroke compact font at 51–58, plain text below 51 — centered with uniform padding and a 4-space margin. Resizing the terminal (zooming) redraws the menu immediately at the new size, no keypress needed. On narrow terminals a compact title + ellipsis truncation keeps everything fitting.
 - **Info block** below the banner shows complete tool info (version, tool/probe/exploit/payload/tactic/vector counts, author, repo, lab status, audits + findings, settings, Telegram status, active session) — all numbers computed LIVE from the data files at startup (not hardcoded), single column, `Key : Value` with all `:` vertically aligned.
 - Color palette: white (text), green (OK!/clean), yellow (warnings), red (errors/High–Critical), teal (accents + selected-item highlight).
@@ -374,14 +374,14 @@ wp-audit queue plan redirection,tablepress   # see the plan only
 wp-audit --offline akismet
 wp-audit --max-time 30m akismet
 
-# Tactic budget (mutation engine, range 1-132,125; default 50,000)
+# Tactic budget (mutation engine, range 1-181,731; default 50,000)
 wp-audit --tactics 20000 akismet
 wp-audit --tactics max akismet
 
 # Audit preset (budget + vector set in one choice; overrides --tactics)
 wp-audit --preset quick akismet   # 10,000 tactics, core vectors only
 wp-audit --preset full akismet    # 50,000 tactics, default vectors
-wp-audit --preset deep akismet    # 132,125 tactics, all vectors
+wp-audit --preset deep akismet    # 181,731 tactics, all vectors
 
 # Destructive probes (delete/overwrite) are blocked by default;
 # they only run in the lab with an explicit flag:
@@ -733,9 +733,9 @@ wp-audit settings reset      # back to repo defaults (all severities ON)
 
 **Telegram auto-delete (`telegram_autodelete_seconds`):** default **60** seconds for non-finding notifications (see the lifecycle above).
 
-**Tactic budget (`tactics_budget`):** default **50,000** (range 1–132,125; `--tactics max` = 132,125).
+**Tactic budget (`tactics_budget`):** default **50,000** (range 1–181,731; `--tactics max` = 181,731).
 
-**Audit presets (`quick` / `full` / `deep`):** one choice that bundles a tactics budget with a vector set. `quick` is light — **10,000** tactics and only the **core vectors** (the attack-vector matrix's top-priority tier, priority 5); `full` is the default — **50,000** tactics and the **default vectors** (the per-type priority vectors from the matrix, the audit's normal behaviour); `deep` is maximum — **132,125** tactics (the whole tactic space) and **all vectors** in the matrix. The interactive menu asks for a preset at the end of the audit flow instead of a tactics number; on the command line use `--preset quick|full|deep` (it overrides `--tactics` for the budget, while `--tactics N|max` itself is unchanged). The preset used is recorded in the audit's `matrix.json`.
+**Audit presets (`quick` / `full` / `deep`):** one choice that bundles a tactics budget with a vector set. `quick` is light — **10,000** tactics and only the **core vectors** (the attack-vector matrix's top-priority tier, priority 5); `full` is the default — **50,000** tactics and the **default vectors** (the per-type priority vectors from the matrix, the audit's normal behaviour); `deep` is maximum — **181,731** tactics (the whole tactic space) and **all vectors** in the matrix. The interactive menu asks for a preset at the end of the audit flow instead of a tactics number; on the command line use `--preset quick|full|deep` (it overrides `--tactics` for the budget, while `--tactics N|max` itself is unchanged). The preset used is recorded in the audit's `matrix.json`.
 
 ### Tool configuration file
 
