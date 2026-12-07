@@ -262,16 +262,49 @@ def fields_payload(fields, canary=""):
     return payload, skipped
 
 
-def discover_post_types(source_root):
+_CREATE_POSTS_DENIED = re.compile(
+    r"['\"]create_posts['\"]\s*=>\s*['\"]do_not_allow['\"]")
+_SHOW_UI_FALSE = re.compile(
+    r"['\"]show_ui['\"]\s*=>\s*false\b", re.IGNORECASE)
+
+
+def _non_creatable_reason(args_text):
+    """Why a register_post_type args block is not creatable by hand.
+
+    Returns "" when the type looks creatable. A type is NOT
+    creatable when its args say 'create_posts' => 'do_not_allow'
+    (the type is created programmatically only -- e.g. an internal
+    validation-log type with no Add New screen) or an explicit
+    'show_ui' => false (no admin UI to create it from). Either
+    quote style and either array syntax (array() or []) match.
+    """
+    text = args_text or ""
+    if _CREATE_POSTS_DENIED.search(text):
+        return "create_posts do_not_allow"
+    if _SHOW_UI_FALSE.search(text):
+        return "show_ui false"
+    return ""
+
+
+def discover_post_types(source_root, excluded=None):
     """Find custom post type slugs from register_post_type() calls.
 
     Reads PHP files under source_root (no network). Returns a sorted
-    list of slugs. Used so the factory tries the plugin's own post
-    types instead of guessing them.
+    list of CREATABLE slugs. Types that cannot be created by hand
+    are left out: their registration args are read (up to the next
+    register_post_type call or 3000 chars, whichever comes first)
+    and a type with 'create_posts' => 'do_not_allow' or an explicit
+    'show_ui' => false is skipped -- asking the user to create one
+    by hand would be a dead end. When `excluded` is a list,
+    {"slug": ..., "reason": ...} dicts are appended for the skipped
+    types so the caller can say why in the audit log/report.
+    Used so the factory tries the plugin's own post types instead
+    of guessing them.
     """
     pattern = re.compile(
         r"register_post_type\s*\(\s*['\"]([A-Za-z0-9_\-]+)['\"]")
     found = set()
+    skipped = set()
     if not source_root or not os.path.isdir(source_root):
         return []
     for dirpath, dirnames, filenames in os.walk(source_root):
@@ -286,7 +319,27 @@ def discover_post_types(source_root):
                     content = handle.read()
             except OSError:
                 continue
-            found.update(pattern.findall(content))
+            for match in pattern.finditer(content):
+                slug = match.group(1)
+                if slug in found or slug in skipped:
+                    continue
+                window = content[match.end():match.end() + 3000]
+                cut = window.find("register_post_type")
+                if cut >= 0:
+                    window = window[:cut]
+                # No comma after the slug means no args array at all
+                # (register_post_type('slug')) -- nothing to judge.
+                args_text = window if window.lstrip().startswith(",") \
+                    else ""
+                reason = _non_creatable_reason(args_text)
+                if reason:
+                    skipped.add(slug)
+                    if isinstance(excluded, list):
+                        excluded.append({"slug": slug,
+                                         "reason": reason})
+                    continue
+                found.add(slug)
+    found -= skipped
     return sorted(found)
 
 
@@ -399,10 +452,33 @@ def _candidate_score(name, object_keywords, require_create=True,
     return (2 if has_create else 0) + (2 if has_object else 0)
 
 
+def _looks_like_rest_route(name):
+    """True when a static REST route name is a real path, not a PHP
+    expression. Static analysis sometimes records the route as the
+    raw source fragment (e.g. $this->namespace/' . $this->rest_base
+    for a controller that builds its route dynamically) -- that is
+    not a route the factory can POST to, and attempting it only
+    produces a meaningless failure plus a manual step for an object
+    that cannot be created that way. A real route never contains $,
+    quotes or whitespace.
+    """
+    text = (name or "").strip()
+    if not text:
+        return False
+    if any(ch in text for ch in ("$", "'", '"')):
+        return False
+    if any(ch.isspace() for ch in text):
+        return False
+    return True
+
+
 def _ranked_entries(entry_points, obj_spec, wanted_types):
     """Static entry points ranked as create candidates for one object.
 
     Returns a list of (score, entry) sorted by score, highest first.
+    REST entries whose name is a PHP expression rather than a route
+    path (see _looks_like_rest_route) are skipped outright -- they
+    can never be created against.
     """
     keywords = obj_spec.get("keywords") or ()
     ranked = []
@@ -412,6 +488,9 @@ def _ranked_entries(entry_points, obj_spec, wanted_types):
         if entry.get("type") not in wanted_types:
             continue
         name = entry.get("name") or ""
+        if entry.get("type") == "rest" and \
+                not _looks_like_rest_route(name):
+            continue
         score = _candidate_score(name, keywords, require_create=True,
                                  methods=entry.get("methods"))
         if score > 0:
@@ -559,6 +638,15 @@ def format_factory_report(result):
                          % (key, first_error))
         for note in record.get("setup") or []:
             lines.append("    setup: %s" % note)
+        if not record.get("not_applicable"):
+            # The exclusion is already in the "Not applicable"
+            # reason above when the record is not_applicable, so
+            # only print it here for objects that still got a
+            # manual step from another path.
+            for skipped in record.get("skipped_cpts") or []:
+                lines.append("    skipped non-creatable CPT '%s' (%s)"
+                             % (skipped.get("slug"),
+                                skipped.get("reason")))
     for name, record in (result.get("shortcodes") or {}).items():
         if record.get("id") is not None:
             lines.append("  shortcode [%s]: seeded post id %s (%s)"
@@ -2111,9 +2199,11 @@ def ensure_theme_fixtures(lab_url, admin_cookies, theme_type, slug,
         return result
 
     discovered_cpts = []
+    excluded_cpts = []
     if static_root:
         try:
-            discovered_cpts = discover_post_types(static_root)
+            discovered_cpts = discover_post_types(static_root,
+                                                  excluded_cpts)
         except Exception as exc:
             result["errors"].append(
                 "post-type discovery failed: %s" % exc)
@@ -2125,7 +2215,8 @@ def ensure_theme_fixtures(lab_url, admin_cookies, theme_type, slug,
         try:
             record, manual = _ensure_one_object(
                 lab_url, jar_path, slug, theme_type, obj_spec,
-                discovered_cpts, entry_points, static_root, state)
+                discovered_cpts, entry_points, static_root, state,
+                excluded_cpts=excluded_cpts)
         except Exception as exc:
             # One object must never take the audit down.
             record = {"key": obj_spec.get("key") or "object",
@@ -2445,14 +2536,26 @@ def _find_existing(lab_url, jar_path, obj_spec, discovered_cpts, state,
 
 
 def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
-                       discovered_cpts, entry_points, static_root, state):
-    """Create (or reuse) one object. Return (record, manual_or_None)."""
+                       discovered_cpts, entry_points, static_root, state,
+                       excluded_cpts=None):
+    """Create (or reuse) one object. Return (record, manual_or_None).
+
+    ``excluded_cpts`` is the list of {"slug": ..., "reason": ...}
+    dicts discover_post_types skipped as non-creatable; it is kept
+    on the record (and in the not_applicable detail) so the decision
+    is visible instead of silent. It is deliberately NOT added to
+    ``attempts`` -- attempts must stay empty for the not_applicable
+    path below to trigger when nothing was tried.
+    """
     key = obj_spec.get("key") or "object"
     canary = canary_for(key)
     record = {"key": key, "label": obj_spec.get("label", key),
               "canary": canary, "created": False, "reused": False,
               "method": None, "id": None, "route": None, "detail": "",
               "attempts": []}
+    if excluded_cpts:
+        record["skipped_cpts"] = [dict(item)
+                                  for item in excluded_cpts]
     attempts = []
 
     def _fail(step, note):
@@ -2705,10 +2808,16 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
     # audit continues with the probes that do not need an object.
     if not attempts:
         record["not_applicable"] = True
-        record["detail"] = (
+        detail = (
             "no lab object for this type: no custom post type, POST "
             "REST route or AJAX create action found in the plugin "
             "source")
+        skipped = ["'%s' (%s)" % (item.get("slug"), item.get("reason"))
+                   for item in (excluded_cpts or [])]
+        if skipped:
+            detail += ("; skipped non-creatable CPT %s"
+                       % ", ".join(skipped))
+        record["detail"] = detail
         return record, None
     # Something was found but could not be created automatically: the
     # manual step names the discovered object (see the discovery block
@@ -2900,9 +3009,11 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
         return result
 
     discovered_cpts = []
+    excluded_cpts = []
     if static_root:
         try:
-            discovered_cpts = discover_post_types(static_root)
+            discovered_cpts = discover_post_types(static_root,
+                                                  excluded_cpts)
         except Exception as exc:
             result["errors"].append(
                 "post-type discovery failed: %s" % exc)
@@ -2914,7 +3025,8 @@ def ensure_type_fixtures(lab_url, admin_cookies, plugin_type, slug,
         try:
             record, manual = _ensure_one_object(
                 lab_url, jar_path, slug, plugin_type, obj_spec,
-                discovered_cpts, entry_points, static_root, state)
+                discovered_cpts, entry_points, static_root, state,
+                excluded_cpts=excluded_cpts)
         except Exception as exc:
             # One object must never take the audit down.
             record = {"key": obj_spec.get("key") or "object",
