@@ -12,8 +12,8 @@ no lab touches) — and asserts:
   action (``command`` in ``cli.COMMANDS`` + ``"audit"``; ``submenu``
   in ``menu.ALL_MENUS``; ``{"menu": "audit"}``; ``{"help": True}``;
   ``{"quit": True}`` / ``{"back": True}``),
-* the banner uses the correct font per width band (large >= 59,
-  compact 51–58, plain below 51), fits
+* the banner uses the correct font per width band (large >= 61,
+  compact 51–60, plain below 51), fits
   inside the 4-space margins on both sides, never overflows, and
   renders intact (stripped art rows equal the font's lines, no
   overlap / wrap mid-art),
@@ -161,7 +161,8 @@ def _check_banner(failures):
     # Font band boundaries (spec #14): measured art width + margins.
     expected = {30: "plain", 39: "plain", 40: "plain", 50: "plain",
                 51: "compact", 55: "compact", 58: "compact",
-                59: "large", 80: "large", 100: "large",
+                59: "compact", 60: "compact", 61: "large",
+                80: "large", 100: "large",
                 120: "large", 160: "large"}
     for width, want in sorted(expected.items()):
         got = select_banner_variant(width)

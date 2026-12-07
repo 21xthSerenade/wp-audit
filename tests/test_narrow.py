@@ -38,10 +38,12 @@ def _plain_lines(text):
 class TestBannerBands(unittest.TestCase):
     def test_band_boundaries(self):
         # Bands from the measured art widths + 4-space margins:
-        # large (51 wide) >= 59, compact (43 wide) 51-58, plain < 51.
+        # large (53 wide) >= 61, compact (43 wide) 51-60, plain < 51.
         self.assertEqual(banner_mod.select_banner_variant(120), "large")
         self.assertEqual(banner_mod.select_banner_variant(80), "large")
-        self.assertEqual(banner_mod.select_banner_variant(59), "large")
+        self.assertEqual(banner_mod.select_banner_variant(61), "large")
+        self.assertEqual(banner_mod.select_banner_variant(60), "compact")
+        self.assertEqual(banner_mod.select_banner_variant(59), "compact")
         self.assertEqual(banner_mod.select_banner_variant(58), "compact")
         self.assertEqual(banner_mod.select_banner_variant(55), "compact")
         self.assertEqual(banner_mod.select_banner_variant(51), "compact")
@@ -50,9 +52,9 @@ class TestBannerBands(unittest.TestCase):
         self.assertEqual(banner_mod.select_banner_variant(30), "plain")
 
     def test_measured_widths_drive_the_bands(self):
-        self.assertEqual(banner_mod.LARGE_BANNER_WIDTH, 51)
+        self.assertEqual(banner_mod.LARGE_BANNER_WIDTH, 53)
         self.assertEqual(banner_mod.COMPACT_BANNER_WIDTH, 43)
-        self.assertEqual(banner_mod.LARGE_BANNER_MIN_COLUMNS, 59)
+        self.assertEqual(banner_mod.LARGE_BANNER_MIN_COLUMNS, 61)
         self.assertEqual(banner_mod.COMPACT_BANNER_MIN_COLUMNS, 51)
 
     def test_compact_art_fits_51_columns_with_margins(self):
@@ -108,7 +110,7 @@ class TestBannerBands(unittest.TestCase):
             self.assertLessEqual(len(line), 50)
 
     def test_wide_bands(self):
-        self.assertEqual(banner_mod.select_banner_variant(59), "large")
+        self.assertEqual(banner_mod.select_banner_variant(61), "large")
         self.assertEqual(banner_mod.select_banner_variant(120), "large")
         self.assertEqual(
             [line.strip() for line in banner_mod.banner_text(51)

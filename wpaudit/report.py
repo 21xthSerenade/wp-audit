@@ -303,15 +303,26 @@ def _collect_coverage_items(data, static, dynamic, verdict):
                  probe.get("reason") or probe.get("got")
                  or ("probe ended %s" % verdict_text.lower()))
     # Binder: sinks and entries the tactic binder could not cover.
+    # skipped_entries is a LIST of entry dicts in current runs; older
+    # runs (and resumed dynamic.json files) store only the COUNT, so
+    # handle both shapes instead of crashing on the int.
     binder = dynamic.get("binder") or {}
-    for entry in (binder.get("skipped_entries") or []):
-        if isinstance(entry, dict):
-            _add("Binder entry: %s" % (entry.get("tactic")
-                                       or entry.get("sink") or "?"),
-                 entry.get("reason") or "skipped by the tactic binder")
-        elif entry:
-            _add("Binder entry: %s" % entry,
-                 "skipped by the tactic binder")
+    skipped = binder.get("skipped_entries")
+    if isinstance(skipped, int):
+        if skipped > 0:
+            _add("%d skipped entry point(s)" % skipped,
+                 "recorded by the tactic binder (see dynamic.json)")
+    else:
+        for entry in (skipped or []):
+            if isinstance(entry, dict):
+                _add("Binder entry: %s" % (entry.get("tactic")
+                                           or entry.get("sink")
+                                           or entry.get("name")
+                                           or entry.get("type") or "?"),
+                     entry.get("reason") or "skipped by the tactic binder")
+            elif entry:
+                _add("Binder entry: %s" % entry,
+                     "skipped by the tactic binder")
     for key, label in (("deferred_bindings", "deferred binding"),
                        ("unbound_sinks", "unbound sink"),
                        ("uncovered_sinks", "uncovered sink")):

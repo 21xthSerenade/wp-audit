@@ -19,9 +19,12 @@ whole word is rendered at once, so a fixed teal/white split column
 would cut a smushed glyph in half on two rows (verified: the
 combined render's rows 2-3 match neither the standalone ``WP-``
 nor the standalone ``AUDIT`` rows).  Rendered separately, the
-teal/white boundary sits at a known column per row
-(``LARGE_WP_PARTS``) and colouring never cuts a letter in half.
-Measured width: 51 columns, 5 rows.
+teal/white boundary sits at one constant column (the WP- block
+width plus the gap) and colouring never cuts a letter in half.
+The WP- rows are padded to the block width before joining:
+joining the rstripped rows raw would start the AUDIT block at a
+different column on every row and shear the letters.  Measured
+width: 53 columns, 5 rows.
 
 COMPACT — hand-drawn solid-stroke mini font using ONLY ``| _ / \\``
 (no thin/diagonal fragments), so it stays legible in Termux at
@@ -32,7 +35,7 @@ narrows, never overflowing and never wrapping mid-art.  The bands
 are computed from the MEASURED art widths plus the 4-space margin
 on each side:
 
-* LARGE   (>= 59 cols): FIGlet Standard "WP-AUDIT", 51 cols wide.
+* LARGE   (>= 61 cols): FIGlet Standard "WP-AUDIT", 53 cols wide.
 * COMPACT (51–58 cols): solid-stroke mini font, 43 cols wide.
 * PLAIN   (< 51 cols): the text "WP-AUDIT" (no mangled mini art).
 
@@ -65,6 +68,14 @@ _WP_LINES = [
     "  \\ V  V / |  __/_____|",
     "   \\_/\\_/  |_|",
 ]
+# The WP- block's full width: every pyfiglet row is this wide
+# (trailing spaces included).  The rows above are stored rstripped,
+# so joining them raw would start the AUDIT block at a different
+# column on every row and shear the letters (the banner looked
+# garbled at every terminal width).  Pad each row back to the block
+# width before joining, so the AUDIT block starts at one constant
+# column — exactly the combined render pyfiglet produces.
+WP_BLOCK_WIDTH = max(len(line) for line in _WP_LINES)  # 23
 # "AUDIT" block, rendered on its own (row widths 28/29/27/27/27).
 _AUDIT_LINES = [
     "    _   _   _ ____ ___ _____",
@@ -74,16 +85,19 @@ _AUDIT_LINES = [
     "/_/   \\_\\___/|____/___| |_|",
 ]
 
-# LARGE: the two blocks side by side, one space apart
-# (row widths 45/47/50/51/42 — max 51 columns).
+# LARGE: the two blocks side by side, one space apart.  The WP-
+# rows are padded to the block width first (see WP_BLOCK_WIDTH):
+# the AUDIT block then starts at the same column (24) on every
+# row, exactly as pyfiglet renders the combined word.
+# (row widths 52/53/51/51/51 — max 53 columns).
 LARGE_LINES = [
-    "%s %s" % (wp, audit)
+    "%s %s" % (wp.ljust(WP_BLOCK_WIDTH), audit)
     for wp, audit in zip(_WP_LINES, _AUDIT_LINES)
 ]
-# Teal covers the "WP-" block plus the gap column, per row
-# (len(block row) + 1): the rows are ragged, so the split is a
-# per-row list, not one column.
-LARGE_WP_PARTS = [len(line) + 1 for line in _WP_LINES]  # [17, 18, 23, 24, 15]
+# Teal covers the "WP-" block (padded to the block width) plus the
+# gap column: one constant split column (24) on every row, never
+# cutting a letter in half.
+LARGE_WP_PARTS = [WP_BLOCK_WIDTH + 1] * len(_WP_LINES)  # [24] * 5
 
 # --- COMPACT: 3-row solid-stroke mini font (| _ / \ only) ------------
 # W (6) + " " + P (5) + " " + "-" (3) + " " + A (5) + " " + U (5)
@@ -115,7 +129,7 @@ COMPACT_BANNER_WIDTH = max(len(line) for line in COMPACT_LINES)  # 43
 # plus the 4-space margin on each side.  Below 51 cols even the
 # compact font does not fit inside the margins, so plain text is
 # used.
-LARGE_BANNER_MIN_COLUMNS = LARGE_BANNER_WIDTH + 2 * 4  # 59
+LARGE_BANNER_MIN_COLUMNS = LARGE_BANNER_WIDTH + 2 * 4  # 61
 COMPACT_BANNER_MIN_COLUMNS = COMPACT_BANNER_WIDTH + 2 * 4  # 51
 
 # Margin on each side of the banner (spec #14).
