@@ -35,7 +35,7 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/21xthSerenade/wp-audit.git"
-REPO_RAW="https://raw.githubusercontent.com/21xthSerenade/wp-audit/main"
+REPO_RAW="https://raw.githubusercontent.com/21xthSerenade/wp-audit/master"
 DEFAULT_DIR="${HOME}/wp-audit"
 WITH_TOOLS=0
 INSTALL_DIR="${WP_AUDIT_DIR:-$DEFAULT_DIR}"
