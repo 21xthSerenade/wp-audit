@@ -199,3 +199,47 @@ class TestLabNonceHarvest(unittest.TestCase):
                     "http://127.0.0.1:8080", "jar.txt", zip_path)
             self.assertTrue(ok)
             rest_install.assert_called_once()
+
+
+class TestResultsDownload(unittest.TestCase):
+    def _app_with_results(self, root):
+        from wpaudit.gui.server import GuiApp
+        audits = os.path.join(root, "audits")
+        for sev, fid in (("high", "F-1"), ("low", "F-2")):
+            fdir = os.path.join(audits, "results-demo", sev, fid)
+            os.makedirs(fdir)
+            for doc in ("poc.md", "documentation.md", "manual-test.md",
+                        "technique.md", "patchstack-draft.md"):
+                with open(os.path.join(fdir, doc), "w") as fh:
+                    fh.write("# %s %s\n" % (fid, doc))
+        return GuiApp(root=root)
+
+    def test_download_full_results_zip(self):
+        import zipfile as zf_mod
+        with tempfile.TemporaryDirectory() as root:
+            app = self._app_with_results(root)
+            filename, body = app.results_zip("demo")
+            self.assertEqual(filename, "results-demo.zip")
+            names = zf_mod.ZipFile(io.BytesIO(body)).namelist()
+            self.assertEqual(len(names), 10)
+            self.assertIn("results-demo/high/F-1/poc.md", names)
+            self.assertIn("results-demo/low/F-2/patchstack-draft.md",
+                          names)
+
+    def test_download_single_finding_zip(self):
+        import zipfile as zf_mod
+        with tempfile.TemporaryDirectory() as root:
+            app = self._app_with_results(root)
+            filename, body = app.results_zip("demo", "high", "F-1")
+            self.assertEqual(filename, "demo-high-F-1.zip")
+            names = zf_mod.ZipFile(io.BytesIO(body)).namelist()
+            self.assertEqual(len(names), 5)
+            self.assertTrue(all(n.startswith("demo-high-F-1/")
+                                for n in names))
+
+    def test_download_missing_returns_none(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = self._app_with_results(root)
+            self.assertIsNone(app.results_zip("nope"))
+            self.assertIsNone(app.results_zip("demo", "high", "F-99"))
+            self.assertIsNone(app.results_zip("demo", "bogus", "F-1"))

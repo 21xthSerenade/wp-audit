@@ -61,7 +61,9 @@
       nav_corpus_full: "Corpus & Update-DB",
       sev_toggles_title: "Severity Toggles (All ON by default)",
       runtime_settings_title: "Runtime & Interface",
-      copy_btn: "Copy"
+      copy_btn: "Copy",
+      download_results_btn: "Download results (.zip)",
+      download_finding_btn: "Download finding (.zip)"
     },
     id: {
       nav_dashboard: "Beranda",
@@ -117,7 +119,9 @@
       nav_corpus_full: "Korpus & Pembaruan Basis Data",
       sev_toggles_title: "Sakelar Tingkat Keparahan (Semua Aktif)",
       runtime_settings_title: "Runtime & Antarmuka",
-      copy_btn: "Salin"
+      copy_btn: "Salin",
+      download_results_btn: "Unduh hasil (.zip)",
+      download_finding_btn: "Unduh temuan (.zip)"
     }
   };
 
@@ -732,6 +736,11 @@
       renderTargets();
     }).catch(function (e) { $("resultsTargetList").innerHTML = '<p class="error-text">' + esc(e.message) + "</p>"; });
   }
+  function downloadLink(url, label) {
+    return '<a class="btn btn-sm" href="' + esc(url) + '" download ' +
+      'style="text-decoration:none;display:inline-flex;align-items:center;">' +
+      esc(label) + "</a>";
+  }
   function renderTargets() {
     var q = resultsFilterQuery;
     var list = allTargets.filter(function (tgt) {
@@ -758,10 +767,15 @@
       var sevKeys = Object.keys(tgt.by_severity || {});
       var meta = sevKeys.length ? sevKeys.map(function (s) { return s + ": " + (tgt.by_severity[s] || []).length; }).join(" \u00b7 ") : "0 findings";
       return '<div class="audit-row" style="' + activeStyle + '" data-slug="' + esc(tgt.slug) + '"><div><div class="slug-mono">' + esc(tgt.slug) + '</div><div class="meta-sub">' + esc(meta) + '</div></div>' +
-        (tgt.total ? chip("FINDING", "chip-red") : chip("NO FINDING", "chip-green")) + "</div>";
+        '<div style="display:flex;gap:8px;align-items:center;">' +
+        (tgt.total ? downloadLink("/api/results/" + encodeURIComponent(tgt.slug) + "/download", t("download_results_btn")) : "") +
+        (tgt.total ? chip("FINDING", "chip-red") : chip("NO FINDING", "chip-green")) + "</div></div>";
     }).join("") : '<p class="muted">' + (resultsFilterQuery ? esc(t("filter_no_match")) : "No results yet — results folders appear here after an audit with findings.") + "</p>";
     document.querySelectorAll("#resultsTargetList .audit-row").forEach(function (el) {
-      el.addEventListener("click", function () { openTarget(el.getAttribute("data-slug")); });
+      el.addEventListener("click", function (ev) {
+        if (ev.target.closest("a[download]")) return;
+        openTarget(el.getAttribute("data-slug"));
+      });
     });
   }
   function openTarget(slug) {
@@ -793,15 +807,20 @@
       }
       html = '<div class="card-header"><span class="card-title">STRICT-GATE DETAIL</span></div>' +
         '<div class="slug-mono" style="font-size:15px;margin-bottom:4px;">' + esc(slug) + "</div>" +
+        '<div style="margin-bottom:12px;">' + downloadLink("/api/results/" + encodeURIComponent(slug) + "/download", t("download_results_btn")) + "</div>" +
         Object.keys(groups).map(function (sev) {
           return "<h3 style='margin-top:10px'>" + sevChip(sev) + "</h3>" + groups[sev].map(function (f) {
             return '<div class="audit-row" data-slug="' + esc(slug) + '" data-sev="' + esc(sev) + '" data-fid="' + esc(f.id) + '"><div><div class="slug-mono">' + esc(f.id) + '</div><div class="meta-sub">' +
-              Object.keys(f.docs || {}).filter(function (k) { return f.docs[k]; }).join(", ") + "</div></div><span>\u203a</span></div>";
+              Object.keys(f.docs || {}).filter(function (k) { return f.docs[k]; }).join(", ") + '</div></div>' +
+              '<div style="display:flex;gap:8px;align-items:center;">' +
+              downloadLink("/api/results/" + encodeURIComponent(slug) + "/" + encodeURIComponent(sev) + "/" + encodeURIComponent(f.id) + "/download", t("download_finding_btn")) +
+              "<span>\u203a</span></div></div>";
           }).join("");
         }).join("");
       $("resultsDetailPane").innerHTML = html;
       document.querySelectorAll("#resultsDetailPane .audit-row[data-fid]").forEach(function (el) {
-        el.addEventListener("click", function () {
+        el.addEventListener("click", function (ev) {
+          if (ev.target.closest("a[download]")) return;
           openFinding(el.getAttribute("data-slug"), el.getAttribute("data-sev"), el.getAttribute("data-fid"));
         });
       });
@@ -841,7 +860,10 @@
       '<div class="doc-tabs-grid">' + tabs.map(function (tb) {
         return '<button class="doc-tab-btn' + (selectedDocKey === tb[0] ? " active" : "") + '" type="button" data-doc="' + tb[0] + '">' + tb[1] + "</button>";
       }).join("") + "</div>" +
-      '<div class="copy-row-separated"><button class="btn btn-sm" id="copyDetailBtn" type="button">' + esc(t("copy_btn")) + "</button></div>" +
+      '<div class="copy-row-separated" style="display:flex;gap:8px;">' +
+      downloadLink("/api/results/" + encodeURIComponent(slug) + "/" + encodeURIComponent(sev) + "/" + encodeURIComponent(fid) + "/download", t("download_finding_btn")) +
+      downloadLink("/api/results/" + encodeURIComponent(slug) + "/download", t("download_results_btn")) +
+      '<button class="btn btn-sm" id="copyDetailBtn" type="button">' + esc(t("copy_btn")) + "</button></div>" +
       '<div class="md-viewer" id="activeMdContent">' + esc(docText) + "</div>" +
       '<div style="margin-top:16px;"><div class="card-title" style="margin-bottom:8px;">Patchstack Draft Validator</div>' +
       '<div style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-input);">' + (gate || '<div class="meta-sub">No gate checks recorded.</div>') + draftHtml + "</div></div>";

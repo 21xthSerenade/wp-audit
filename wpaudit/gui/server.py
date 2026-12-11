@@ -23,6 +23,7 @@ build step, no CDN, fully offline). Audits run as background jobs;
 the GUI polls job status (stage, probes run/planned, ETA, live log).
 """
 
+import io
 import json
 import os
 import re
@@ -33,6 +34,7 @@ import threading
 import time
 import traceback
 import uuid
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -453,6 +455,44 @@ class GuiApp(object):
             "gate": decision.get("gate") or [],
             "draft_check": draft_check,
         }
+
+    def results_zip(self, slug, severity=None, finding_id=None):
+        """Zip bytes of a target's full results, or one finding's.
+
+        Returns (filename, bytes) or None when there is nothing to
+        download. Every file under results-<slug>/ (or the single
+        finding folder) is included recursively, so the download is
+        the complete result set: poc, documentation, manual test,
+        technique and Patchstack draft per finding.
+        """
+        if severity is not None and severity not in SEVERITIES:
+            return None
+        if finding_id is not None:
+            base = _safe_join(self.audits_dir, "results-" + slug,
+                              severity, finding_id)
+            arc_root = "%s-%s-%s" % (slug, severity, finding_id)
+        else:
+            base = _safe_join(self.audits_dir, "results-" + slug)
+            arc_root = "results-" + slug
+        if not os.path.isdir(base):
+            return None
+        buffer = io.BytesIO()
+        count = 0
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(
+                    d for d in dirnames if not d.startswith("."))
+                for name in sorted(filenames):
+                    if name.startswith("."):
+                        continue
+                    full = os.path.join(dirpath, name)
+                    arc = os.path.join(
+                        arc_root, os.path.relpath(full, base))
+                    zf.write(full, arc)
+                    count += 1
+        if not count:
+            return None
+        return arc_root + ".zip", buffer.getvalue()
 
     def coverage_statement(self, slug):
         """Coverage note shown with every NO FINDING verdict.
@@ -1688,6 +1728,17 @@ class GuiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+
+    def _send_download(self, filename, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header(
+            "Content-Disposition",
+            'attachment; filename="%s"' % filename)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     # -- routing ---------------------------------------------------------
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -1752,6 +1803,22 @@ class GuiHandler(BaseHTTPRequestHandler):
                     # same as /api/results.
                     return self._send_json(
                         200, {"targets": app.results_index()})
+                if len(parts) == 2 and parts[1] == "download" \
+                        and _SLUG_RE.match(parts[0]):
+                    download = app.results_zip(parts[0])
+                    if download is None:
+                        return self._send_json(
+                            404, {"error": "no results for slug"})
+                    return self._send_download(*download)
+                if len(parts) == 4 and parts[3] == "download":
+                    slug, severity, fid = parts[0], parts[1], parts[2]
+                    if not _SLUG_RE.match(slug) or not _ID_RE.match(fid):
+                        return self._send_json(400, {"error": "bad path"})
+                    download = app.results_zip(slug, severity, fid)
+                    if download is None:
+                        return self._send_json(
+                            404, {"error": "finding not found"})
+                    return self._send_download(*download)
                 if len(parts) == 1 and _SLUG_RE.match(parts[0]):
                     target = app.results_target(parts[0])
                     if target is None:
