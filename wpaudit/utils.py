@@ -91,8 +91,17 @@ def download_binary(url, path, retries=5, timeout=60):
     if os.path.exists(path):
         downloaded = os.path.getsize(path)
     attempt = 0
-    while attempt < retries:
+    total_attempts = 0
+    # Progress-aware retries: a download cut at 500841/502191 bytes is
+    # nearly done; giving up after 5 truncations and skipping the
+    # slug-mismatch check wastes that progress. Attempts that grow
+    # the file do not count against the retry limit, bounded by a
+    # hard cap so a drip-feed server cannot loop forever.
+    max_total_attempts = max(retries * 5, retries)
+    while attempt < retries and total_attempts < max_total_attempts:
         attempt += 1
+        total_attempts += 1
+        size_before = downloaded
         headers = {"User-Agent": config.USER_AGENT}
         mode = "ab" if downloaded > 0 else "wb"
         if downloaded > 0:
@@ -170,10 +179,15 @@ def download_binary(url, path, retries=5, timeout=60):
                 downloaded = os.path.getsize(path)
             except OSError:
                 downloaded = 0
-            if attempt >= retries:
+            if downloaded > size_before:
+                # Made progress before the cut: resume again without
+                # burning a retry (hard cap above still applies).
+                attempt -= 1
+            if attempt >= retries or \
+                    total_attempts >= max_total_attempts:
                 raise OSError(
                     "download_binary failed after %d attempts (%s): %s"
-                    % (retries, url, exc))
+                    % (total_attempts, url, exc))
     return path
 
 

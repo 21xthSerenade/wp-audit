@@ -341,17 +341,17 @@ def _collect_coverage_items(data, static, dynamic, verdict):
                 elif entry:
                     _add("%s: %s" % (label, entry),
                          "not covered by the tactic binder")
-    # Factory: objects that need manual setup, inapplicable classes, errors.
+    # Factory: objects automation could not create, inapplicable classes, errors.
     factory = dynamic.get("factory") or {}
     for entry in (factory.get("manual") or []):
         if isinstance(entry, dict):
             _add("Fixture: %s" % (entry.get("object")
                                   or entry.get("type") or "?"),
                  entry.get("reason") or entry.get("note") or
-                 "needs manual setup in the lab (not auto-created)")
+                 "could not be created automatically; probes needing it were skipped (coverage gap)")
         elif entry:
             _add("Fixture: %s" % entry,
-                 "needs manual setup in the lab (not auto-created)")
+                 "could not be created automatically; probes needing it were skipped (coverage gap)")
     for entry in (factory.get("not_applicable") or []):
         if isinstance(entry, dict):
             _add("Not applicable: %s" % (entry.get("object")

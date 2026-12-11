@@ -882,7 +882,18 @@ def format_compat_banner(result):
                         entry.get("required") or "?",
                         entry.get("have") or "unknown",
                         entry.get("reason") or "no reason recorded"))
-    if not result.get("gaps") and not result.get("unresolved"):
+    # Unknown lab versions land in coverage, not gaps/unresolved.
+    # They must never read as satisfied: unknown is not a match.
+    unknown = [entry for entry in (result.get("coverage") or [])
+               if isinstance(entry, dict)
+               and "could not be determined" in
+               str(entry.get("item") or "")]
+    for entry in unknown:
+        lines.append("  WARNING: %s — requirement not verified "
+                     "(unknown is not a match); see the coverage "
+                     "statement." % entry.get("item"))
+    if not result.get("gaps") and not result.get("unresolved") \
+            and not unknown:
         lines.append("  All declared requirements satisfied — lab "
                      "WordPress/PHP are new enough (no lab upgrade needed; "
                      "this is about the lab, not the plugin install).")

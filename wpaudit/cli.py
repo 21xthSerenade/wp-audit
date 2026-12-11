@@ -1581,6 +1581,26 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 _confirm_slug_mismatch(_mismatch)
             static_data = static_mod.run_static(out_dir, slug, zip_url,
                                                 cve_list=cve_clean)
+            if _mismatch is None:
+                # Pre-download failed, so the check above was skipped.
+                # run_static has now downloaded the zip itself; run
+                # the mismatch check on that actual file instead of
+                # silently never checking it.
+                try:
+                    from . import zipinput as _zip_mod2
+                    _post_zip = os.path.join(out_dir, "source",
+                                             slug + ".zip")
+                    if os.path.exists(_post_zip):
+                        _mismatch = _zip_mod2.slug_mismatch_info(
+                            _post_zip, requested_slug=slug)
+                        if _mismatch and _mismatch["mismatch"]:
+                            _confirm_slug_mismatch(_mismatch)
+                except ValueError:
+                    raise
+                except Exception as _exc:
+                    _log(log_path,
+                         "Slug-mismatch post-check failed (%s) — "
+                         "zip identity not verified." % _exc, quiet)
         # Guard DB (spec #9 P1): skip static findings that already
         # marked false-positive / guard in audit previously — re-audit
         # not repeat hypothesis dead.
@@ -1781,22 +1801,26 @@ def run_full_audit(slug, kind, opts, resume_from=None):
 
     # Resource guard (spec #10): before the massive dynamic phase, check
     # RAM/disk — the low-memory machine ~3.5 GB RAM. If low: pause + checkpoint,
-    # continue later via `wp-audit resume <slug>`.
-    try:
-        from . import resources as _res_mod
-        _ok, _res_report = _res_mod.check_resources(path=out_dir)
-        if not _ok:
-            _log(log_path,
-                 _t("resource_guard_low_resources_pausing_che", "Resource guard: low resources (%s) — pausing, "
-                 "checkpoint saved.") % _res_report, quiet)
-            _save_checkpoint(out_dir, slug, kind, version, completed,
-                             "static")
-            _say(_t("paused_low_ram_disk_checkpoint_saved_fre", "Paused: low RAM/disk — checkpoint saved. Free space "
-                 "(`wp-audit clean`) then `wp-audit resume %s`.")
-                 % slug, quiet)
-            return 2
-    except Exception:
-        pass
+    # continue later via `wp-audit resume <slug>`. Static-only audits run
+    # no dynamic phase, so the guard must not block them: on a low-RAM
+    # machine it otherwise pauses every static audit after Stage 1 and
+    # verdict/report are never produced.
+    if not static_only:
+        try:
+            from . import resources as _res_mod
+            _ok, _res_report = _res_mod.check_resources(path=out_dir)
+            if not _ok:
+                _log(log_path,
+                     _t("resource_guard_low_resources_pausing_che", "Resource guard: low resources (%s) — pausing, "
+                     "checkpoint saved.") % _res_report, quiet)
+                _save_checkpoint(out_dir, slug, kind, version, completed,
+                                 "static")
+                _say(_t("paused_low_ram_disk_checkpoint_saved_fre", "Paused: low RAM/disk — checkpoint saved. Free space "
+                     "(`wp-audit clean`) then `wp-audit resume %s`.")
+                     % slug, quiet)
+                return 2
+        except Exception:
+            pass
 
     # ---- Stage 2: dynamic (lab probes, single curl, one by one) ----
     from . import lab as lab_mod

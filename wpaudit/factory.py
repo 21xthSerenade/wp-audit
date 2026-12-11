@@ -472,15 +472,58 @@ def _looks_like_rest_route(name):
     return True
 
 
-def _ranked_entries(entry_points, obj_spec, wanted_types):
+# Handler names that guard or update existing data instead of creating
+# a new lab object. VaultPress registers wp_ajax_aioseop_ajax_save_meta
+# with callback protect_aioseo_ajax purely to protect All in One SEO;
+# the word "save" alone must not invent a VaultPress object.
+_GUARD_CALLBACK_PREFIXES = (
+    "protect_", "guard_", "verify_", "check_", "validate_",
+    "sanitize_", "hotfix_", "block_",
+)
+_UPDATE_ONLY_WORDS = (
+    "save_meta", "save_settings", "update_settings", "save_options",
+    "update_options", "dismiss_notice", "save_post_meta",
+)
+_CREATE_EVIDENCE = (
+    "wp_insert_post", "wp_insert_user", "wp_insert_term",
+    "wp_insert_attachment", "media_handle_upload",
+    "media_handle_sideload", "->insert(", "::create(", "->create(",
+    "insert_post", "create_post", "create_item", "insert_item",
+)
+
+
+def _is_guard_or_update_entry(entry):
+    """True for guard/hotfix hooks and update-only handlers."""
+    callback = str((entry or {}).get("callback") or "").lower()
+    short = re.split(r"[:>]+", callback)[-1].strip()
+    if short.startswith(_GUARD_CALLBACK_PREFIXES):
+        return True
+    name = str((entry or {}).get("name") or "").lower()
+    name = re.sub(r"[-/]+", "_", name)
+    return any(word in name for word in _UPDATE_ONLY_WORDS)
+
+
+def _handler_creates_object(body):
+    """True when handler source contains a real creation operation."""
+    text = body or ""
+    return any(marker in text for marker in _CREATE_EVIDENCE)
+
+
+def _ranked_entries(entry_points, obj_spec, wanted_types,
+                    static_root=None):
     """Static entry points ranked as create candidates for one object.
 
-    Returns a list of (score, entry) sorted by score, highest first.
-    REST entries whose name is a PHP expression rather than a route
-    path (see _looks_like_rest_route) are skipped outright -- they
-    can never be created against.
+    Returns entries sorted by score, highest first. REST entries whose
+    name is a PHP expression rather than a route path are skipped.
+    Guard/hotfix hooks and update-only handlers are never candidates.
+    For automation="none" specs (no known object, e.g. type "other")
+    a name alone is not evidence an object exists: the handler body
+    must contain a real creation operation, otherwise the plugin has
+    no lab object and the caller records not_applicable instead of
+    inventing one and falling back to manual steps.
     """
     keywords = obj_spec.get("keywords") or ()
+    discovery_only = obj_spec.get("automation") == "none"
     ranked = []
     for entry in entry_points or []:
         if not isinstance(entry, dict):
@@ -491,10 +534,20 @@ def _ranked_entries(entry_points, obj_spec, wanted_types):
         if entry.get("type") == "rest" and \
                 not _looks_like_rest_route(name):
             continue
+        if _is_guard_or_update_entry(entry):
+            continue
         score = _candidate_score(name, keywords, require_create=True,
                                  methods=entry.get("methods"))
-        if score > 0:
-            ranked.append((score, entry))
+        if score <= 0:
+            continue
+        # AJAX names are weak evidence (any save_* hook qualifies);
+        # a namespaced REST route accepting POST is a real endpoint
+        # the plugin itself registered for creation.
+        if discovery_only and entry.get("type") == "ajax-auth" \
+                and not _handler_creates_object(
+                    _handler_body(static_root, entry)):
+            continue
+        ranked.append((score, entry))
     ranked.sort(key=lambda item: -item[0])
     return [entry for _score, entry in ranked]
 
@@ -634,7 +687,9 @@ def format_factory_report(result):
                     if attempts:
                         first_error = " -- first error: %s" % attempts[0]
                     break
-            lines.append("  %s: NOT created%s -- see manual step below"
+            lines.append("  %s: NOT created%s -- autonomous creation "
+                         "exhausted; probes needing it are skipped "
+                         "(coverage gap, no manual step)"
                          % (key, first_error))
         for note in record.get("setup") or []:
             lines.append("    setup: %s" % note)
@@ -658,9 +713,17 @@ def format_factory_report(result):
                          % (name, record.get("detail", "")))
     for item in result.get("not_applicable") or []:
         lines.append("  Not applicable: %s" % item.get("reason"))
+    # Autonomous spec: never print a manual tutorial into the log.
+    # Uncreated objects are a coverage gap with their attempts listed,
+    # so the failure is visible without asking the user to build
+    # fixtures by hand.
     for instruction in result.get("manual") or []:
         lines.append("")
-        lines.append(format_manual_instruction(instruction))
+        lines.append("  Unresolved fixture: %s"
+                     % (instruction.get("object_label")
+                        or instruction.get("object_key") or "object"))
+        for attempt in instruction.get("attempts") or []:
+            lines.append("    - %s" % attempt)
     return "\n".join(lines)
 
 
@@ -2604,7 +2667,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                              % cpts[0])
             record["label"] = obj_spec["label"]
         else:
-            rest = _ranked_entries(entry_points, obj_spec, ("rest",))
+            rest = _ranked_entries(entry_points, obj_spec, ("rest",), static_root=static_root)
             if rest:
                 obj_spec = dict(
                     obj_spec,
@@ -2613,7 +2676,8 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
                 record["label"] = obj_spec["label"]
             else:
                 ajax = _ranked_entries(entry_points, obj_spec,
-                                       ("ajax-auth",))
+                                       ("ajax-auth",),
+                                       static_root=static_root)
                 if ajax:
                     obj_spec = dict(
                         obj_spec,
@@ -2706,7 +2770,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
             return record, None
 
     # --- 2. plugin REST routes discovered from static entry points ----
-    for entry in _ranked_entries(entry_points, obj_spec, ("rest",)):
+    for entry in _ranked_entries(entry_points, obj_spec, ("rest",), static_root=static_root):
         route = entry.get("name") or ""
         body = _handler_body(static_root, entry)
         fields, skipped = fields_payload(infer_fields(body), canary)
@@ -2747,19 +2811,28 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
             return record, None
 
     # --- 2. admin AJAX handlers discovered from static entry points ---
-    ajax_entries = _ranked_entries(entry_points, obj_spec, ("ajax-auth",))
+    ajax_entries = _ranked_entries(entry_points, obj_spec, ("ajax-auth",),
+                                   static_root=static_root)
     if not ajax_entries and static_root:
         # No static entry points were passed: fall back to scanning the
         # source for wp_ajax_ actions directly.
         for found in discover_ajax_actions(static_root):
+            entry = {"type": "ajax-auth",
+                     "name": found.get("action"),
+                     "callback": found.get("callback"),
+                     "file": found.get("file")}
+            if _is_guard_or_update_entry(entry):
+                continue
             score = _candidate_score(found.get("action") or "",
                                      obj_spec.get("keywords") or (),
                                      require_create=True)
-            if score > 0:
-                ajax_entries.append({"type": "ajax-auth",
-                                     "name": found.get("action"),
-                                     "callback": found.get("callback"),
-                                     "file": found.get("file")})
+            if score <= 0:
+                continue
+            if obj_spec.get("automation") == "none" and \
+                    not _handler_creates_object(
+                        _handler_body(static_root, entry)):
+                continue
+            ajax_entries.append(entry)
     for entry in ajax_entries:
         action = entry.get("name") or ""
         body = _handler_body(static_root, entry)
