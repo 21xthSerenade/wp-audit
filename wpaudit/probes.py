@@ -1040,6 +1040,24 @@ def _run_differential_result(lab_url, probe, cookies, context, output_dir,
     return result
 
 
+def _is_unbound_template(probe):
+    """True for library template probes whose endpoint is a generic
+    example the operator is told to replace with the target plugin's
+    endpoint (notes say so). Run unmodified, they hit WordPress core
+    routes (wp/v2/users) or invented parameters (wp_audit_sqli), so a
+    marker hit proves nothing about the target plugin. Such probes
+    are screening hints only and can never confirm a finding until
+    bound to a real entrypoint (bound/static_ref/finding_ids set by
+    the binder/enum, or customized=True after editing the endpoint).
+    """
+    if probe.get("bound") or probe.get("customized"):
+        return False
+    if probe.get("static_ref") or probe.get("finding_ids") \
+            or probe.get("bound_finding_id"):
+        return False
+    notes = (probe.get("notes") or "").lower()
+    return ("replace" in notes or "generic example" in notes)
+
 def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
               mvdp_confirmed=False, capture_headers=False, keep_body=False):
     """Run ONE probe via one curl. Return the structured result dict.
@@ -1234,6 +1252,19 @@ def run_probe(lab_url, probe, cookies=None, context=None, output_dir=None,
                          "check whether it executes in the browser)")
         note = cap_note if not note else note + "; " + cap_note
 
+    # --- template cap: an unbound generic-example probe can never
+    # confirm. Its endpoint is a core route or invented parameter,
+    # so HTTP 200 + a generic marker ("slug" in wp/v2/users) is not
+    # evidence against the target plugin (VaultPress mediums were
+    # confirmed exactly this way via idor-object).
+    if verdict == "CONFIRMED" and _is_unbound_template(probe):
+        verdict = "inconclusive"
+        cap_note = ("unbound template probe: endpoint is a generic "
+                    "example, not the target plugin entrypoint; "
+                    "bind it to the finding endpoint before it can "
+                    "confirm anything")
+        note = cap_note if not note else note + "; " + cap_note
+
     # --- label scope (used report.py for place finding to
     # folder severity + prevent out-of-scope results from entering the submittable draft).
     scope, scope_reason = probe_scope(probe, mvdp_confirmed=mvdp_confirmed)
@@ -1281,7 +1312,7 @@ _KIND_TO_PROBES = {
     "missing-nonce": ["csrf-no-nonce", "auth-ajax-no-cap"],
     "sink-echo": ["stored-xss-display", "shortcode-xss", "dom-xss-hash"],
     "sink-unserialize": ["second-order-diff"],
-    "sink-sql": ["sqli-error", "idor-object"],
+    "sink-sql": ["sqli-error"],
     "sink-upload": ["file-upload-bypass"],
     "sink-include": ["lfi-traversal"],
     "sink-ssrf": ["ssrf-webhook"],
@@ -1690,11 +1721,19 @@ def run_plan(lab_url, plan, static_findings, audit_dir, cookies=None,
                                mvdp_confirmed=mvdp_confirmed,
                                capture_headers=probe["id"] in capture_header_ids,
                                keep_body=probe["id"] in keep_body_ids)
+        # static_ref is an evidence binding, not a kind lookup.
+        # Matching by kind alone attached every sink-sql finding to
+        # the generic idor-object probe, so one core-endpoint hit
+        # "confirmed" unrelated SQL sinks. Only probes explicitly
+        # bound to a finding (binder/enum set static_ref,
+        # finding_ids or bound_finding_id) may carry the reference.
+        _bound = set(probe.get("static_ref") or [])
+        _bound.update(probe.get("finding_ids") or [])
+        if probe.get("bound_finding_id"):
+            _bound.add(probe["bound_finding_id"])
         result["static_ref"] = [
             f.get("id") for f in (static_findings or [])
-            if isinstance(f, dict) and f.get("kind")
-            and f["kind"] in _KIND_TO_PROBES
-            and probe["id"] in _KIND_TO_PROBES[f["kind"]]
+            if isinstance(f, dict) and f.get("id") in _bound
         ]
         if declared_vars:
             result["variables_used"] = {

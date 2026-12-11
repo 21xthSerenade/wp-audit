@@ -2250,7 +2250,13 @@ def run_full_audit(slug, kind, opts, resume_from=None):
     folder_findings = []
     for finding in findings:
         refs = by_ref.get(finding.get("id")) or []
-        confirmed = [r for r in refs if r.get("verdict") == "CONFIRMED"]
+        # A CONFIRMED verdict without a vulnerable marker (or a
+        # timing confirmation) is not evidence; never let it stamp
+        # the finding confirmed or lend it a CVSS vector.
+        confirmed = [
+            r for r in refs if r.get("verdict") == "CONFIRMED"
+            and (r.get("vulnerable_marker_found")
+                 or "timing delay" in (r.get("note") or ""))]
         closed = [r for r in refs if r.get("verdict") == "closed"]
         vector = None
         if confirmed:
@@ -2268,9 +2274,23 @@ def run_full_audit(slug, kind, opts, resume_from=None):
         finding["slug"] = slug
         finding["lab_url"] = lab_url
         if confirmed:
-            finding["role"] = (finding.get("role")
-                               or confirmed[0].get("role")
+            # The confirming probe's role is the proven attacker
+            # role. The static role for sinks is only an initial
+            # assumption ("unauthenticated"), which produced
+            # reports claiming unauthenticated with a PR:L vector.
+            finding["role"] = (confirmed[0].get("role")
+                               or finding.get("role")
                                or "unauthenticated")
+            # CVSS PR must match the proven role; a mismatch means
+            # the vector belongs to a different attack, so drop it
+            # instead of publishing an inconsistent score.
+            _pr = {"unauthenticated": "PR:N", "subscriber": "PR:L",
+                   "customer": "PR:L"}.get(finding["role"])
+            if vector and _pr and _pr not in vector:
+                vector = None
+                score = None
+                finding["cvss_vector"] = None
+                finding["cvss_score"] = None
         if confirmed:
             finding["status"] = "confirmed"
             steps = []

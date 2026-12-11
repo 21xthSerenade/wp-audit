@@ -285,3 +285,30 @@ class TestResultsBugs20261211Evening(unittest.TestCase):
             self.assertNotIn(
                 "rest-no-perm",
                 [f["kind"] for f in result["findings"]])
+
+
+class TestBinderConfirmationGate(unittest.TestCase):
+    def test_generic_template_probes_are_unbound(self):
+        from wpaudit.probes import _is_unbound_template, load_library
+        lib = load_library()
+        self.assertTrue(_is_unbound_template(lib["idor-object"]))
+        self.assertTrue(_is_unbound_template(lib["rest-no-perm"]))
+        self.assertTrue(_is_unbound_template(lib["sqli-error"]))
+
+    def test_bound_probe_is_not_template_capped(self):
+        from wpaudit.probes import _is_unbound_template, load_library
+        probe = dict(load_library()["idor-object"])
+        probe["bound_finding_id"] = "S2"
+        self.assertFalse(_is_unbound_template(probe))
+        probe = dict(load_library()["idor-object"])
+        probe["customized"] = True
+        self.assertFalse(_is_unbound_template(probe))
+
+    def test_sink_sql_plan_has_no_idor_probe(self):
+        from wpaudit.probes import build_plan
+        plan = build_plan(
+            "other",
+            [{"id": "S2", "kind": "sink-sql",
+              "title": "Sink sink-sql-interp"}],
+            {"priority_vectors": []})
+        self.assertNotIn("idor-object", [p["id"] for p in plan])
