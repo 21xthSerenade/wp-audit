@@ -55,7 +55,7 @@ CANARY_PUBLIC = "WP-AUDIT-CANARY-PUBLIC"
 CANARY_PRIVATE = "WP-AUDIT-CANARY-PRIVATE"
 CANARY_DRAFT = "WP-AUDIT-CANARY-DRAFT"
 
-# Last manual step if install_plugin fails (read caller).
+# Last install failure reason if install_plugin fails (read caller).
 LAST_MANUAL_STEPS = ""
 
 
@@ -256,10 +256,25 @@ def wp_login(lab_url, username, password, cookie_dir):
 
 
 def _rest_nonce(lab_url, jar_path):
-    """Take REST nonce (X-WP-Nonce) from wpApiSettings in /wp-admin/index.php."""
+    """Take REST nonce (X-WP-Nonce) for the logged-in admin.
+
+    Primary source is core's admin-ajax rest-nonce action, which
+    returns the nonce as plain text for any logged-in user. The old
+    source, wpApiSettings in /wp-admin/index.php, is only present
+    when the wp-api script is enqueued on that screen; on labs where
+    it is not, every REST call died here (user/fixtures/factory),
+    even with a perfectly valid admin cookie. wpApiSettings stays
+    as fallback.
+    """
     _require_local(lab_url)
     base = lab_url.rstrip("/")
     opener, _jar = _opener_with_jar(jar_path)
+    status, body = _http(
+        opener, base + "/wp-admin/admin-ajax.php?action=rest-nonce",
+        timeout=20)
+    nonce = (body or "").strip()
+    if status == 200 and re.fullmatch(r"[A-Za-z0-9]{6,}", nonce):
+        return nonce
     _status, body = _http(opener, base + "/wp-admin/index.php", timeout=20)
     match = re.search(
         r"wpApiSettings\s*=\s*\{[^}]*?\"nonce\"\s*:\s*\"([^\"]+)\"", body)
@@ -267,8 +282,10 @@ def _rest_nonce(lab_url, jar_path):
         match = re.search(r'"nonce"\s*:\s*"([A-Za-z0-9]+)"', body)
     if not match:
         raise ValueError(
-            "cannot take REST nonce from /wp-admin/index.php — "
-            "whether cookie admin valid and user has access wp-admin?")
+            "cannot take REST nonce (admin-ajax rest-nonce HTTP %s, "
+            "no wpApiSettings in /wp-admin/index.php) — whether "
+            "cookie admin valid and user has access wp-admin?"
+            % status)
     return match.group(1)
 
 
@@ -410,10 +427,16 @@ def _admin_nonce_from_page(lab_url, jar_path, page_path, action):
     match = pattern.search(body)
     if match:
         return match.group(1)
-    # fallback: nonce field general in form page that
-    match = re.search(r'name="_wpnonce"\s+value="([a-f0-9]{10,})"', body)
-    if match:
-        return match.group(1)
+    # Form nonce field, attribute order independent: core prints
+    # id/name/value, but filters and other WP versions reorder them,
+    # and the old name-then-value regex missed those pages entirely
+    # ("nonce upload not found" on a healthy lab).
+    for tag in re.finditer(r"<input[^>]*>", body or ""):
+        text = tag.group(0)
+        if 'name="_wpnonce"' in text or "name='_wpnonce'" in text:
+            value = re.search(r"value=[\"']([a-f0-9]{10,})[\"']", text)
+            if value:
+                return value.group(1)
     return None
 
 
@@ -457,12 +480,51 @@ def _clean_text_excerpt(body, limit=300):
     return text or "(empty response)"
 
 
+def _install_plugin_via_rest(lab_url, jar_path, slug):
+    """Autonomous install+activate via the WP REST plugins endpoint.
+
+    Fallback when the wp-admin upload form path fails (missing upload
+    nonce, blocked form). Core can install a wordpress.org plugin by
+    slug and activate it in one call; when it is already on disk,
+    activate the installed copy instead. Returns True only when the
+    plugin reports status active afterwards.
+    """
+    try:
+        status, item = _rest(lab_url, jar_path, "POST",
+                             "/wp-json/wp/v2/plugins",
+                             {"slug": slug, "status": "active"})
+        if status in (200, 201) and isinstance(item, dict) \
+                and item.get("status") == "active":
+            return True
+        # Already installed (or install refused): find and activate.
+        status, items = _rest(lab_url, jar_path, "GET",
+                              "/wp-json/wp/v2/plugins")
+        if status == 200 and isinstance(items, list):
+            for entry in items:
+                plugin_file = str(entry.get("plugin") or "")
+                if plugin_file.split("/")[0] != slug:
+                    continue
+                if entry.get("status") == "active":
+                    return True
+                status, item = _rest(
+                    lab_url, jar_path, "PUT",
+                    "/wp-json/wp/v2/plugins/" + plugin_file,
+                    {"status": "active"})
+                return bool(status == 200 and isinstance(item, dict)
+                            and item.get("status") == "active")
+    except Exception:
+        return False
+    return False
+
+
 def install_plugin(lab_url, admin_cookies, zip_path):
     """Upload + activate a plugin from a local zip. Return True/False.
 
-    If the automatic step fails: return False and PRINT the manual step
-    that must run The user in wp-admin (do not crash, do not pretend it
-    succeeded). The same manual step is saved in LAST_MANUAL_STEPS.
+    Autonomous spec: when the upload-form path fails, fall back to
+    the REST plugins endpoint. If every automatic path fails, return
+    False with the reason recorded in LAST_MANUAL_STEPS (kept name
+    for callers) and printed as a coverage gap -- never a manual
+    tutorial for the user to perform.
     """
     global LAST_MANUAL_STEPS
     _require_local(lab_url)
@@ -470,21 +532,25 @@ def install_plugin(lab_url, admin_cookies, zip_path):
     jar_path = _cookie_jar_path(admin_cookies)
     zip_name = os.path.basename(zip_path)
     slug = zip_name[:-4] if zip_name.endswith(".zip") else zip_name
-    manual = (
-        "Step manual install plugin %s in lab %s:\n"
-        "  1. Open %s/wp-admin/plugin-install.php?tab=upload\n"
-        "  2. Upload file %s\n"
-        "  3. Click Install Now, then Activate Plugin\n"
-        "  4. Make sure plugin appears in %s/wp-admin/plugins.php" % (
-            slug, base, base, zip_path, base))
-    LAST_MANUAL_STEPS = manual
+    LAST_MANUAL_STEPS = ""
+
+    def _fail(reason):
+        global LAST_MANUAL_STEPS
+        if _install_plugin_via_rest(lab_url, jar_path, slug):
+            print("install_plugin: %s -- recovered via REST "
+                  "plugins endpoint, plugin active." % reason)
+            return True
+        LAST_MANUAL_STEPS = reason
+        print("install_plugin: %s -- autonomous install exhausted; "
+              "dynamic probes for this plugin are skipped "
+              "(coverage gap, no manual step)." % reason)
+        return False
     try:
         with open(zip_path, "rb") as handle:
             zip_bytes = handle.read()
     except OSError as exc:
         print(_t("install_plugin_failed_cannot_read_s_s", 'install_plugin failed: cannot read %s (%s)') % (zip_path, exc))
-        print(manual)
-        return False
+        return _fail("cannot read zip")
     try:
         # 1. nonce upload from the upload FORM page. NOTE: do NOT fetch
         # update.php?action=upload-plugin here — that is the POST-only
@@ -497,8 +563,7 @@ def install_plugin(lab_url, admin_cookies, zip_path):
             "upload-plugin")
         if not nonce:
             print(_t("install_plugin_failed_nonce_upload_missing", 'install_plugin failed: nonce upload not found.'))
-            print(manual)
-            return False
+            return _fail("upload-form path failed")
         # 2. POST multipart to update.php
         opener, _jar = _opener_with_jar(jar_path)
         body, content_type = _multipart_body(
@@ -524,8 +589,7 @@ def install_plugin(lab_url, admin_cookies, zip_path):
                 print(_t("install_plugin_failed_upload_http", 'install_plugin failed in step upload (HTTP %s).') % status)
                 print("  upload response: %s"
                       % _clean_text_excerpt(resp_body))
-                print(manual)
-                return False
+                return _fail("upload step failed")
         # 3. find the installed plugin's main file + its activation
         # nonce in the plugins page. The activate nonce is PER-PLUGIN:
         # WordPress checks check_admin_referer('activate-plugin_' .
@@ -557,9 +621,8 @@ def install_plugin(lab_url, admin_cookies, zip_path):
                 if main_file is not None:
                     break
         if main_file is None:
-            print(_t("install_plugin_upload_ok_main_file_missing", 'install_plugin: upload OK but the main file %s was not found in plugins.php — manual activation.') % slug)
-            print(manual)
-            return False
+            print(_t("install_plugin_upload_ok_main_file_missing", 'install_plugin: upload OK but the main file %s was not found in plugins.php — main file not found.') % slug)
+            return _fail("upload-form path failed")
         activate_nonce = None
         for match in re.finditer(
                 r"action=activate[^\"' ]*?plugin=([^&\"' ]+)[^\"' ]*?_wpnonce=([a-f0-9]{10,})",
@@ -575,9 +638,8 @@ def install_plugin(lab_url, admin_cookies, zip_path):
                     plugins_body):
                 if urllib.parse.unquote(match.group(1)) == main_file:
                     return True
-            print(_t("install_plugin_upload_ok_activation_nonce_missing", 'install_plugin: upload OK but the activation nonce was not found — activation manual.'))
-            print(manual)
-            return False
+            print(_t("install_plugin_upload_ok_activation_nonce_missing", 'install_plugin: upload OK but the activation nonce was not found — activation nonce not found.'))
+            return _fail("upload-form path failed")
         # 4. activation
         activate_url = (base + "/wp-admin/plugins.php?action=activate&plugin="
                         + urllib.parse.quote(main_file, safe="/")
@@ -586,12 +648,10 @@ def install_plugin(lab_url, admin_cookies, zip_path):
         if status in (200, 302):
             return True
         print(_t("install_plugin_failed_activation_http", 'install_plugin failed in the activation step (HTTP %s).') % status)
-        print(manual)
-        return False
+        return _fail("cannot read zip")
     except Exception as exc:  # do not crash caller
         print(_t("install_plugin_failed_s", 'install_plugin failed: %s') % exc)
-        print(manual)
-        return False
+        return _fail("cannot read zip")
 
 
 def admin_nonce_from_page(lab_url, jar_path, page_path, action):

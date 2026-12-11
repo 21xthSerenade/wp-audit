@@ -1939,8 +1939,8 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                         _log(log_path,
                              _t("plugin_install_in_lab", "Plugin install in lab: %s")
                              % ("OK" if installed else
-                                "manual steps needed (see lab.py "
-                                "LAST_MANUAL_STEPS)"), quiet)
+                                "FAILED -- autonomous install exhausted "
+                                "(coverage gap; see log above)"), quiet)
                     except Exception as exc:
                         _log(log_path, _t("install_plugin_failed_log", 'Install plugin failed: %s') % exc,
                              quiet)

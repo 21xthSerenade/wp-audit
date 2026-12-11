@@ -150,3 +150,52 @@ class TestDownloadProgressRetries(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLabNonceHarvest(unittest.TestCase):
+    def test_rest_nonce_via_admin_ajax(self):
+        from wpaudit import lab
+        calls = []
+
+        def fake_http(opener, url, data=None, headers=None, timeout=20):
+            calls.append(url)
+            if "action=rest-nonce" in url:
+                return 200, "abc123nonce"
+            return 200, "<html>dashboard without wpApiSettings</html>"
+
+        with mock.patch.object(lab, "_http", fake_http):
+            nonce = lab._rest_nonce("http://127.0.0.1:8080", "jar.txt")
+        self.assertEqual(nonce, "abc123nonce")
+        self.assertIn("action=rest-nonce", calls[0])
+
+    def test_upload_nonce_attribute_order(self):
+        from wpaudit import lab
+        page = ('<form action="update.php?action=upload-plugin">'
+                '<input value="0123456789ab" name="_wpnonce" '
+                'type="hidden"></form>')
+
+        def fake_http(opener, url, data=None, headers=None, timeout=20):
+            return 200, page
+
+        with mock.patch.object(lab, "_http", fake_http):
+            nonce = lab._admin_nonce_from_page(
+                "http://127.0.0.1:8080", "jar.txt",
+                "/wp-admin/plugin-install.php?tab=upload",
+                "upload-plugin")
+        self.assertEqual(nonce, "0123456789ab")
+
+    def test_install_falls_back_to_rest(self):
+        from wpaudit import lab
+        with tempfile.TemporaryDirectory() as root:
+            zip_path = os.path.join(root, "vaultpress.zip")
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("vaultpress/vaultpress.php", "<?php\n")
+            with mock.patch.object(
+                    lab, "_admin_nonce_from_page", return_value=None), \
+                    mock.patch.object(
+                        lab, "_install_plugin_via_rest",
+                        return_value=True) as rest_install:
+                ok = lab.install_plugin(
+                    "http://127.0.0.1:8080", "jar.txt", zip_path)
+            self.assertTrue(ok)
+            rest_install.assert_called_once()
