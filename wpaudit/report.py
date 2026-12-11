@@ -619,7 +619,22 @@ def _finding_steps(finding):
              or finding.get("reproduce_steps") or [])
     if isinstance(steps, str):
         steps = [steps]
-    return [str(s) for s in steps]
+    cleaned = []
+    for step in steps or []:
+        if isinstance(step, (list, tuple)):
+            # argv list, or a character list from older runs:
+            # join single characters back into the command.
+            if step and all(isinstance(c, str) and len(c) == 1
+                            for c in step):
+                cleaned.append("".join(step))
+            else:
+                cleaned.append(" ".join(str(c) for c in step))
+        elif isinstance(step, dict):
+            cleaned.append(str(step.get("command")
+                               or step.get("step") or step))
+        else:
+            cleaned.append(str(step))
+    return cleaned
 
 
 # --- Finding-folder enrichment (workstream F) ---------------------------

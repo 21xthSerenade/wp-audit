@@ -243,3 +243,45 @@ class TestResultsDownload(unittest.TestCase):
             self.assertIsNone(app.results_zip("nope"))
             self.assertIsNone(app.results_zip("demo", "high", "F-99"))
             self.assertIsNone(app.results_zip("demo", "bogus", "F-1"))
+
+
+class TestResultsBugs20261211Evening(unittest.TestCase):
+    def test_finding_steps_join_character_list(self):
+        from wpaudit.report import _finding_steps
+        steps = _finding_steps({"steps": [list("curl http://x")]})
+        self.assertEqual(steps, ["curl http://x"])
+
+    def test_guard_hook_and_safe_sql_not_findings(self):
+        from wpaudit.static import analyze
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "demo.php"), "w") as fh:
+                fh.write(
+                    "<?php\n"
+                    "add_action('wp_ajax_other_save', "
+                    "array($this, 'protect_other'), 1);\n"
+                    "function q() { global $wpdb; "
+                    "return $wpdb->get_row(\"SELECT * FROM "
+                    "$wpdb->options\"); }\n"
+                    "function r() { global $wpdb; "
+                    "$table = esc_sql($this->table); "
+                    "return $wpdb->get_row(\"SHOW CREATE TABLE "
+                    "`$table`\"); }\n")
+            result = analyze(root)
+            kinds = [f["kind"] for f in result["findings"]]
+            self.assertNotIn("missing-nonce", kinds)
+            self.assertNotIn("missing-cap-check", kinds)
+            self.assertNotIn("sink-sql", kinds)
+
+    def test_dynamic_rest_route_name_not_finding(self):
+        from wpaudit.static import analyze
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "demo.php"), "w") as fh:
+                fh.write(
+                    "<?php\n"
+                    "register_rest_route($this->namespace, "
+                    "'/validate', array('methods' => 'POST', "
+                    "'callback' => array($this, 'validate')));\n")
+            result = analyze(root)
+            self.assertNotIn(
+                "rest-no-perm",
+                [f["kind"] for f in result["findings"]])

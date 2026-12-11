@@ -660,8 +660,19 @@ def analyze(root_dir):
         name = entry["name"]
         # AJAX / admin-post / admin-action: no capability check =
         # broken access control for the lowest role that can reach it.
+        # Guard/hotfix hooks (protect_*, guard_*, ...) intercept
+        # another plugin's action to add protection; they are not
+        # state-changing handlers of this plugin, so missing
+        # cap/nonce findings on them are false positives
+        # (VaultPress protect_aioseo_ajax).
+        _callback_short = str(entry.get("callback") or "").lower() \
+            .split("::")[-1].split("\\")[-1]
+        _is_guard_hook = _callback_short.startswith(
+            ("protect_", "guard_", "verify_", "validate_",
+             "sanitize_", "hotfix_", "block_"))
         if kind in ("ajax-auth", "ajax-nopriv", "admin-post",
-                    "admin-post-nopriv", "admin-action"):
+                    "admin-post-nopriv", "admin-action") \
+                and not _is_guard_hook:
             if entry["body_found"] and not gates["has_cap_check"]:
                 findings.append(_new_finding(
                     "missing-cap-check",
@@ -685,7 +696,11 @@ def analyze(root_dir):
                     "nonce still changes state (single-step, significant "
                     "impact)."))
         # REST without permission_callback (or __return_true) = public.
-        if kind == "rest":
+        if kind == "rest" and not any(
+                ch in name for ch in ("$", "'", '"', " ")):
+            # Dynamic route names ($this->namespace/...) are source
+            # fragments, not routes; their permission_callback lives
+            # in the controller and cannot be judged from the name.
             if (not gates["has_permission_callback"]
                     or gates["permission_callback_true"]):
                 why = ("permission_callback = __return_true"
@@ -715,6 +730,47 @@ def analyze(root_dir):
         # but must not rise to a finding.
         if _is_vendored(sink["file"]):
             continue
+        # SQL interpolation of $wpdb table properties
+        # ($wpdb->options, {$wpdb->prefix}...) is the canonical safe
+        # idiom, not user input. Likewise a query built with
+        # $wpdb->prepare() or an esc_sql()-assigned variable in the
+        # lines just above. Flagging those made every well-written
+        # query a Medium SQLi candidate (VaultPress S2/S22).
+        if sink["kind"] == "sink-sql":
+            # Snippet is a context window; judge only the query line.
+            snippet = next(
+                (ln for ln in sink["snippet"].splitlines()
+                 if "$wpdb->" in ln), sink["snippet"])
+            if "->prepare(" in snippet:
+                continue
+            # Only variables inside the quoted query string count;
+            # the assignment target and $wpdb receiver do not.
+            if sink["pattern"] == "sink-sql-var":
+                # Query built in a variable: the variable itself is
+                # the candidate, its origin needs tracing.
+                quoted = snippet
+            else:
+                quoted = " ".join(re.findall(
+                    r'"([^"]*)"|\'([^\']*)\'', snippet)[0]) \
+                    if re.search(r'"[^"]*"|\'[^\']*\'', snippet) \
+                    else snippet
+            interpolated = re.findall(
+                r"\$\{?([A-Za-z_][A-Za-z0-9_]*(?:->[A-Za-z_][A-Za-z0-9_]*)?)",
+                quoted)
+            # Drop the $wpdb receiver itself.
+            interpolated = [v for v in interpolated
+                            if not v.startswith("wpdb->")
+                            and v != "wpdb"]
+            if not interpolated:
+                continue
+            path = os.path.join(root_dir, sink["file"])
+            context = sink["snippet"] + "".join(
+                (files_lines.get(path) or [])
+                [max(0, sink["line"] - 4):sink["line"]])
+            if all(re.search(
+                    r"\$%s\s*=\s*esc_sql\s*\(" % re.escape(var),
+                    context) for var in interpolated):
+                continue
         # An echo already escaped on the same line is not a finding.
         if sink["kind"] == "sink-echo":
             line_text = sink["snippet"]

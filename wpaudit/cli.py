@@ -2278,8 +2278,16 @@ def run_full_audit(slug, kind, opts, resume_from=None):
                 raw = result.get("raw_request") or ""
                 if raw:
                     try:
-                        from .probes import _clean_curl_args
-                        steps.append(_clean_curl_args(raw))
+                        # raw_request is a full curl command string;
+                        # _clean_curl_args takes an argv list, so
+                        # passing the string iterated it character
+                        # by character into the PoC steps.
+                        import shlex as _shlex
+                        from .probes import _clean_curl_command
+                        _parts = _shlex.split(raw)
+                        if _parts and _parts[0] == "curl":
+                            _parts = _parts[1:]
+                        steps.append(_clean_curl_command(_parts))
                     except Exception:
                         steps.append(raw)
             finding["steps"] = steps
