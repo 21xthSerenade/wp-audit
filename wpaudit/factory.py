@@ -483,6 +483,11 @@ _GUARD_CALLBACK_PREFIXES = (
 _UPDATE_ONLY_WORDS = (
     "save_meta", "save_settings", "update_settings", "save_options",
     "update_options", "dismiss_notice", "save_post_meta",
+    # Settings popups (Forminator save_*_popup) update existing
+    # settings; they never create the lab object, and trying every
+    # one only floods the log with "not allowed" answers.
+    "_popup", "save_permissions", "save_template",
+    "save_appearance", "create_appearance_preset",
 )
 _CREATE_EVIDENCE = (
     "wp_insert_post", "wp_insert_user", "wp_insert_term",
@@ -2514,6 +2519,22 @@ def _ajax_success(body):
     return False, None
 
 
+def _admin_page_candidates(obj_spec, slug):
+    """Admin pages that may carry the plugin's localized nonce.
+
+    Type specs rarely name an admin_page, which left every AJAX
+    create attempt nonce-less ("nonce no", "not allowed") even for
+    a logged-in admin. The plugin's own menu page is the usual
+    carrier, so try it before the dashboard.
+    """
+    pages = []
+    if obj_spec.get("admin_page"):
+        pages.append(obj_spec["admin_page"])
+    if slug:
+        pages.append("/wp-admin/admin.php?page=%s" % slug)
+    pages.append("/wp-admin/index.php")
+    return pages
+
 def _try_ajax_create(lab_url, jar_path, action, fields, admin_page=None):
     """POST one admin-ajax create action. Return (id_or_None, note).
 
@@ -2522,12 +2543,18 @@ def _try_ajax_create(lab_url, jar_path, action, fields, admin_page=None):
     still attempted once, since some handlers do not check one.
     """
     nonce = None
-    if admin_page:
+    pages = admin_page if isinstance(admin_page, (list, tuple)) \
+        else [admin_page] if admin_page else []
+    for page in pages:
+        if not page:
+            continue
         try:
-            nonce = admin_nonce_from_page(lab_url, jar_path, admin_page,
+            nonce = admin_nonce_from_page(lab_url, jar_path, page,
                                           action)
         except Exception:
             nonce = None
+        if nonce:
+            break
     status, body = admin_ajax(lab_url, jar_path, action, fields,
                               nonce=nonce)
     ok, created_id = _ajax_success(body)
@@ -2846,7 +2873,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
         try:
             created_id, note = _try_ajax_create(
                 lab_url, jar_path, action, fields,
-                admin_page=obj_spec.get("admin_page"))
+                admin_page=_admin_page_candidates(obj_spec, slug))
         except Exception as exc:
             created_id, note = None, "AJAX %s failed: %s" % (action, exc)
         _fail("AJAX", note)
@@ -2863,7 +2890,7 @@ def _ensure_one_object(lab_url, jar_path, slug, plugin_type, obj_spec,
         try:
             created_id, note = _try_ajax_create(
                 lab_url, jar_path, action, fields,
-                admin_page=obj_spec.get("admin_page"))
+                admin_page=_admin_page_candidates(obj_spec, slug))
         except Exception as exc:
             created_id, note = None, "AJAX %s failed: %s" % (action, exc)
         _fail("known AJAX", note)

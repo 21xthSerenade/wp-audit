@@ -312,3 +312,21 @@ class TestBinderConfirmationGate(unittest.TestCase):
               "title": "Sink sink-sql-interp"}],
             {"priority_vectors": []})
         self.assertNotIn("idor-object", [p["id"] for p in plan])
+
+
+class TestForminatorFactoryNonce(unittest.TestCase):
+    def test_save_popup_actions_are_update_only(self):
+        from wpaudit.factory import _is_guard_or_update_entry
+        for action in ("forminator_save_captcha_popup",
+                       "forminator_save_permissions",
+                       "forminator_save_template"):
+            self.assertTrue(_is_guard_or_update_entry(
+                {"name": action, "callback": "save_popup"}), action)
+        self.assertFalse(_is_guard_or_update_entry(
+            {"name": "forminator_create_module_from_template",
+             "callback": "create_module_from_template"}))
+
+    def test_admin_page_candidates_include_plugin_page(self):
+        from wpaudit.factory import _admin_page_candidates
+        pages = _admin_page_candidates({}, "forminator")
+        self.assertIn("/wp-admin/admin.php?page=forminator", pages)

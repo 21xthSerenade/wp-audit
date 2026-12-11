@@ -437,6 +437,23 @@ def _admin_nonce_from_page(lab_url, jar_path, page_path, action):
             value = re.search(r"value=[\"']([a-f0-9]{10,})[\"']", text)
             if value:
                 return value.group(1)
+    # Localized plugin nonces: wp_localize_script data such as
+    # {"createNonce":"abc123..."} (Forminator) or
+    # {"nonce":"...","security":"..."}. Prefer a key that mentions
+    # creating or the action itself; otherwise take the first
+    # nonce-like value on the page.
+    candidates = re.findall(
+        r"[\"']([A-Za-z0-9_]*(?:[Nn]once|security)[A-Za-z0-9_]*)"
+        r"[\"']\s*:\s*[\"']([a-f0-9]{10,})[\"']", body or "")
+    if candidates:
+        action_words = [w for w in re.split(r"[^a-z]+", action.lower())
+                        if len(w) > 3]
+        for key, value in candidates:
+            lowered = key.lower()
+            if "create" in lowered or any(
+                    w in lowered for w in action_words):
+                return value
+        return candidates[0][1]
     return None
 
 
@@ -734,6 +751,10 @@ def admin_ajax(lab_url, jar_path, action, fields=None, nonce=None,
     if nonce:
         payload[nonce_field] = nonce
         payload["_wpnonce"] = nonce
+        # Plugins read the nonce under different field names
+        # (Forminator reads "nonce"); send the common aliases.
+        payload.setdefault("nonce", nonce)
+        payload.setdefault("security", nonce)
     data = urllib.parse.urlencode(payload).encode("utf-8")
     opener, _jar = _opener_with_jar(jar_path)
     return _http(opener, base + "/wp-admin/admin-ajax.php", data=data,
